@@ -1,0 +1,168 @@
+import { spectrum } from "./signal.js";
+const gridColor = "#e8ece3",
+  mono = '10px "Liberation Mono", Consolas, monospace';
+const compact = (n) => Number(n.toFixed(1)).toString();
+export function drawCharts({
+  record,
+  clean,
+  channel,
+  view,
+  offset,
+  span,
+  hover,
+}) {
+  const series = [record.channels[channel], clean?.[channel]];
+  const first = Math.min(series[0].length - 1, Math.floor(offset * record.fs));
+  const end = Math.min(series[0].length, first + Math.round(span * record.fs));
+  const spectral = view === "spectrum";
+  const values = series.map(
+    (v) =>
+      v &&
+      (spectral
+        ? spectrum(v, record.fs, offset, span)
+        : v.subarray(first, end)),
+  );
+  let max = 0;
+  if (!spectral) {
+    for (const v of values)
+      if (v) for (const x of v) max = Math.max(max, Math.abs(x));
+  }
+  const exponent = 10 ** Math.floor(Math.log10(Math.max(0.001, max))),
+    axisMax = Math.max(
+      exponent,
+      (Math.ceil(max / (exponent / 2)) * exponent) / 2,
+    );
+  const yMax = spectral ? 40 : axisMax,
+    yMin = spectral ? -80 : -axisMax;
+  values.forEach((v, index) => {
+    const canvas = document.getElementById(index ? "clean-plot" : "raw-plot");
+    const width = canvas.clientWidth,
+      height = canvas.clientHeight;
+    if (width < 40 || height < 30) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 3);
+    if (
+      canvas.width !== Math.round(width * ratio) ||
+      canvas.height !== Math.round(height * ratio)
+    ) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const left = 32,
+      right = 8,
+      top = 6,
+      bottom = height - 18,
+      w = width - left - right,
+      h = bottom - top;
+    const yCoord = (y) => top + h * (1 - (y - yMin) / (yMax - yMin));
+    ctx.fillStyle = index ? "#fbfdf8" : "#fbfcfa";
+    ctx.fillRect(left, top, w, h);
+    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = gridColor;
+    ctx.beginPath();
+    const divisions = width < 410 ? 4 : 5;
+    for (let i = 0; i <= divisions * 5; i++) {
+      const x = left + (w * i) / (divisions * 5);
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+    }
+    for (let i = 0; i <= 8; i++) {
+      const y = top + (h * i) / 8;
+      ctx.moveTo(left, y);
+      ctx.lineTo(width - right, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "#dce2d6";
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(left, top + h / 2);
+    ctx.lineTo(width - right, top + h / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#87907e";
+    ctx.font = mono;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let k = 0; k < 3; k++) {
+      const val = yMax - ((yMax - yMin) * k) / 2;
+      const label =
+        Math.abs(val) >= 10000 ? val.toExponential(0) : compact(val);
+      ctx.fillText(label, left - 7, top + (h * k) / 2);
+    }
+    const freqMax = Math.min(80, record.fs / 2);
+    const xRange = spectral ? freqMax : span;
+    ctx.textBaseline = "top";
+    for (let i = 0; i <= divisions; i++) {
+      ctx.textAlign = i === 0 ? "left" : i === divisions ? "right" : "center";
+      const x = left + (w * i) / divisions,
+        t = (spectral ? 0 : offset) + (xRange * i) / divisions;
+      ctx.fillText(
+        compact(t) + (i === divisions ? (spectral ? " Hz" : " s") : ""),
+        x,
+        bottom + 5,
+      );
+    }
+    if (!v) {
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("运行去噪后查看信号", left + w / 2, top + h / 2 - 7);
+      return;
+    }
+    const count = spectral
+      ? Math.min(
+          v.length,
+          Math.floor((freqMax / (record.fs / 2)) * (v.length - 1)) + 1,
+        )
+      : v.length;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, w, h);
+    ctx.clip();
+    ctx.beginPath();
+    const step = Math.max(1, Math.floor(count / (w * 2)));
+    for (let j = 0; j < count; j += step) {
+      const x = left + (w * j) / Math.max(1, count - 1),
+        y = yCoord(v[j]);
+      if (j === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = index ? "#7b9f49" : "#656d63";
+    ctx.lineWidth = index ? 1.25 : 1.05;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    if (spectral) {
+      ctx.lineTo(left + w, bottom);
+      ctx.lineTo(left, bottom);
+      ctx.closePath();
+      ctx.fillStyle = index ? "#9ac46620" : "#7b88721b";
+      ctx.fill();
+    }
+    ctx.restore();
+    if (hover != null && hover >= 0 && hover <= 1) {
+      const x = left + hover * w,
+        pos = Math.round((count - 1) * hover),
+        y = Math.min(bottom, Math.max(top, yCoord(v[pos])));
+      ctx.strokeStyle = "#849775";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = index ? "#7b9f49" : "#656d63";
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      const msg = `${v[pos].toFixed(1)} ${spectral ? "dB/Hz" : "μV"}`;
+      const tw = ctx.measureText(msg).width + 10,
+        tx = Math.max(left, Math.min(width - tw, x + 6));
+      ctx.fillStyle = "#323c2e";
+      ctx.fillRect(tx, top + 2, tw, 16);
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "left";
+      ctx.fillText(msg, tx + 5, top + 5);
+    }
+  });
+}

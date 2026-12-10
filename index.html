@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f7f3" />
+    <meta
+      name="description"
+      content="在浏览器中完成 EEG 信号去噪、波形对比与频谱分析。"
+    />
+    <title>NeuroClean AI · EEG 智能去噪工作台</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="nav-shell">
+        <a class="brand" href="#workspace" aria-label="NeuroClean AI 工作台"
+          ><img src="./assets/mark.svg" width="35" height="35" alt="" /><span
+            >NeuroClean</span
+          ><b>AI</b></a
+        >
+        <nav aria-label="主导航">
+          <button class="nav-item active" data-page="workspace">
+            <i data-icon="layout"></i>工作台</button
+          ><button class="nav-item" data-page="history">
+            <i data-icon="history"></i>处理记录</button
+          ><button class="nav-item" data-page="guide">
+            <i data-icon="book"></i>使用指南
+          </button>
+        </nav>
+        <div class="nav-end">
+          <span class="online"><em></em>引擎在线</span
+          ><span class="nav-separator"></span
+          ><button class="avatar" id="profile" aria-label="本地工作空间信息">
+            N
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-dots"></div>
+        <div
+          class="hero-art"
+          role="img"
+          aria-label="以点云和绿色电极节点呈现的大脑皮层"
+        ></div>
+        <div class="hero-cross cross-one">+</div>
+        <div class="hero-cross cross-two">+</div>
+        <div class="hero-content">
+          <div class="eyebrow"><i data-icon="pulse"></i>NEURAL SIGNAL LAB</div>
+          <h1 id="hero-title">EEG 智能去噪工作台</h1>
+          <p>借助 AI 识别与抑制噪声，还原清晰的脑电信号。</p>
+        </div>
+        <span class="figure-label">FIG. 01 <span>/</span> CORTICAL MESH</span>
+      </section>
+      <section id="workspace-page" class="page">
+        <div class="section-head">
+          <div class="section-title">
+            <h2>分析工作区</h2>
+            <span class="session-label"
+              ><em></em><span id="session-type">示例会话</span></span
+            >
+          </div>
+          <button id="export" class="outline-btn">
+            <i data-icon="download"></i>导出结果
+          </button>
+        </div>
+        <div class="work-grid">
+          <aside class="controls">
+            <section class="card input-card">
+              <div class="panel-title">
+                <span class="title-pack"
+                  ><i data-icon="database"></i>
+                  <h3>数据输入</h3></span
+                ><button id="examples" class="text-btn" title="选择合成示例">
+                  示例库<i data-icon="arrow-up-right"></i>
+                </button>
+              </div>
+              <button class="dropzone" id="import">
+                <span class="upload-box"><i data-icon="upload"></i></span
+                ><span class="drop-copy"
+                  ><strong>导入 EEG 数据</strong
+                  ><small>点击或拖放 CSV 文件</small></span
+                ><i class="drop-plus" data-icon="plus"></i>
+              </button>
+              <div class="active-file">
+                <span class="file-tile"><i data-icon="file-wave"></i></span>
+                <div>
+                  <b id="file-name" title="resting_state_01.csv"
+                    >resting_state_01.csv</b
+                  ><span id="file-state">示例数据已加载</span>
+                </div>
+                <i data-icon="check-circle"></i>
+              </div>
+              <div class="metadata">
+                <div>
+                  <span>采样率</span
+                  ><b id="sample-rate">256 <small>Hz</small></b>
+                </div>
+                <div>
+                  <span>通道数</span
+                  ><b id="channel-count">8 <small>ch</small></b>
+                </div>
+                <div>
+                  <span>时长</span><b id="duration">30 <small>s</small></b>
+                </div>
+              </div>
+            </section>
+            <section class="card config-card">
+              <div class="panel-title">
+                <span class="title-pack"
+                  ><i data-icon="sliders"></i>
+                  <h3>去噪配置</h3></span
+                ><button
+                  id="reset"
+                  class="icon-btn reset"
+                  aria-label="恢复默认配置"
+                  title="恢复默认配置"
+                >
+                  <i data-icon="reset"></i>
+                </button>
+              </div>
+              <label class="field-label" for="mode">处理模型</label>
+              <div class="select-wrap">
+                <i data-icon="cpu"></i
+                ><select id="mode">
+                  <option value="neural">自适应 AI 去噪</option>
+                  <option value="bandpass">基础带通滤波</option></select
+                ><i data-icon="chevron"></i>
+              </div>
+              <div class="strength-label">
+                <label class="field-label" for="strength">去噪强度</label
+                ><output id="strength-value" for="strength">85%</output>
+              </div>
+              <input
+                type="range"
+                id="strength"
+                min="0"
+                max="100"
+                value="85"
+                style="--pct: 85%"
+              />
+              <div class="range-ends"><span>轻度</span><span>强力</span></div>
+              <button class="primary-btn" id="run">
+                <i data-icon="sparkles"></i><span>运行 AI 去噪</span
+                ><i data-icon="arrow-right"></i>
+              </button>
+            </section>
+          </aside>
+          <div class="analysis">
+            <section id="viewer" class="card viewer">
+              <div class="panel-title viewer-head">
+                <span class="title-pack"
+                  ><i data-icon="wave"></i>
+                  <h3>信号对比</h3></span
+                >
+                <div class="viewer-status">
+                  <em></em
+                  ><span id="result-status" aria-live="polite">准备中</span>
+                </div>
+              </div>
+              <div class="view-tools">
+                <div class="segmented" aria-label="信号视图">
+                  <button class="selected" data-view="wave" aria-pressed="true">
+                    <i data-icon="pulse"></i>时域波形</button
+                  ><button data-view="spectrum" aria-pressed="false">
+                    <i data-icon="spectrum"></i>频谱分析
+                  </button>
+                </div>
+                <div class="view-actions">
+                  <label class="channel-select"
+                    ><span>通道</span
+                    ><select id="channel" aria-label="选择通道">
+                      <option>Fp1</option></select
+                    ><i data-icon="chevron"></i></label
+                  ><button
+                    class="frame-btn"
+                    id="expand"
+                    aria-label="展开信号视图"
+                    title="展开信号视图"
+                  >
+                    <i data-icon="expand"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="plots">
+                <div class="plot-block">
+                  <div class="plot-caption">
+                    <span class="trace-label"><em></em>原始信号</span
+                    ><small>RAW SIGNAL</small><span class="unit">μV</span>
+                  </div>
+                  <canvas id="raw-plot" aria-label="原始 EEG 信号图"></canvas>
+                </div>
+                <div class="plot-block">
+                  <div class="plot-caption">
+                    <span class="trace-label clean-label"
+                      ><em></em>去噪信号</span
+                    ><small>CLEANED SIGNAL</small><span class="unit">μV</span>
+                  </div>
+                  <canvas id="clean-plot" aria-label="去噪 EEG 信号图"></canvas>
+                </div>
+              </div>
+              <div class="playback">
+                <button
+                  id="play"
+                  class="play-btn"
+                  aria-label="播放信号"
+                  title="播放信号"
+                >
+                  <i data-icon="play"></i></button
+                ><span id="clock">00:00</span
+                ><input
+                  id="timeline"
+                  type="range"
+                  min="0"
+                  max="25"
+                  value="0"
+                  step="0.01"
+                  style="--pct: 0%"
+                  aria-label="信号时间位置"
+                /><span id="total-clock">00:30</span
+                ><span class="bar-sep"></span
+                ><select id="window" aria-label="显示时间窗" title="显示时间窗">
+                  <option value="2">2 s / 窗</option>
+                  <option value="5" selected>5 s / 窗</option>
+                  <option value="10">10 s / 窗</option>
+                </select>
+              </div>
+            </section>
+            <div class="metrics">
+              <div class="metric">
+                <div class="metric-head">
+                  <span
+                    ><i data-icon="trend"></i
+                    ><span id="metric-name">信噪比提升</span></span
+                  ><span
+                    class="metric-note"
+                    id="snr-info"
+                    tabindex="0"
+                    aria-label="合成示例使用已知的干净信号计算信噪比提升。"
+                    ><i data-icon="info"></i
+                  ></span>
+                </div>
+                <div class="metric-value accent">
+                  <strong id="metric-snr">—</strong
+                  ><small id="metric-unit">dB</small>
+                </div>
+              </div>
+              <div class="metric">
+                <div class="metric-head">
+                  <span><i data-icon="attenuation"></i>RMS 衰减</span>
+                </div>
+                <div class="metric-value">
+                  <strong id="metric-rms">—</strong><small>%</small>
+                </div>
+              </div>
+              <div class="metric">
+                <div class="metric-head">
+                  <span><i data-icon="timer"></i>处理耗时</span>
+                </div>
+                <div class="metric-value">
+                  <strong id="metric-time">—</strong><small>s</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="history-page" class="page" hidden>
+        <div class="section-head">
+          <h2>处理记录</h2>
+          <span class="secondary">最近 8 次本地处理</span>
+        </div>
+        <div id="history-list" class="card"></div>
+      </section>
+      <section id="guide-page" class="page" hidden>
+        <div class="section-head"><h2>使用指南</h2></div>
+        <div class="guides" id="guides"></div>
+      </section>
+      <footer>
+        <span
+          ><img
+            src="./assets/mark.svg"
+            width="17"
+            height="17"
+            alt=""
+          />NeuroClean <b>AI</b></span
+        ><span><i data-icon="shield"></i>本地处理 · 数据隐私保护</span>
+      </footer>
+    </main>
+    <dialog id="modal">
+      <div class="dialog-head">
+        <h2 id="modal-title"></h2>
+        <button class="icon-btn" id="close-dialog" aria-label="关闭">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div id="modal-body"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,624 @@
+import { demo, samples, parseCSV } from "./signal.js";
+import { icon, icons } from "./icons.js";
+import { drawCharts } from "./chart.js";
+const $ = (id) => document.getElementById(id),
+  all = (s, root = document) => [...root.querySelectorAll(s)];
+const html = (s) =>
+  String(s).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const nice = (n) => Number(n.toFixed(2)).toString();
+const clock = (s) =>
+  `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const modeName = (mode) =>
+  mode === "neural" ? "自适应 AI 去噪" : "基础带通滤波";
+let record = demo(),
+  clean = null,
+  metrics = null,
+  applied = null,
+  worker = null,
+  busy = false,
+  playing = false;
+let offset = 0,
+  channel = 0,
+  view = "wave",
+  hover = null,
+  frame = 0,
+  playTimer = 0,
+  toastTimer = 0;
+const duration = () => record.channels[0].length / record.fs,
+  span = () => Math.min(Number($("window").value), duration());
+const settings = () => ({
+  mode: $("mode").value,
+  strength: Number($("strength").value),
+});
+function notify(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3200);
+}
+function draw() {
+  if (!frame)
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!$("workspace-page").hidden)
+        drawCharts({
+          record,
+          clean,
+          channel,
+          view,
+          offset,
+          span: span(),
+          hover,
+        });
+    });
+}
+function setStatus(text) {
+  $("result-status").textContent = text;
+}
+function redrawConfig() {
+  const { mode, strength } = settings();
+  $("strength-value").textContent = strength + "%";
+  $("strength").style.setProperty("--pct", strength + "%");
+  $("run").querySelector("span").textContent = busy
+    ? "正在处理…"
+    : mode === "neural"
+      ? "运行 AI 去噪"
+      : "运行带通滤波";
+  if (!busy)
+    setStatus(
+      clean
+        ? applied?.strength === strength && applied?.mode === mode
+          ? "去噪完成"
+          : "配置已修改"
+        : "等待处理",
+    );
+}
+function timeline() {
+  const max = Math.max(0, duration() - span());
+  offset = Math.max(0, Math.min(max, offset));
+  $("timeline").max = max;
+  $("timeline").value = offset;
+  $("timeline").disabled = max === 0;
+  $("play").disabled = max === 0;
+  $("timeline").style.setProperty(
+    "--pct",
+    (max ? (100 * offset) / max : 0) + "%",
+  );
+  $("clock").textContent = clock(offset);
+  $("total-clock").textContent = clock(duration());
+  draw();
+}
+function pause() {
+  playing = false;
+  clearInterval(playTimer);
+  $("play").innerHTML = icon("play");
+  $("play").setAttribute("aria-label", "播放信号");
+  $("play").title = "播放信号";
+}
+function updateMetrics() {
+  const m = metrics,
+    isDemo = !!record.reference;
+  $("metric-name").textContent = isDemo ? "信噪比提升" : "移除分量 RMS";
+  $("metric-unit").textContent = isDemo ? "dB" : "μV";
+  $("snr-info").setAttribute(
+    "aria-label",
+    isDemo
+      ? "相对于已知干净信号，计算所有通道处理前后的信噪比差值。"
+      : "原始信号与处理结果之差的均方根值。",
+  );
+  $("metric-snr").textContent = m
+    ? isDemo
+      ? `${m.improvement >= 0 ? "+" : ""}${m.improvement.toFixed(1)}`
+      : m.removed.toFixed(1)
+    : "—";
+  $("metric-rms").textContent = m ? m.attenuation.toFixed(1) : "—";
+  $("metric-time").textContent = m ? m.seconds.toFixed(2) : "—";
+}
+function loadRecord(next, result = null) {
+  worker?.terminate();
+  worker = null;
+  busy = false;
+  pause();
+  record = next;
+  clean = result?.clean ?? null;
+  metrics = result?.metrics ?? null;
+  applied = result?.config ?? null;
+  offset = 0;
+  channel = 0;
+  hover = null;
+  if (applied) {
+    $("mode").value = applied.mode;
+    $("strength").value = applied.strength;
+  }
+  $("channel").innerHTML = record.names
+    .map((n, i) => `<option value="${i}">${html(n)}</option>`)
+    .join("");
+  $("file-name").textContent = record.name;
+  $("file-name").title = record.name;
+  $("file-state").textContent = record.sample
+    ? "示例数据已加载"
+    : "本地文件已加载";
+  $("session-type").textContent = record.sample ? "示例会话" : "本地会话";
+  $("sample-rate").innerHTML = nice(record.fs) + " <small>Hz</small>";
+  $("channel-count").innerHTML = record.names.length + " <small>ch</small>";
+  $("duration").innerHTML = nice(duration()) + " <small>s</small>";
+  $("export").disabled = !clean;
+  $("run").disabled = false;
+  $("mode").disabled = false;
+  $("strength").disabled = false;
+  $("reset").disabled = false;
+  redrawConfig();
+  updateMetrics();
+  timeline();
+}
+function run(save = true) {
+  worker?.terminate();
+  pause();
+  const cfg = settings();
+  busy = true;
+  setStatus("正在处理…");
+  $("run").disabled = true;
+  $("reset").disabled = true;
+  $("mode").disabled = true;
+  $("strength").disabled = true;
+  $("export").disabled = true;
+  redrawConfig();
+  const active = new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+  });
+  worker = active;
+  function finish() {
+    active.terminate();
+    worker = null;
+    busy = false;
+    $("run").disabled = false;
+    $("reset").disabled = false;
+    $("mode").disabled = false;
+    $("strength").disabled = false;
+    $("export").disabled = !clean;
+    redrawConfig();
+  }
+  function fail(msg) {
+    if (worker !== active) return;
+    finish();
+    setStatus("处理失败");
+    notify(msg || "处理失败，请重试。");
+  }
+  active.onerror = () => fail("处理引擎加载失败，请刷新页面后重试。");
+  active.onmessage = async ({ data }) => {
+    if (worker !== active) return;
+    if (data.error) {
+      fail(data.error);
+      return;
+    }
+    if (data.progress) {
+      setStatus(`处理中 ${Math.round(data.progress * 100)}%`);
+      return;
+    }
+    clean = data.clean;
+    metrics = data.metrics;
+    applied = cfg;
+    finish();
+    updateMetrics();
+    draw();
+    if (save) {
+      const entry = {
+        id: crypto.randomUUID(),
+        time: Date.now(),
+        record,
+        clean,
+        metrics,
+        config: cfg,
+      };
+      try {
+        await saveEntry(entry);
+        notify("去噪完成，结果已保存到处理记录。");
+      } catch {
+        notify("去噪完成。本地存储不可用，可导出本次结果。");
+      }
+      if (!$("history-page").hidden) renderHistory();
+    }
+  };
+  active.postMessage({ record, mode: cfg.mode, strength: cfg.strength });
+}
+let database;
+function openDB() {
+  if (database) return database;
+  database = new Promise((resolve, reject) => {
+    const request = indexedDB.open("neuroclean-sessions", 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      const sessions = db.objectStoreNames.contains("sessions")
+        ? request.transaction.objectStore("sessions")
+        : db.createObjectStore("sessions", { keyPath: "id" });
+      const summaries = db.createObjectStore("summaries", { keyPath: "id" });
+      const cursor = sessions.openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (row) {
+          summaries.put(summary(row.value));
+          row.continue();
+        }
+      };
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return database;
+}
+function summary(entry) {
+  return {
+    id: entry.id,
+    time: entry.time,
+    name: entry.record.name,
+    channelCount: entry.record.names.length,
+    config: entry.config,
+  };
+}
+async function saveEntry(entry) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["sessions", "summaries"], "readwrite");
+    const sessions = tx.objectStore("sessions"),
+      summaries = tx.objectStore("summaries");
+    sessions.put(entry);
+    summaries.put(summary(entry));
+    const request = summaries.getAll();
+    request.onsuccess = () => {
+      for (const stale of request.result
+        .sort((a, b) => b.time - a.time)
+        .slice(8)) {
+        sessions.delete(stale.id);
+        summaries.delete(stale.id);
+      }
+    };
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+async function storedData(storeName, id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const store = db.transaction(storeName).objectStore(storeName);
+    const request = id ? store.get(id) : store.getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+let historyVersion = 0;
+async function renderHistory() {
+  const version = ++historyVersion,
+    root = $("history-list");
+  try {
+    const list = (await storedData("summaries")).sort(
+      (a, b) => b.time - a.time,
+    );
+    if (version !== historyVersion) return;
+    root.innerHTML = list.length
+      ? list
+          .map(
+            (e, i) =>
+              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${modeName(e.config.mode)} · 强度 ${e.config.strength}% · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
+          )
+          .join("")
+      : `<div class="empty-state"><i>${icon("history")}</i>尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
+    all("[data-restore]", root).forEach(
+      (button) =>
+        (button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const entry = await storedData(
+              "sessions",
+              list[Number(button.dataset.restore)].id,
+            );
+            if (!entry) {
+              await renderHistory();
+              notify("该条记录已从本地存储移除。");
+              return;
+            }
+            loadRecord(entry.record, entry);
+            navigate("workspace");
+            notify("已载入处理记录。");
+          } catch {
+            notify("无法读取此记录，请重试。");
+          } finally {
+            button.disabled = false;
+          }
+        }),
+    );
+  } catch {
+    root.innerHTML =
+      '<div class="empty-state">此浏览器无法读取本地记录。</div>';
+  }
+}
+function navigate(page) {
+  if (!["workspace", "history", "guide"].includes(page)) page = "workspace";
+  pause();
+  all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
+  all("[data-page]").forEach((el) => {
+    el.classList.toggle("active", el.dataset.page === page);
+    if (el.dataset.page === page) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
+  if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+  if (page === "history") renderHistory();
+  if (page === "workspace") draw();
+}
+function dialog(title, body) {
+  $("modal-title").textContent = title;
+  $("modal-body").innerHTML = body;
+  icons($("modal-body"));
+  if (!$("modal").open) $("modal").showModal();
+}
+function showSamples() {
+  dialog(
+    "选择示例数据",
+    `<p class="dialog-text">以下为含已知干净参考信号的合成 EEG，可用于比较降噪效果。</p>${samples.map((s) => `<button class="sample-choice ${record.sample === s.id ? "current" : ""}" data-sample="${s.id}"><i>${icon("wave")}</i><div><b>${s.name}</b><small>${s.description}</small></div><span>${s.seconds} s</span>${icon("arrow-right")}</button>`).join("")}`,
+  );
+  all("[data-sample]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        $("modal").close();
+        loadRecord(demo(b.dataset.sample));
+        run(false);
+      }),
+  );
+}
+function download(blob, name) {
+  const url = URL.createObjectURL(blob),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function csvCell(s) {
+  return '"' + String(s).replace(/"/g, '""') + '"';
+}
+function exportCSV() {
+  if (!clean || busy) return;
+  const rows = ["\uFEFFtime_s," + record.names.map(csvCell).join(",") + "\n"];
+  for (let i = 0; i < clean[0].length; i++)
+    rows.push(
+      (i / record.fs).toFixed(7) +
+        "," +
+        clean.map((c) => c[i].toFixed(5)).join(",") +
+        "\n",
+    );
+  download(
+    new Blob(rows, { type: "text/csv;charset=utf-8" }),
+    record.name.replace(/\.[^.]+$/, "") + "_clean.csv",
+  );
+  notify("已导出全部通道的去噪信号。");
+}
+function importFile(initialFile = null) {
+  let selected = initialFile;
+  dialog(
+    "导入 EEG 数据",
+    `<p class="dialog-text">上传以 μV 为单位的 CSV。首行填写通道名，可添加以秒为单位的首列 <code>time_s</code> 自动识别采样率。</p><form class="dialog-form" id="upload-form"><div class="file-picker">${icon("upload")}<span id="picked-name">选择 CSV 文件</span><input type="file" id="picked-file" accept=".csv,.tsv,text/csv,text/tab-separated-values" aria-label="选择 EEG 文件"></div><label for="fs">采样率 (Hz)</label><input id="fs" type="number" value="256" min="32" max="2048" step="any" required><small>文件包含时间列时，将优先使用时间列。</small><p id="import-error" class="dialog-error" role="alert"></p><button type="button" class="template-link" id="template">下载示例 CSV</button><button type="submit" class="primary-btn" id="confirm-import">载入数据</button></form>`,
+  );
+  const picked = () =>
+    ($("picked-name").textContent = selected ? selected.name : "选择 CSV 文件");
+  picked();
+  $("picked-file").onchange = (e) => {
+    selected = e.target.files[0];
+    picked();
+  };
+  $("template").onclick = () => {
+    const d = demo();
+    let rows = "time_s,Fp1,Fp2\n";
+    for (let i = 0; i < d.fs * 2; i++)
+      rows += `${(i / d.fs).toFixed(7)},${d.channels[0][i].toFixed(4)},${d.channels[1][i].toFixed(4)}\n`;
+    download(new Blob([rows], { type: "text/csv" }), "eeg_example.csv");
+  };
+  $("upload-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("confirm-import"),
+      error = $("import-error"),
+      rate = $("fs").value;
+    error.textContent = "";
+    try {
+      if (!selected) throw Error("请选择 CSV 文件。");
+      if (selected.size > 24 * 1024 * 1024)
+        throw Error("请使用小于 24 MB 的文件。");
+      btn.disabled = true;
+      const d = parseCSV(await selected.text(), rate, selected.name);
+      if (!btn.isConnected || !$("modal").open) return;
+      loadRecord(d);
+      $("modal").close();
+      notify("数据已载入，可运行去噪。");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+function expand(on) {
+  $("viewer").classList.toggle("expanded", on);
+  document.body.classList.toggle("expanded", on);
+  $("expand").innerHTML = icon(on ? "minimize" : "expand");
+  $("expand").setAttribute("aria-label", on ? "收起信号视图" : "展开信号视图");
+  $("expand").title = on ? "收起信号视图" : "展开信号视图";
+  for (const el of [
+    document.querySelector(".topbar"),
+    document.querySelector(".hero"),
+    document.querySelector(".section-head"),
+    document.querySelector(".controls"),
+    document.querySelector(".metrics"),
+    document.querySelector("footer"),
+  ])
+    el.inert = on;
+  if (on) {
+    $("viewer").setAttribute("role", "dialog");
+    $("viewer").setAttribute("aria-modal", "true");
+    $("viewer").setAttribute("aria-label", "信号对比");
+  } else {
+    $("viewer").removeAttribute("role");
+    $("viewer").removeAttribute("aria-modal");
+  }
+  $("expand").focus();
+  draw();
+}
+$("guides").innerHTML = [
+  [
+    "upload",
+    "准备 EEG 数据",
+    "导入以 μV 为单位的多通道 CSV，首行为通道名，例如 <code>Fp1,Fp2</code>。可选的首列 <code>time_s</code> 表示秒。支持 32–2048 Hz 的等间隔采样，最多 32 通道、250 万个采样值。",
+  ],
+  [
+    "cpu",
+    "选择模型与强度",
+    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。强度控制处理结果与原始信号的混合比例。",
+  ],
+  [
+    "wave",
+    "检查信号与指标",
+    "在同一通道、同一纵轴范围下对照原始信号与去噪信号。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
+  ],
+  [
+    "shield",
+    "保存与研究使用",
+    "导出结果将保存所有通道和时间列。最近 8 次手动处理结果保存在此浏览器，清除站点数据即可移除。此工具用于研究探索，模型尚未经临床验证，请结合实验条件复核可能的神经信号损失。",
+  ],
+]
+  .map(
+    ([ic, title, body]) =>
+      `<article class="card guide-card"><h3><i>${icon(ic)}</i>${title}</h3><p>${body}</p></article>`,
+  )
+  .join("");
+icons();
+all("[data-page]").forEach((b) => (b.onclick = () => navigate(b.dataset.page)));
+document.querySelector(".brand").onclick = (e) => {
+  e.preventDefault();
+  navigate("workspace");
+};
+window.addEventListener("hashchange", () => navigate(location.hash.slice(1)));
+$("profile").onclick = () =>
+  dialog(
+    "本地工作空间",
+    `<p class="dialog-text">NeuroClean AI 在此浏览器内处理 EEG。导入的信号与处理记录保存在当前设备。</p><button class="outline-btn" id="profile-history">查看处理记录 ${icon("arrow-right")}</button>`,
+  );
+$("modal-body").addEventListener("click", (e) => {
+  if (e.target.closest("#profile-history")) {
+    $("modal").close();
+    navigate("history");
+  }
+});
+$("close-dialog").onclick = () => $("modal").close();
+$("modal").addEventListener("click", (e) => {
+  if (e.target === $("modal")) {
+    const r = $("modal").getBoundingClientRect();
+    if (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    )
+      $("modal").close();
+  }
+});
+$("import").onclick = () => importFile();
+["dragenter", "dragover"].forEach((n) =>
+  $("import").addEventListener(n, (e) => {
+    e.preventDefault();
+    $("import").classList.add("drag");
+  }),
+);
+$("import").ondragleave = () => $("import").classList.remove("drag");
+$("import").ondrop = (e) => {
+  e.preventDefault();
+  $("import").classList.remove("drag");
+  if (e.dataTransfer.files.length) importFile(e.dataTransfer.files[0]);
+};
+$("examples").onclick = showSamples;
+$("strength").oninput = redrawConfig;
+$("mode").onchange = redrawConfig;
+$("reset").onclick = () => {
+  $("strength").value = 85;
+  $("mode").value = "neural";
+  redrawConfig();
+  notify("已恢复默认去噪配置。");
+};
+$("run").onclick = () => run(true);
+$("export").onclick = exportCSV;
+$("channel").onchange = () => {
+  channel = Number($("channel").value);
+  draw();
+};
+all("[data-view]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      view = b.dataset.view;
+      all("[data-view]").forEach((x) => {
+        x.classList.toggle("selected", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+      all(".unit").forEach(
+        (e) => (e.textContent = view === "wave" ? "μV" : "dB (μV²/Hz)"),
+      );
+      draw();
+    }),
+);
+$("expand").onclick = () => expand(!$("viewer").classList.contains("expanded"));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("viewer").classList.contains("expanded"))
+    expand(false);
+});
+$("window").onchange = () => {
+  pause();
+  timeline();
+};
+$("timeline").oninput = () => {
+  pause();
+  offset = Number($("timeline").value);
+  timeline();
+};
+$("play").onclick = () => {
+  if (playing) {
+    pause();
+    return;
+  }
+  const max = duration() - span();
+  if (max <= 0) return;
+  if (offset >= max - 0.015) offset = 0;
+  playing = true;
+  $("play").innerHTML = icon("pause");
+  $("play").setAttribute("aria-label", "暂停播放");
+  $("play").title = "暂停播放";
+  let previous = performance.now();
+  playTimer = setInterval(() => {
+    const now = performance.now();
+    offset += (now - previous) / 1000;
+    previous = now;
+    if (offset >= max) {
+      offset = max;
+      pause();
+    }
+    timeline();
+  }, 70);
+};
+for (const canvas of all("canvas")) {
+  canvas.onpointermove = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    hover = (e.clientX - rect.left - 32) / (rect.width - 40);
+    draw();
+  };
+  canvas.onpointerleave = () => {
+    hover = null;
+    draw();
+  };
+}
+new ResizeObserver(draw).observe($("raw-plot"));
+new ResizeObserver(draw).observe($("clean-plot"));
+loadRecord(record);
+navigate(location.hash.slice(1));
+run(false);
