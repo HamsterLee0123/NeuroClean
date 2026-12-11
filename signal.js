@@ -10,6 +10,7 @@ export const samples = [
   },
   {
     id: "line",
+    target: "mains",
     name: "工频干扰样本",
     file: "line_noise_02.csv",
     description: "50 Hz 工频 · α 节律",
@@ -19,6 +20,7 @@ export const samples = [
   },
   {
     id: "muscle",
+    target: "muscle",
     name: "肌电干扰样本",
     file: "muscle_artifact_03.csv",
     description: "间歇性肌电 · 宽带噪声",
@@ -26,7 +28,55 @@ export const samples = [
     seconds: 24,
     seed: 39,
   },
+  {
+    id: "blink",
+    target: "blink",
+    name: "眨眼伪迹样本",
+    file: "eye_blinks.csv",
+    description: "额前优势的孤立慢脉冲",
+    fs: 256,
+    seconds: 20,
+    seed: 51,
+  },
+  {
+    id: "drift",
+    target: "drift",
+    name: "基线漂移样本",
+    file: "baseline_drift.csv",
+    description: "缓慢起伏的电极基线",
+    fs: 256,
+    seconds: 30,
+    seed: 19,
+  },
+  {
+    id: "spike",
+    target: "spike",
+    name: "电极尖峰样本",
+    file: "electrode_spikes.csv",
+    description: "短时电极跳变 · 正负尖峰",
+    fs: 256,
+    seconds: 18,
+    seed: 67,
+  },
+  {
+    id: "ecg",
+    target: "ecg",
+    name: "心电串扰样本",
+    file: "cardiac_artifacts.csv",
+    description: "8 路 EEG 与同步 ECG 参考",
+    fs: 256,
+    seconds: 20,
+    seed: 83,
+  },
 ];
+function cardiacWave(t) {
+  const phase = (t % 0.91) - 0.32;
+  const peak = (center, width) =>
+    Math.exp(-0.5 * ((phase - center) / width) ** 2);
+  return (
+    240 * peak(0, 0.014) - 50 * peak(0.032, 0.018) + 32 * peak(0.22, 0.045)
+  );
+}
 const tau = 2 * Math.PI;
 const clip = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 export function demo(id = "rest") {
@@ -61,16 +111,59 @@ export function demo(id = "rest") {
         fast;
       const blink = Math.max(0, Math.cos((tau * (t - 0.62)) / 2.53)) ** 70;
       const burst = Math.max(0, Math.cos((tau * (t - 0.34)) / 1.61)) ** 8;
-      const line = (id === "line" ? 24 : 8.5) * Math.sin(tau * 50 * t + p);
-      raw[i] =
-        clean[i] +
-        line +
-        4 * Math.sin(tau * 0.5 * t + p) +
-        rnd * (13 + (id === "muscle" ? 55 : 21) * burst) +
-        (id === "rest" ? 26 : 9) * blink;
+      const line = Math.sin(tau * 50 * t + p);
+      let artifact;
+      switch (item.id) {
+        case "blink":
+          artifact =
+            [130, 120, 75, 72, 45, 42, 24, 22][ch] *
+            Math.max(0, Math.cos((tau * (t - 0.85)) / 3.3)) ** 42;
+          break;
+        case "muscle":
+          artifact =
+            burst *
+            (55 * rnd +
+              16 * Math.sin(tau * 43.5 * t + p) +
+              11 * Math.sin(tau * 68 * t));
+          break;
+        case "line":
+          artifact = 24 * line;
+          break;
+        case "drift":
+          artifact =
+            29 * Math.sin(tau * 0.18 * t + p) + 8 * Math.cos(tau * 0.08 * t);
+          break;
+        case "spike": {
+          const period = Math.round(fs * 1.83),
+            shifted = i + 21 * ch;
+          artifact =
+            shifted % period === 110 || shifted % period === 111
+              ? 108 * (-1) ** Math.floor(shifted / period)
+              : 0;
+          break;
+        }
+        case "ecg":
+          artifact = (0.21 + ch * 0.025) * cardiacWave(t);
+          break;
+        default:
+          artifact =
+            8.5 * line +
+            4 * Math.sin(tau * 0.5 * t + p) +
+            rnd * (13 + 21 * burst) +
+            26 * blink;
+      }
+      raw[i] = clean[i] + artifact;
     }
     channels.push(raw);
     reference.push(clean);
+  }
+  if (item.id === "ecg") {
+    const lead = Float32Array.from({ length: fs * seconds }, (_, i) =>
+      cardiacWave(i / fs),
+    );
+    names.push("ECG");
+    channels.push(lead);
+    reference.push(lead.slice());
   }
   return { name: item.file, fs, names, channels, reference, sample: item.id };
 }

@@ -122,14 +122,49 @@
                   <i data-icon="reset"></i>
                 </button>
               </div>
-              <label class="field-label" for="mode">处理模型</label>
-              <div class="select-wrap">
+              <div class="mode-families" role="group" aria-label="去噪方式">
+                <button type="button" data-family="general" aria-pressed="true">
+                  通用去噪
+                </button>
+                <button
+                  type="button"
+                  data-family="targeted"
+                  aria-pressed="false"
+                >
+                  按伪迹处理
+                </button>
+              </div>
+              <label class="field-label general-method" for="mode"
+                >处理模型</label
+              >
+              <div class="select-wrap general-method">
                 <i data-icon="cpu"></i
                 ><select id="mode">
                   <option value="neural">自适应 AI 去噪</option>
-                  <option value="bandpass">基础带通滤波</option></select
+                  <option value="bandpass">基础带通滤波</option>
+                  <option value="targeted" hidden>按伪迹处理</option></select
                 ><i data-icon="chevron"></i>
               </div>
+              <fieldset id="target-options" hidden>
+                <legend>选择伪迹，可多选</legend>
+                <div id="target-list" class="target-list"></div>
+                <label id="mains-option" class="target-parameter" hidden
+                  >电网基频
+                  <select id="mains-hz">
+                    <option value="50">50 Hz</option>
+                    <option value="60">60 Hz</option>
+                  </select>
+                </label>
+                <label id="ecg-option" class="target-parameter" hidden
+                  >同步 ECG 参考
+                  <select id="ecg-channel"></select>
+                </label>
+                <details id="target-guide">
+                  <summary>所选方法说明</summary>
+                  <ul id="target-hints"></ul>
+                </details>
+                <p id="target-error" role="status" hidden></p>
+              </fieldset>
               <div class="strength-label">
                 <label class="field-label" for="strength">去噪强度</label
                 ><output id="strength-value" for="strength">85%</output>

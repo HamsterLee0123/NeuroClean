@@ -1,3 +1,4 @@
+import { artifactTypes, targetProblem } from "./artifacts.js";
 import { demo, samples, parseCSV } from "./signal.js";
 import { icon, icons } from "./icons.js";
 import { drawCharts } from "./chart.js";
@@ -14,8 +15,19 @@ const html = (s) =>
 const nice = (n) => Number(n.toFixed(2)).toString();
 const clock = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const modeName = (mode) =>
-  mode === "neural" ? "自适应 AI 去噪" : "基础带通滤波";
+function methodName(config) {
+  if (config.mode !== "targeted")
+    return config.mode === "neural" ? "自适应 AI 去噪" : "基础带通滤波";
+  return artifactTypes
+    .filter((type) => config.targets.includes(type.id))
+    .map((type) => {
+      if (type.id === "mains") return `${config.mainsHz} Hz 工频`;
+      if (type.id === "ecg") return `心电（${config.ecgChannel}）`;
+      return type.label;
+    })
+    .join(" + ");
+}
+let generalMode = "neural";
 let record = demo(),
   clean = null,
   metrics = null,
@@ -32,10 +44,27 @@ let offset = 0,
   toastTimer = 0;
 const duration = () => record.channels[0].length / record.fs,
   span = () => Math.min(Number($("window").value), duration());
-const settings = () => ({
-  mode: $("mode").value,
-  strength: Number($("strength").value),
-});
+function settings() {
+  const config = {
+    mode: $("mode").value,
+    strength: Number($("strength").value),
+  };
+  if (config.mode === "targeted") {
+    config.targets = all("#target-list input:checked").map(
+      (input) => input.value,
+    );
+    if (config.targets.includes("mains"))
+      config.mainsHz = Number($("mains-hz").value);
+    if (config.targets.includes("ecg"))
+      config.ecgChannel = $("ecg-channel").value;
+  }
+  return config;
+}
+function setTargets(ids) {
+  all("#target-list input").forEach((input) => {
+    input.checked = ids.includes(input.value);
+  });
+}
 function notify(text) {
   $("toast").textContent = text;
   $("toast").classList.add("show");
@@ -62,22 +91,51 @@ function setStatus(text) {
   $("result-status").textContent = text;
 }
 function redrawConfig() {
-  const { mode, strength } = settings();
-  $("strength-value").textContent = strength + "%";
-  $("strength").style.setProperty("--pct", strength + "%");
+  const config = settings();
+  const targeted = config.mode === "targeted";
+  if (!targeted) generalMode = config.mode;
+  all("[data-family]").forEach((button) => {
+    button.disabled = busy;
+    button.setAttribute(
+      "aria-pressed",
+      String((button.dataset.family === "targeted") === targeted),
+    );
+  });
+  all(".general-method").forEach((el) => {
+    el.hidden = targeted;
+  });
+  $("target-options").hidden = !targeted;
+  $("target-options").disabled = busy;
+  $("mains-option").hidden = !config.targets?.includes("mains");
+  $("ecg-option").hidden = !config.targets?.includes("ecg");
+  const problem = targeted ? targetProblem(config, record) : "";
+  const selected = artifactTypes.filter((type) =>
+    config.targets?.includes(type.id),
+  );
+  $("target-guide").hidden = !selected.length;
+  $("target-hints").innerHTML = selected
+    .map((type) => `<li><b>${type.label}</b> · ${type.hint}</li>`)
+    .join("");
+  $("target-error").textContent = problem;
+  $("target-error").hidden = !problem;
+  $("strength-value").textContent = config.strength + "%";
+  $("strength").style.setProperty("--pct", config.strength + "%");
+  $("run").disabled = busy || Boolean(problem);
+  const label = {
+    neural: "运行 AI 去噪",
+    bandpass: "运行带通滤波",
+    targeted: "运行专项去噪",
+  };
   $("run").querySelector("span").textContent = busy
     ? "正在处理…"
-    : mode === "neural"
-      ? "运行 AI 去噪"
-      : "运行带通滤波";
-  if (!busy)
-    setStatus(
-      clean
-        ? applied?.strength === strength && applied?.mode === mode
-          ? "去噪完成"
-          : "配置已修改"
-        : "等待处理",
-    );
+    : label[config.mode];
+  if (!busy) {
+    const matches =
+      applied?.mode === config.mode &&
+      applied?.strength === config.strength &&
+      methodName(applied) === methodName(config);
+    setStatus(clean ? (matches ? "去噪完成" : "配置已修改") : "等待处理");
+  }
 }
 function timeline() {
   const max = Math.max(0, duration() - span());
@@ -132,6 +190,21 @@ function loadRecord(next, result = null) {
   offset = 0;
   channel = 0;
   hover = null;
+  $("ecg-channel").innerHTML =
+    '<option value="">选择心电通道</option>' +
+    record.names
+      .map((name) => `<option value="${html(name)}">${html(name)}</option>`)
+      .join("");
+  const namedECG = record.names.find((name) =>
+    /^(ecg|ekg)(?:$|[ _-]|\d)/i.test(name),
+  );
+  $("ecg-channel").value = namedECG ?? "";
+  if (applied?.mode === "targeted") {
+    setTargets(applied.targets);
+    $("mains-hz").value = applied.mainsHz ?? 50;
+    if (applied.targets.includes("ecg"))
+      $("ecg-channel").value = applied.ecgChannel;
+  }
   if (applied) {
     $("mode").value = applied.mode;
     $("strength").value = applied.strength;
@@ -161,6 +234,10 @@ function run(save = true) {
   worker?.terminate();
   pause();
   const cfg = settings();
+  if (cfg.mode === "targeted" && targetProblem(cfg, record)) {
+    redrawConfig();
+    return;
+  }
   busy = true;
   setStatus("正在处理…");
   $("run").disabled = true;
@@ -225,7 +302,7 @@ function run(save = true) {
       if (!$("history-page").hidden) renderHistory();
     }
   };
-  active.postMessage({ record, mode: cfg.mode, strength: cfg.strength });
+  active.postMessage({ record, ...cfg });
 }
 let database;
 function openDB() {
@@ -304,7 +381,7 @@ async function renderHistory() {
       ? list
           .map(
             (e, i) =>
-              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${modeName(e.config.mode)} · 强度 ${e.config.strength}% · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
+              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${html(methodName(e.config))} · 强度 ${e.config.strength}% · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
           )
           .join("")
       : `<div class="empty-state"><i>${icon("history")}</i>尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
@@ -365,7 +442,15 @@ function showSamples() {
     (b) =>
       (b.onclick = () => {
         $("modal").close();
-        loadRecord(demo(b.dataset.sample));
+        const example = samples.find(
+          (sample) => sample.id === b.dataset.sample,
+        );
+        if (example.target) {
+          $("mode").value = "targeted";
+          $("mains-hz").value = "50";
+          setTargets([example.target]);
+        } else $("mode").value = generalMode;
+        loadRecord(demo(example.id));
         run(false);
       }),
   );
@@ -476,8 +561,8 @@ $("guides").innerHTML = [
   ],
   [
     "cpu",
-    "选择模型与强度",
-    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。强度控制处理结果与原始信号的混合比例。",
+    "选择去噪方法与强度",
+    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。眨眼检测依据大幅慢脉冲，肌电检测依据高频能量突增；两者均需对照原始 EEG 复核。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
   ],
   [
     "wave",
@@ -540,11 +625,28 @@ $("import").ondrop = (e) => {
   if (e.dataTransfer.files.length) importFile(e.dataTransfer.files[0]);
 };
 $("examples").onclick = showSamples;
+$("target-list").innerHTML = artifactTypes
+  .map(
+    (type) =>
+      `<label class="target-choice" title="${html(type.hint)}"><input type="checkbox" value="${type.id}" aria-label="${type.label}"><span>${type.label}<small>${type.detail}</small></span></label>`,
+  )
+  .join("");
+setTargets(["blink"]);
+all("[data-family]").forEach((button) => {
+  button.onclick = () => {
+    $("mode").value =
+      button.dataset.family === "targeted" ? "targeted" : generalMode;
+    redrawConfig();
+  };
+});
+$("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
 $("mode").onchange = redrawConfig;
 $("reset").onclick = () => {
   $("strength").value = 85;
   $("mode").value = "neural";
+  setTargets(["blink"]);
+  $("mains-hz").value = "50";
   redrawConfig();
   notify("已恢复默认去噪配置。");
 };

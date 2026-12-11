@@ -1,6 +1,8 @@
+import { makeArtifactProcessor } from "./artifacts.js";
 import { denoise, calculateMetrics } from "./signal.js";
 let model;
-self.onmessage = async ({ data: { record, mode, strength } }) => {
+self.onmessage = async ({ data: { record, ...config } }) => {
+  const { mode, strength } = config;
   try {
     if (!model && mode === "neural") {
       const response = await fetch("./model/spectral-mask.json");
@@ -9,8 +11,12 @@ self.onmessage = async ({ data: { record, mode, strength } }) => {
     }
     const started = performance.now(),
       clean = [];
+    const process =
+      mode === "targeted"
+        ? makeArtifactProcessor(record, config)
+        : (channel) => denoise(channel, record.fs, strength, mode, model);
     for (const [i, channel] of record.channels.entries()) {
-      clean.push(denoise(channel, record.fs, strength, mode, model));
+      clean.push(process(channel, i));
       self.postMessage({ progress: (i + 1) / record.channels.length });
     }
     const metrics = calculateMetrics(record, clean);
