@@ -1,3 +1,4 @@
+import { processRecord, tryWorker } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
 import { demo, samples, parseCSV } from "./signal.js";
 import { icon, icons } from "./icons.js";
@@ -32,7 +33,7 @@ let record = demo(),
   clean = null,
   metrics = null,
   applied = null,
-  worker = null,
+  activeJob = null,
   busy = false,
   playing = false;
 let offset = 0,
@@ -179,8 +180,8 @@ function updateMetrics() {
   $("metric-time").textContent = m ? m.seconds.toFixed(2) : "—";
 }
 function loadRecord(next, result = null) {
-  worker?.terminate();
-  worker = null;
+  activeJob?.abort();
+  activeJob = null;
   busy = false;
   pause();
   record = next;
@@ -230,79 +231,105 @@ function loadRecord(next, result = null) {
   updateMetrics();
   timeline();
 }
-function run(save = true) {
-  worker?.terminate();
-  pause();
-  const cfg = settings();
-  if (cfg.mode === "targeted" && targetProblem(cfg, record)) {
+let spectralModel = null;
+let workerAvailable = true;
+async function loadModel(signal) {
+  if (spectralModel) return spectralModel;
+  try {
+    const response = await fetch("./model/spectral-mask.json", { signal });
+    if (!response.ok) throw new Error(String(response.status));
+    const model = await response.json();
+    if (!Array.isArray(model.weights) || !Array.isArray(model.biases))
+      throw new Error("Invalid model");
+    spectralModel = model;
+    return model;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error("AI 模型权重未能加载，请重试或打开内置权重的离线版。");
+  }
+}
+function setProcessing(value) {
+  busy = value;
+  $("reset").disabled = $("mode").disabled = $("strength").disabled = value;
+  $("export").disabled = value || !clean;
+  redrawConfig();
+}
+async function run(save = true) {
+  const config = settings();
+  if (config.mode === "targeted" && targetProblem(config, record)) {
     redrawConfig();
     return;
   }
-  busy = true;
+  activeJob?.abort();
+  const job = new AbortController();
+  const signal = job.signal;
+  activeJob = job;
+  pause();
+  setProcessing(true);
   setStatus("正在处理…");
-  $("run").disabled = true;
-  $("reset").disabled = true;
-  $("mode").disabled = true;
-  $("strength").disabled = true;
-  $("export").disabled = true;
-  redrawConfig();
-  const active = new Worker(new URL("./worker.js", import.meta.url), {
-    type: "module",
-  });
-  worker = active;
-  function finish() {
-    active.terminate();
-    worker = null;
-    busy = false;
-    $("run").disabled = false;
-    $("reset").disabled = false;
-    $("mode").disabled = false;
-    $("strength").disabled = false;
-    $("export").disabled = !clean;
-    redrawConfig();
-  }
-  function fail(msg) {
-    if (worker !== active) return;
-    finish();
+  const source = record;
+  const progress = (value) => {
+    if (!signal.aborted) setStatus(`处理中 ${Math.round(value * 100)}%`);
+  };
+  let result;
+  try {
+    const model = config.mode === "neural" ? await loadModel(signal) : null;
+    if (signal.aborted) return;
+    const payload = { record: source, config, model };
+    if (workerAvailable) {
+      result = await tryWorker(
+        () =>
+          new Worker(new URL("./worker.js?v=2", import.meta.url), {
+            type: "module",
+            credentials: "same-origin",
+          }),
+        payload,
+        signal,
+        progress,
+      );
+      if (signal.aborted) return;
+      if (!result) workerAvailable = false;
+    }
+    if (!result) {
+      setStatus("正在页面内处理…");
+      result = await processRecord(payload, progress, async () => {
+        // Yield between channels so the timeline can repaint and a new file
+        // or example can cancel the previous run.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (signal.aborted) throw new DOMException("已取消处理", "AbortError");
+      });
+    }
+    if (signal.aborted) return;
+    clean = result.clean;
+    metrics = result.metrics;
+    applied = config;
+  } catch (error) {
+    if (signal.aborted) return;
+    activeJob = null;
+    setProcessing(false);
     setStatus("处理失败");
-    notify(msg || "处理失败，请重试。");
+    notify(error.message || "处理失败，请重试。");
+    return;
   }
-  active.onerror = () => fail("处理引擎加载失败，请刷新页面后重试。");
-  active.onmessage = async ({ data }) => {
-    if (worker !== active) return;
-    if (data.error) {
-      fail(data.error);
-      return;
-    }
-    if (data.progress) {
-      setStatus(`处理中 ${Math.round(data.progress * 100)}%`);
-      return;
-    }
-    clean = data.clean;
-    metrics = data.metrics;
-    applied = cfg;
-    finish();
-    updateMetrics();
-    draw();
-    if (save) {
-      const entry = {
+  activeJob = null;
+  setProcessing(false);
+  updateMetrics();
+  draw();
+  if (save) {
+    try {
+      await saveEntry({
         id: crypto.randomUUID(),
         time: Date.now(),
-        record,
-        clean,
-        metrics,
-        config: cfg,
-      };
-      try {
-        await saveEntry(entry);
-        notify("去噪完成，结果已保存到处理记录。");
-      } catch {
-        notify("去噪完成。本地存储不可用，可导出本次结果。");
-      }
-      if (!$("history-page").hidden) renderHistory();
+        record: source,
+        ...result,
+        config,
+      });
+      notify("去噪完成，结果已保存到处理记录。");
+    } catch {
+      notify("去噪完成。本地存储不可用，可导出本次结果。");
     }
-  };
-  active.postMessage({ record, ...cfg });
+    if (!$("history-page").hidden) renderHistory();
+  }
 }
 let database;
 function openDB() {

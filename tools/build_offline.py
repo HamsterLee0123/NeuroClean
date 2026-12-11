@@ -28,10 +28,14 @@ def replace_once(source, token, replacement):
 
 
 if __name__ == '__main__':
-    worker = replace_once(bundle_module(ROOT / 'worker.js'), './model/spectral-mask.json',
-                          data_url('application/json', (ROOT / 'model/spectral-mask.json').read_bytes()))
-    app = 'const localWorkerURL = URL.createObjectURL(new Blob([' + json.dumps(worker) + '], {type:"text/javascript"}));\n'
-    app += replace_once(bundle_module(ROOT / 'app.js'), 'new URL("./worker.js", import.meta.url)', 'localWorkerURL')
+    worker = bundle_module(ROOT / 'worker.js')
+    # Create the blob lazily within tryWorker so a blocked Blob/Worker API can
+    # fall back to the page engine, including when opened directly from disk.
+    app = 'let localWorkerURL;\n'
+    app += 'const offlineWorker = () => localWorkerURL ??= URL.createObjectURL(new Blob([' + json.dumps(worker) + '], {type:"text/javascript"}));\n'
+    app += replace_once(bundle_module(ROOT / 'app.js'), 'new URL("./worker.js?v=2", import.meta.url)', 'offlineWorker()')
+    weights = (ROOT / 'model/spectral-mask.json').read_text()
+    app = replace_once(app, 'let spectralModel = null;', 'let spectralModel = ' + weights + ';')
     css = (ROOT / 'styles.css').read_text().replace('./assets/cortical-mesh.webp', data_url('image/webp', (ROOT / 'assets/cortical-mesh.webp').read_bytes()))
     page = (ROOT / 'index.html').read_text().replace('./assets/mark.svg', data_url('image/svg+xml', (ROOT / 'assets/mark.svg').read_bytes()))
     page = replace_once(page, '<link rel="stylesheet" href="./styles.css" />', '<style>' + css + '</style>')

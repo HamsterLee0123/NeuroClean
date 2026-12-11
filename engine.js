@@ -1,0 +1,76 @@
+import { makeArtifactProcessor } from "./artifacts.js";
+import { denoise, calculateMetrics } from "./signal.js";
+
+// The worker and the in-page path execute exactly the same DSP and metrics.
+export async function processRecord(
+  { record, config, model },
+  onProgress,
+  beforeChannel,
+) {
+  const started = performance.now();
+  const clean = [];
+  const process =
+    config.mode === "targeted"
+      ? makeArtifactProcessor(record, config)
+      : (channel) =>
+          denoise(channel, record.fs, config.strength, config.mode, model);
+  for (const [i, channel] of record.channels.entries()) {
+    if (beforeChannel) await beforeChannel();
+    clean.push(process(channel, i));
+    onProgress((i + 1) / record.channels.length);
+  }
+  const metrics = calculateMetrics(record, clean);
+  metrics.seconds = (performance.now() - started) / 1000;
+  return { clean, metrics };
+}
+
+// A null reply means that the worker transport failed. Errors returned by the
+// processing code (e.g. an invalid ECG reference) are reported to the caller.
+export function tryWorker(createWorker, payload, signal, onProgress) {
+  return new Promise((resolve, reject) => {
+    let worker, startupTimer;
+    function cleanup() {
+      clearTimeout(startupTimer);
+      signal.removeEventListener("abort", unavailable);
+      if (worker) {
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        worker.terminate();
+      }
+    }
+    function unavailable() {
+      cleanup();
+      resolve(null);
+    }
+    if (signal.aborted) return unavailable();
+    try {
+      worker = createWorker();
+    } catch {
+      return unavailable();
+    }
+    signal.addEventListener("abort", unavailable, { once: true });
+    // Only time out bootstrapping. A large recording may legitimately take
+    // longer once the worker has loaded and acknowledged readiness.
+    startupTimer = setTimeout(unavailable, 5000);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      unavailable();
+    };
+    worker.onmessageerror = unavailable;
+    worker.onmessage = ({ data }) => {
+      if (data.ready) {
+        clearTimeout(startupTimer);
+        try {
+          worker.postMessage(payload);
+        } catch {
+          unavailable();
+        }
+      } else if (data.progress !== undefined) {
+        onProgress(data.progress);
+      } else {
+        cleanup();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data);
+      }
+    };
+  });
+}
