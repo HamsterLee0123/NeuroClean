@@ -98,6 +98,38 @@ class WorkerFallback(unittest.TestCase):
             self.assertTrue(page.evaluate('window.cancelled'))
             expect(page.locator('#file-name')).to_have_text('muscle_artifact_03.csv')
 
+    def test_detection_marks_raw_intervals_without_changing_export(self):
+        for offline in [False, True]:
+            with self.subTest(offline=offline), self.browser.new_context(offline=offline) as context:
+                page = context.new_page()
+                if offline:
+                    page.route(self.base, lambda r: r.fulfill(
+                        path=ROOT/'standalone/NeuroClean-Offline.html', content_type='text/html; charset=utf-8'))
+                page.goto(self.base)
+                page.locator('#examples').click()
+                page.locator('[data-sample=blink]').click()
+                original = self.export_digest(page)
+                page.locator('[data-view=detection]').click()
+                expect(page.locator('#overlay-note')).to_be_visible()
+                expect(page.locator('#event-status')).to_contain_text('1/6 · 眨眼')
+                page.locator('#next-event').click()
+                expect(page.locator('#event-status')).to_contain_text('2/6 · 眨眼')
+                page.locator('#prev-event').click()
+                expect(page.locator('#event-status')).to_contain_text('1/6 · 眨眼')
+                self.assertEqual(self.export_digest(page), original)
+                page.locator('#examples').click()
+                page.locator('[data-sample=muscle]').click()
+                expect(page.locator('#event-status')).to_contain_text('肌电')
+                expect(page.locator('#blink-count')).to_have_text('疑似眨眼 0 处')
+                page.locator('#examples').click()
+                page.locator('[data-sample=ecg]').click()
+                page.locator('#channel').select_option(label='ECG')
+                expect(page.locator('#event-status')).to_have_text('请选择 EEG 通道')
+                expect(page.locator('#next-event')).to_be_disabled()
+                expect(page.locator('#overlay-note')).to_be_hidden()
+                page.locator('[data-view=wave]').click()
+                expect(page.locator('#detections')).to_be_hidden()
+
 
 if __name__ == '__main__':
     unittest.main()

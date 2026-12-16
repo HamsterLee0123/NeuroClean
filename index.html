@@ -3,70 +3,67 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f6f7f3" />
+    <meta name="theme-color" content="#f5fafb" />
     <meta
       name="description"
       content="在浏览器中完成 EEG 信号去噪、波形对比与频谱分析。"
     />
     <title>NeuroClean AI · EEG 智能去噪工作台</title>
-    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="icon" href="./assets/brain.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="nav-shell">
-        <a class="brand" href="#workspace" aria-label="NeuroClean AI 工作台"
-          ><img src="./assets/mark.svg" width="35" height="35" alt="" /><span
-            >NeuroClean</span
-          ><b>AI</b></a
-        >
+        <a class="brand" href="#workspace" aria-label="NeuroClean AI 工作台">
+          <img src="./assets/brain.png" width="48" height="40" alt="" />
+          <span>NeuroClean</span><b>AI</b>
+        </a>
         <nav aria-label="主导航">
           <button class="nav-item active" data-page="workspace">
-            <i data-icon="layout"></i>工作台</button
-          ><button class="nav-item" data-page="history">
-            <i data-icon="history"></i>处理记录</button
-          ><button class="nav-item" data-page="guide">
-            <i data-icon="book"></i>使用指南
+            <img src="./assets/pc.png" width="24" height="24" alt="" />工作台
+          </button>
+          <button class="nav-item" data-page="history">
+            <img
+              src="./assets/folder.png"
+              width="24"
+              height="24"
+              alt=""
+            />处理记录
+          </button>
+          <button class="nav-item" data-page="guide">
+            <img
+              src="./assets/book.png"
+              width="24"
+              height="24"
+              alt=""
+            />使用指南
           </button>
         </nav>
         <div class="nav-end">
-          <span class="online"><em></em>引擎在线</span
-          ><span class="nav-separator"></span
-          ><button class="avatar" id="profile" aria-label="本地工作空间信息">
-            N
+          <span class="online"><em></em>本地运行</span>
+          <span class="nav-separator"></span>
+          <button class="avatar" id="profile" aria-label="本地工作空间信息">
+            <img src="./assets/sprout.png" alt="" width="35" height="32" />
           </button>
         </div>
       </div>
     </header>
+    <section class="hero" aria-labelledby="hero-title">
+      <div
+        class="hero-art"
+        role="img"
+        aria-label="像素草地上戴脑电头带的小脑袋和波形显示器"
+      ></div>
+      <div class="hero-content">
+        <h1 id="hero-title"><span>EEG</span> 智能去噪工作台</h1>
+        <p id="hero-description">
+          用 AI 标记伪迹，对比去噪前后的波形与频谱。
+        </p>
+      </div>
+    </section>
     <main class="shell">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-dots"></div>
-        <div
-          class="hero-art"
-          role="img"
-          aria-label="以点云和绿色电极节点呈现的大脑皮层"
-        ></div>
-        <div class="hero-cross cross-one">+</div>
-        <div class="hero-cross cross-two">+</div>
-        <div class="hero-content">
-          <div class="eyebrow"><i data-icon="pulse"></i>NEURAL SIGNAL LAB</div>
-          <h1 id="hero-title">EEG 智能去噪工作台</h1>
-          <p>借助 AI 识别与抑制噪声，还原清晰的脑电信号。</p>
-        </div>
-        <span class="figure-label">FIG. 01 <span>/</span> CORTICAL MESH</span>
-      </section>
       <section id="workspace-page" class="page">
-        <div class="section-head">
-          <div class="section-title">
-            <h2>分析工作区</h2>
-            <span class="session-label"
-              ><em></em><span id="session-type">示例会话</span></span
-            >
-          </div>
-          <button id="export" class="outline-btn">
-            <i data-icon="download"></i>导出结果
-          </button>
-        </div>
         <div class="work-grid">
           <aside class="controls">
             <section class="card input-card">
@@ -189,12 +186,15 @@
               <div class="panel-title viewer-head">
                 <span class="title-pack"
                   ><i data-icon="wave"></i>
-                  <h3>信号对比</h3></span
-                >
-                <div class="viewer-status">
-                  <em></em
-                  ><span id="result-status" aria-live="polite">准备中</span>
-                </div>
+                  <h3>信号对比</h3>
+                  <span class="viewer-status">
+                    <em></em
+                    ><span id="result-status" aria-live="polite">准备中</span>
+                  </span>
+                </span>
+                <button id="export" class="outline-btn">
+                  <i data-icon="download"></i>导出结果
+                </button>
               </div>
               <div class="view-tools">
                 <div class="segmented" aria-label="信号视图">
@@ -202,6 +202,9 @@
                     <i data-icon="pulse"></i>时域波形</button
                   ><button data-view="spectrum" aria-pressed="false">
                     <i data-icon="spectrum"></i>频谱分析
+                  </button>
+                  <button data-view="detection" aria-pressed="false">
+                    <i data-icon="scan"></i>伪迹检测
                   </button>
                 </div>
                 <div class="view-actions">
@@ -220,11 +223,38 @@
                   </button>
                 </div>
               </div>
+              <div class="detections" id="detections" hidden>
+                <span class="event-label blink"
+                  ><em></em><span id="blink-count"></span
+                ></span>
+                <span class="event-label muscle"
+                  ><em></em><span id="muscle-count"></span
+                ></span>
+                <span id="event-status" aria-live="polite"></span>
+                <div class="event-nav">
+                  <button
+                    id="prev-event"
+                    class="frame-btn"
+                    aria-label="上一处疑似伪迹"
+                    title="上一处疑似伪迹"
+                  >
+                    <i data-icon="arrow-right"></i>
+                  </button>
+                  <button
+                    id="next-event"
+                    class="frame-btn"
+                    aria-label="下一处疑似伪迹"
+                    title="下一处疑似伪迹"
+                  >
+                    <i data-icon="arrow-right"></i>
+                  </button>
+                </div>
+              </div>
               <div class="plots">
                 <div class="plot-block">
                   <div class="plot-caption">
                     <span class="trace-label"><em></em>原始信号</span
-                    ><small>RAW SIGNAL</small><span class="unit">μV</span>
+                    ><span class="unit">μV</span>
                   </div>
                   <canvas id="raw-plot" aria-label="原始 EEG 信号图"></canvas>
                 </div>
@@ -232,7 +262,9 @@
                   <div class="plot-caption">
                     <span class="trace-label clean-label"
                       ><em></em>去噪信号</span
-                    ><small>CLEANED SIGNAL</small><span class="unit">μV</span>
+                    >
+                    <small id="overlay-note" hidden>色带沿用原始信号标记</small>
+                    <span class="unit">μV</span>
                   </div>
                   <canvas id="clean-plot" aria-label="去噪 EEG 信号图"></canvas>
                 </div>
@@ -305,24 +337,23 @@
       </section>
       <section id="history-page" class="page" hidden>
         <div class="section-head">
-          <h2>处理记录</h2>
+          <h2>本地记录</h2>
           <span class="secondary">最近 8 次本地处理</span>
         </div>
         <div id="history-list" class="card"></div>
       </section>
       <section id="guide-page" class="page" hidden>
-        <div class="section-head"><h2>使用指南</h2></div>
         <div class="guides" id="guides"></div>
       </section>
       <footer>
         <span
           ><img
-            src="./assets/mark.svg"
-            width="17"
-            height="17"
+            src="./assets/brain.png"
+            width="24"
+            height="20"
             alt=""
           />NeuroClean <b>AI</b></span
-        ><span><i data-icon="shield"></i>本地处理 · 数据隐私保护</span>
+        ><span><i data-icon="shield"></i>脑电数据仅在本机处理</span>
       </footer>
     </main>
     <dialog id="modal">

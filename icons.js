@@ -1,4 +1,5 @@
 const paths = {
+  scan: '<path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M3 12h5l2-5 4 10 2-5h5"/>',
   layout:
     '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18m0-11h12"/>',
   history: '<path d="M3 11a9 9 0 1 1 2.7 7M3 4v7h7m2-4v5l3 2"/>',

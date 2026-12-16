@@ -1,6 +1,7 @@
 """Embed NeuroClean's local modules, model, and assets in the offline HTML."""
 import base64
 import json
+import mimetypes
 import re
 from functools import cache
 from pathlib import Path
@@ -15,10 +16,10 @@ def data_url(mime, content):
 @cache
 def bundle_module(path):
     def embed_import(match):
-        dependency = path.parent / match.group(1)
+        dependency = (path.parent / match.group(1)).resolve()
         return 'from "' + data_url('text/javascript', bundle_module(dependency).encode()) + '"'
 
-    return re.sub(r'from ["\'](\./[^"\']+\.js)["\']', embed_import, path.read_text())
+    return re.sub(r'from ["\'](\.{1,2}/[^"\']+\.js)["\']', embed_import, path.read_text())
 
 
 def replace_once(source, token, replacement):
@@ -36,8 +37,17 @@ if __name__ == '__main__':
     app += replace_once(bundle_module(ROOT / 'app.js'), 'new URL("./worker.js?v=2", import.meta.url)', 'offlineWorker()')
     weights = (ROOT / 'model/spectral-mask.json').read_text()
     app = replace_once(app, 'let spectralModel = null;', 'let spectralModel = ' + weights + ';')
-    css = (ROOT / 'styles.css').read_text().replace('./assets/cortical-mesh.webp', data_url('image/webp', (ROOT / 'assets/cortical-mesh.webp').read_bytes()))
-    page = (ROOT / 'index.html').read_text().replace('./assets/mark.svg', data_url('image/svg+xml', (ROOT / 'assets/mark.svg').read_bytes()))
+    def embed_assets(source):
+        def embed_file(match):
+            path = ROOT / match.group(0)
+            mime = mimetypes.guess_type(path)[0]
+            return data_url(mime, path.read_bytes())
+        return re.sub(r'\./assets/[a-zA-Z0-9.-]+', embed_file, source)
+
+    css = embed_assets((ROOT / 'styles.css').read_text())
+    page = embed_assets((ROOT / 'index.html').read_text())
+    licenses = [path.read_text() for path in sorted((ROOT / 'assets').glob('*-OFL.txt'))]
+    page = page.replace('</head>', '<!--\n' + '\n'.join(licenses) + '\n-->\n</head>')
     page = replace_once(page, '<link rel="stylesheet" href="./styles.css" />', '<style>' + css + '</style>')
     page = replace_once(page, '<script type="module" src="./app.js"></script>', '<script type="module">' + app + '</script>')
     (ROOT / 'standalone/NeuroClean-Offline.html').write_text(page)

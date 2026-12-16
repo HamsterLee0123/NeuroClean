@@ -1,6 +1,6 @@
 import { spectrum } from "./signal.js";
-const gridColor = "#e8ece3",
-  mono = '10px "Liberation Mono", Consolas, monospace';
+const gridColor = "#e1e9ef",
+  mono = '11px "Liberation Mono", Consolas, monospace';
 const compact = (n) => Number(n.toFixed(1)).toString();
 export function drawCharts({
   record,
@@ -10,6 +10,8 @@ export function drawCharts({
   offset,
   span,
   hover,
+  events = [],
+  eventIndex = -1,
 }) {
   const series = [record.channels[channel], clean?.[channel]];
   const first = Math.min(series[0].length - 1, Math.floor(offset * record.fs));
@@ -57,8 +59,20 @@ export function drawCharts({
       w = width - left - right,
       h = bottom - top;
     const yCoord = (y) => top + h * (1 - (y - yMin) / (yMax - yMin));
-    ctx.fillStyle = index ? "#fbfdf8" : "#fbfcfa";
+    ctx.fillStyle = index ? "#f8fdfc" : "#f9fbfe";
     ctx.fillRect(left, top, w, h);
+    // Align both plots to the same raw-signal intervals. Separate colored
+    // rails keep overlapping blink and muscle predictions distinguishable.
+    events.forEach((event, i) => {
+      if (event.end <= offset || event.start >= offset + span) return;
+      const x1 = left + w * Math.max(0, (event.start - offset) / span);
+      const x2 = left + w * Math.min(1, (event.end - offset) / span);
+      const color = event.type === "blink" ? "#d76226" : "#8250c9";
+      ctx.fillStyle = color + (eventIndex === i ? "35" : "1c");
+      ctx.fillRect(x1, top, x2 - x1, h);
+      ctx.fillStyle = color;
+      ctx.fillRect(x1, event.type === "blink" ? top : bottom - 3, x2 - x1, 3);
+    });
     ctx.lineWidth = 0.6;
     ctx.strokeStyle = gridColor;
     ctx.beginPath();
@@ -74,14 +88,14 @@ export function drawCharts({
       ctx.lineTo(width - right, y);
     }
     ctx.stroke();
-    ctx.strokeStyle = "#dce2d6";
+    ctx.strokeStyle = "#d6e2ea";
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
     ctx.moveTo(left, top + h / 2);
     ctx.lineTo(width - right, top + h / 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#87907e";
+    ctx.fillStyle = "#6f8799";
     ctx.font = mono;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -128,7 +142,7 @@ export function drawCharts({
       if (j === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = index ? "#7b9f49" : "#656d63";
+    ctx.strokeStyle = index ? "#009987" : "#526db7";
     ctx.lineWidth = index ? 1.25 : 1.05;
     ctx.lineJoin = "round";
     ctx.stroke();
@@ -136,7 +150,7 @@ export function drawCharts({
       ctx.lineTo(left + w, bottom);
       ctx.lineTo(left, bottom);
       ctx.closePath();
-      ctx.fillStyle = index ? "#9ac46620" : "#7b88721b";
+      ctx.fillStyle = index ? "#139c8f20" : "#5972ae22";
       ctx.fill();
     }
     ctx.restore();
@@ -144,21 +158,21 @@ export function drawCharts({
       const x = left + hover * w,
         pos = Math.round((count - 1) * hover),
         y = Math.min(bottom, Math.max(top, yCoord(v[pos])));
-      ctx.strokeStyle = "#849775";
+      ctx.strokeStyle = "#7892a6";
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(x, top);
       ctx.lineTo(x, bottom);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = index ? "#7b9f49" : "#656d63";
+      ctx.fillStyle = index ? "#009987" : "#526db7";
       ctx.beginPath();
       ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
       const msg = `${v[pos].toFixed(1)} ${spectral ? "dB/Hz" : "μV"}`;
       const tw = ctx.measureText(msg).width + 10,
         tx = Math.max(left, Math.min(width - tw, x + 6));
-      ctx.fillStyle = "#323c2e";
+      ctx.fillStyle = "#1c3f5c";
       ctx.fillRect(tx, top + 2, tw, 16);
       ctx.fillStyle = "#fff";
       ctx.textAlign = "left";

@@ -1,3 +1,4 @@
+import { detectArtifacts } from "./detector.js";
 import { processRecord, tryWorker } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
 import { demo, samples, parseCSV } from "./signal.js";
@@ -85,9 +86,79 @@ function draw() {
           offset,
           span: span(),
           hover,
+          events: view === "detection" ? channelEvents : [],
+          eventIndex,
         });
     });
 }
+let channelEvents = [];
+let eventIndex = -1;
+const eventCache = new WeakMap();
+
+function updateDetection() {
+  const active = view === "detection";
+  $("detections").hidden = !active;
+  $("overlay-note").hidden = true;
+  eventIndex = -1;
+  if (!active) return;
+  const raw = record.channels[channel];
+  const isReference = /^(ECG|EKG|VEOG|HEOG|EOG|EMG)(?:$|[ _-]|\d)/i.test(
+    record.names[channel],
+  );
+  if (!eventCache.has(raw)) {
+    eventCache.set(raw, isReference ? [] : detectArtifacts(raw, record.fs));
+  }
+  channelEvents = eventCache.get(raw);
+  $("overlay-note").hidden = !channelEvents.length;
+  const blinkCount = channelEvents.filter(
+    (event) => event.type === "blink",
+  ).length;
+  $("blink-count").textContent = `疑似眨眼 ${blinkCount} 处`;
+  $("muscle-count").textContent =
+    record.fs < 80
+      ? "肌电需 ≥ 80 Hz"
+      : `疑似肌电 ${channelEvents.length - blinkCount} 处`;
+  $("prev-event").disabled = $("next-event").disabled = !channelEvents.length;
+  $("event-status").textContent = isReference
+    ? "请选择 EEG 通道"
+    : channelEvents.length
+      ? "使用箭头定位"
+      : "当前通道未标记";
+  if (channelEvents.length) {
+    const visible = channelEvents.findIndex(
+      (event) => event.end > offset && event.start < offset + span(),
+    );
+    if (visible >= 0) highlightEvent(visible);
+  }
+}
+
+function highlightEvent(index) {
+  eventIndex = index;
+  const event = channelEvents[index];
+  const label = event.type === "blink" ? "眨眼" : "肌电";
+  $("event-status").textContent =
+    `${index + 1}/${channelEvents.length} · ${label} ${event.start.toFixed(2)}–${event.end.toFixed(2)} s`;
+}
+
+function stepEvent(step) {
+  pause();
+  const count = channelEvents.length;
+  if (!count) return;
+  const next =
+    eventIndex < 0
+      ? step > 0
+        ? channelEvents.findIndex((e) => e.start >= offset)
+        : channelEvents.findLastIndex((e) => e.start < offset)
+      : (eventIndex + step + count) % count;
+  highlightEvent(next < 0 ? (step > 0 ? 0 : count - 1) : next);
+  const event = channelEvents[eventIndex];
+  offset = (event.start + event.end - span()) / 2;
+  timeline();
+}
+
+$("prev-event").onclick = () => stepEvent(-1);
+$("next-event").onclick = () => stepEvent(1);
+
 function setStatus(text) {
   $("result-status").textContent = text;
 }
@@ -149,6 +220,15 @@ function timeline() {
     "--pct",
     (max ? (100 * offset) / max : 0) + "%",
   );
+  const selected = channelEvents[eventIndex];
+  if (
+    view === "detection" &&
+    selected &&
+    (selected.end <= offset || selected.start >= offset + span())
+  ) {
+    eventIndex = -1;
+    $("event-status").textContent = "使用箭头定位";
+  }
   $("clock").textContent = clock(offset);
   $("total-clock").textContent = clock(duration());
   draw();
@@ -218,7 +298,6 @@ function loadRecord(next, result = null) {
   $("file-state").textContent = record.sample
     ? "示例数据已加载"
     : "本地文件已加载";
-  $("session-type").textContent = record.sample ? "示例会话" : "本地会话";
   $("sample-rate").innerHTML = nice(record.fs) + " <small>Hz</small>";
   $("channel-count").innerHTML = record.names.length + " <small>ch</small>";
   $("duration").innerHTML = nice(duration()) + " <small>s</small>";
@@ -229,6 +308,7 @@ function loadRecord(next, result = null) {
   $("reset").disabled = false;
   redrawConfig();
   updateMetrics();
+  updateDetection();
   timeline();
 }
 let spectralModel = null;
@@ -411,7 +491,7 @@ async function renderHistory() {
               `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${html(methodName(e.config))} · 强度 ${e.config.strength}% · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
           )
           .join("")
-      : `<div class="empty-state"><i>${icon("history")}</i>尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
+      : `<div class="empty-state">尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
     all("[data-restore]", root).forEach(
       (button) =>
         (button.onclick = async () => {
@@ -444,6 +524,16 @@ async function renderHistory() {
 function navigate(page) {
   if (!["workspace", "history", "guide"].includes(page)) page = "workspace";
   pause();
+  const titles = {
+    workspace: [
+      "<span>EEG</span> 智能去噪工作台",
+      "用 AI 标记伪迹，对比去噪前后的波形与频谱。",
+    ],
+    history: ["处理记录", "查看本地记录，恢复去噪参数和处理结果。"],
+    guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
+  };
+  $("hero-title").innerHTML = titles[page][0];
+  $("hero-description").textContent = titles[page][1];
   all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
   all("[data-page]").forEach((el) => {
     el.classList.toggle("active", el.dataset.page === page);
@@ -455,6 +545,7 @@ function navigate(page) {
   if (page === "workspace") draw();
 }
 function dialog(title, body) {
+  $("modal").classList.toggle("pixel-dialog", title !== "导入 EEG 数据");
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;
   icons($("modal-body"));
@@ -463,7 +554,7 @@ function dialog(title, body) {
 function showSamples() {
   dialog(
     "选择示例数据",
-    `<p class="dialog-text">以下为含已知干净参考信号的合成 EEG，可用于比较降噪效果。</p>${samples.map((s) => `<button class="sample-choice ${record.sample === s.id ? "current" : ""}" data-sample="${s.id}"><i>${icon("wave")}</i><div><b>${s.name}</b><small>${s.description}</small></div><span>${s.seconds} s</span>${icon("arrow-right")}</button>`).join("")}`,
+    `<p class="dialog-text">以下为含已知干净参考信号的合成 EEG，可用于比较降噪效果。</p>${samples.map((s) => `<button class="sample-choice ${record.sample === s.id ? "current" : ""}" data-sample="${s.id}"><i class="sample-icon"></i><div><b>${s.name}</b><small>${s.description}</small></div><span>${s.seconds} s</span>${icon("arrow-right")}</button>`).join("")}`,
   );
   all("[data-sample]").forEach(
     (b) =>
@@ -563,7 +654,6 @@ function expand(on) {
   for (const el of [
     document.querySelector(".topbar"),
     document.querySelector(".hero"),
-    document.querySelector(".section-head"),
     document.querySelector(".controls"),
     document.querySelector(".metrics"),
     document.querySelector("footer"),
@@ -582,29 +672,25 @@ function expand(on) {
 }
 $("guides").innerHTML = [
   [
-    "upload",
     "准备 EEG 数据",
     "导入以 μV 为单位的多通道 CSV，首行为通道名，例如 <code>Fp1,Fp2</code>。可选的首列 <code>time_s</code> 表示秒。支持 32–2048 Hz 的等间隔采样，最多 32 通道、250 万个采样值。",
   ],
   [
-    "cpu",
     "选择去噪方法与强度",
-    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。眨眼检测依据大幅慢脉冲，肌电检测依据高频能量突增；两者均需对照原始 EEG 复核。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
+    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
   ],
   [
-    "wave",
     "检查信号与指标",
-    "在同一通道、同一纵轴范围下对照原始信号与去噪信号。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
+    "「伪迹检测」用两个在合成数据上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。用箭头逐段核对标记，再在「按伪迹处理」选择所需方法。标记只用于查看，专项去噪作用于整段记录。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
   ],
   [
-    "shield",
     "保存与研究使用",
     "导出结果将保存所有通道和时间列。最近 8 次手动处理结果保存在此浏览器，清除站点数据即可移除。此工具用于研究探索，模型尚未经临床验证，请结合实验条件复核可能的神经信号损失。",
   ],
 ]
   .map(
-    ([ic, title, body]) =>
-      `<article class="card guide-card"><h3><i>${icon(ic)}</i>${title}</h3><p>${body}</p></article>`,
+    ([title, body]) =>
+      `<article class="card guide-card"><h3>${title}</h3><p>${body}</p></article>`,
   )
   .join("");
 icons();
@@ -681,18 +767,20 @@ $("run").onclick = () => run(true);
 $("export").onclick = exportCSV;
 $("channel").onchange = () => {
   channel = Number($("channel").value);
+  updateDetection();
   draw();
 };
 all("[data-view]").forEach(
   (b) =>
     (b.onclick = () => {
       view = b.dataset.view;
+      updateDetection();
       all("[data-view]").forEach((x) => {
         x.classList.toggle("selected", x === b);
         x.setAttribute("aria-pressed", String(x === b));
       });
       all(".unit").forEach(
-        (e) => (e.textContent = view === "wave" ? "μV" : "dB (μV²/Hz)"),
+        (e) => (e.textContent = view === "spectrum" ? "dB (μV²/Hz)" : "μV"),
       );
       draw();
     }),
