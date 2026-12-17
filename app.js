@@ -1,7 +1,11 @@
+import { exportEDF } from "./edf-export.js";
 import { detectArtifacts } from "./detector.js";
 import { processRecord, tryWorker } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
-import { demo, samples, parseCSV } from "./signal.js";
+import { demo, samples } from "./signal.js";
+import { readRecording } from "./formats.js";
+import { showInspector, countFlags } from "./inspector.js";
+import { inspect } from "./quality.js";
 import { icon, icons } from "./icons.js";
 import { drawCharts } from "./chart.js";
 const $ = (id) => document.getElementById(id),
@@ -97,14 +101,17 @@ const eventCache = new WeakMap();
 
 function updateDetection() {
   const active = view === "detection";
+  const unit = record.units[channel];
+  all(".unit").forEach(
+    (el) =>
+      (el.textContent = view === "spectrum" ? "dB (" + unit + "²/Hz)" : unit),
+  );
   $("detections").hidden = !active;
   $("overlay-note").hidden = true;
   eventIndex = -1;
   if (!active) return;
   const raw = record.channels[channel];
-  const isReference = /^(ECG|EKG|VEOG|HEOG|EOG|EMG)(?:$|[ _-]|\d)/i.test(
-    record.names[channel],
-  );
+  const isReference = record.types[channel] !== "EEG";
   if (!eventCache.has(raw)) {
     eventCache.set(raw, isReference ? [] : detectArtifacts(raw, record.fs));
   }
@@ -248,8 +255,8 @@ function updateMetrics() {
   $("snr-info").setAttribute(
     "aria-label",
     isDemo
-      ? "相对于已知干净信号，计算所有通道处理前后的信噪比差值。"
-      : "原始信号与处理结果之差的均方根值。",
+      ? "相对于已知干净信号，计算 EEG 通道处理前后的信噪比差值。"
+      : "仅计算 EEG 通道原始信号与处理结果之差的均方根值。",
   );
   $("metric-snr").textContent = m
     ? isDemo
@@ -265,20 +272,34 @@ function loadRecord(next, result = null) {
   busy = false;
   pause();
   record = next;
+  if (!record.qc) {
+    Object.assign(
+      record,
+      inspect({
+        ...record,
+        format: record.sample ? "合成示例" : "CSV",
+        units: record.names.map(() => "μV"),
+      }),
+    );
+  }
+  const count = countFlags(record);
+  $("qc-summary").textContent =
+    (count ? count + " 路建议复核" : "查看报告") +
+    (record.events.length ? " · " + record.events.length + " 个事件" : "");
+  $("inspect").classList.toggle("flagged", count > 0);
   clean = result?.clean ?? null;
   metrics = result?.metrics ?? null;
   applied = result?.config ?? null;
   offset = 0;
-  channel = 0;
+  channel = Math.max(0, record.types.indexOf("EEG"));
   hover = null;
   $("ecg-channel").innerHTML =
     '<option value="">选择心电通道</option>' +
     record.names
+      .filter((_, i) => record.types[i] === "ECG")
       .map((name) => `<option value="${html(name)}">${html(name)}</option>`)
       .join("");
-  const namedECG = record.names.find((name) =>
-    /^(ecg|ekg)(?:$|[ _-]|\d)/i.test(name),
-  );
+  const namedECG = record.names[record.types.indexOf("ECG")];
   $("ecg-channel").value = namedECG ?? "";
   if (applied?.mode === "targeted") {
     setTargets(applied.targets);
@@ -293,6 +314,7 @@ function loadRecord(next, result = null) {
   $("channel").innerHTML = record.names
     .map((n, i) => `<option value="${i}">${html(n)}</option>`)
     .join("");
+  $("channel").value = String(channel);
   $("file-name").textContent = record.name;
   $("file-name").title = record.name;
   $("file-state").textContent = record.sample
@@ -355,7 +377,7 @@ async function run(save = true) {
   try {
     const model = config.mode === "neural" ? await loadModel(signal) : null;
     if (signal.aborted) return;
-    const payload = { record: source, config, model };
+    const payload = { record: { ...source, events: undefined }, config, model };
     if (workerAvailable) {
       result = await tryWorker(
         () =>
@@ -545,7 +567,10 @@ function navigate(page) {
   if (page === "workspace") draw();
 }
 function dialog(title, body) {
-  $("modal").classList.toggle("pixel-dialog", title !== "导入 EEG 数据");
+  $("modal").classList.toggle(
+    "pixel-dialog",
+    !["导入 EEG 数据", "数据检查"].includes(title),
+  );
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;
   icons($("modal-body"));
@@ -584,67 +609,111 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 function csvCell(s) {
-  return '"' + String(s).replace(/"/g, '""') + '"';
+  return (
+    '"' +
+    String(s)
+      .replace(/^(\s*[=+@-])/, "'$1")
+      .replace(/"/g, '""') +
+    '"'
+  );
 }
-function exportCSV() {
+async function exportSignals() {
   if (!clean || busy) return;
-  const rows = ["\uFEFFtime_s," + record.names.map(csvCell).join(",") + "\n"];
-  for (let i = 0; i < clean[0].length; i++)
-    rows.push(
-      (i / record.fs).toFixed(7) +
-        "," +
-        clean.map((c) => c[i].toFixed(5)).join(",") +
-        "\n",
-    );
-  download(
-    new Blob(rows, { type: "text/csv;charset=utf-8" }),
-    record.name.replace(/\.[^.]+$/, "") + "_clean.csv",
-  );
-  notify("已导出全部通道的去噪信号。");
-}
-function importFile(initialFile = null) {
-  let selected = initialFile;
-  dialog(
-    "导入 EEG 数据",
-    `<p class="dialog-text">上传以 μV 为单位的 CSV。首行填写通道名，可添加以秒为单位的首列 <code>time_s</code> 自动识别采样率。</p><form class="dialog-form" id="upload-form"><div class="file-picker">${icon("upload")}<span id="picked-name">选择 CSV 文件</span><input type="file" id="picked-file" accept=".csv,.tsv,text/csv,text/tab-separated-values" aria-label="选择 EEG 文件"></div><label for="fs">采样率 (Hz)</label><input id="fs" type="number" value="256" min="32" max="2048" step="any" required><small>文件包含时间列时，将优先使用时间列。</small><p id="import-error" class="dialog-error" role="alert"></p><button type="button" class="template-link" id="template">下载示例 CSV</button><button type="submit" class="primary-btn" id="confirm-import">载入数据</button></form>`,
-  );
-  const picked = () =>
-    ($("picked-name").textContent = selected ? selected.name : "选择 CSV 文件");
-  picked();
-  $("picked-file").onchange = (e) => {
-    selected = e.target.files[0];
-    picked();
-  };
-  $("template").onclick = () => {
-    const d = demo();
-    let rows = "time_s,Fp1,Fp2\n";
-    for (let i = 0; i < d.fs * 2; i++)
-      rows += `${(i / d.fs).toFixed(7)},${d.channels[0][i].toFixed(4)},${d.channels[1][i].toFixed(4)}\n`;
-    download(new Blob([rows], { type: "text/csv" }), "eeg_example.csv");
-  };
-  $("upload-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = $("confirm-import"),
-      error = $("import-error"),
-      rate = $("fs").value;
-    error.textContent = "";
-    try {
-      if (!selected) throw Error("请选择 CSV 文件。");
-      if (selected.size > 24 * 1024 * 1024)
-        throw Error("请使用小于 24 MB 的文件。");
-      btn.disabled = true;
-      const d = parseCSV(await selected.text(), rate, selected.name);
-      if (!btn.isConnected || !$("modal").open) return;
-      loadRecord(d);
-      $("modal").close();
-      notify("数据已载入，可运行去噪。");
-    } catch (err) {
-      error.textContent = err.message;
-    } finally {
-      btn.disabled = false;
+  const data = record,
+    output = clean;
+  const tsv = $("export-type").value === "TSV";
+  const sep = tsv ? "\t" : ",";
+  const parts = [
+    "\uFEFFtime_s" + sep + data.names.map(csvCell).join(sep) + "\n",
+  ];
+  const step = Math.max(256, Math.floor(80000 / output.length));
+  $("export").disabled = true;
+  try {
+    if ($("export-type").value === "EDF+") {
+      const blob = await exportEDF(data, output);
+      if (record !== data || clean !== output) return;
+      download(blob, data.name.replace(/\.[^.]+$/, "") + "_clean.edf");
+      notify("已导出 16 位 EDF+，记录时间为导出时间。");
+      return;
     }
-  };
+    for (let at = 0; at < output[0].length; at += step) {
+      const rows = [];
+      for (let i = at; i < Math.min(at + step, output[0].length); i++) {
+        rows.push(
+          (i / data.fs).toFixed(8) +
+            sep +
+            output
+              .map((c, ch) =>
+                data.triggerLabels?.[ch]?.[c[i]] != null
+                  ? csvCell(data.triggerLabels[ch][c[i]])
+                  : String(c[i]),
+              )
+              .join(sep) +
+            "\n",
+        );
+      }
+      parts.push(new Blob(rows));
+      if (at + step < output[0].length) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (data !== record || clean !== output) return;
+      }
+    }
+    download(
+      new Blob(parts, {
+        type: tsv ? "text/tab-separated-values" : "text/csv;charset=utf-8",
+      }),
+      data.name.replace(/\.[^.]+$/, "") + "_clean." + (tsv ? "tsv" : "csv"),
+    );
+    notify(
+      data.events.length
+        ? "信号已导出。事件表可在「数据检查」单独下载。"
+        : "已导出全部通道，电压单位为 μV。",
+    );
+  } catch (error) {
+    notify(error.message || "导出失败，请重试。");
+  } finally {
+    $("export").disabled = busy || !clean;
+  }
 }
+async function readFiles(files, options, signal) {
+  const result = await tryWorker(
+    () =>
+      new Worker(new URL("./reader.js", import.meta.url), { type: "module" }),
+    { files, options },
+    signal,
+    () => {},
+  );
+  if (signal.aborted) return;
+  return result?.record ?? readRecording(files, options);
+}
+function importFile(files = [], current = null) {
+  pause();
+  showInspector({
+    files,
+    current,
+    html,
+    dialog,
+    icon,
+    download,
+    read: readFiles,
+    load(d) {
+      loadRecord(d);
+      notify("检查完成，已载入 " + d.format + " 记录。");
+    },
+    go(ch, onset) {
+      if (ch !== null) {
+        $("channel").value = String(ch);
+        $("channel").dispatchEvent(new Event("change"));
+      } else {
+        document.querySelector('[data-view="wave"]').click();
+        offset = onset - span() / 2;
+        timeline();
+      }
+      $("viewer").scrollIntoView({ block: "nearest" });
+    },
+  });
+}
+$("inspect").onclick = () => importFile([], record);
 function expand(on) {
   $("viewer").classList.toggle("expanded", on);
   document.body.classList.toggle("expanded", on);
@@ -673,7 +742,7 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "导入以 μV 为单位的多通道 CSV，首行为通道名，例如 <code>Fp1,Fp2</code>。可选的首列 <code>time_s</code> 表示秒。支持 32–2048 Hz 的等间隔采样，最多 32 通道、250 万个采样值。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。支持 32–2048 Hz，最多 256 路、3200 万个采样值。",
   ],
   [
     "选择去噪方法与强度",
@@ -685,7 +754,7 @@ $("guides").innerHTML = [
   ],
   [
     "保存与研究使用",
-    "导出结果将保存所有通道和时间列。最近 8 次手动处理结果保存在此浏览器，清除站点数据即可移除。此工具用于研究探索，模型尚未经临床验证，请结合实验条件复核可能的神经信号损失。",
+    "CSV 和 TSV 保存相对秒数与所有通道。EDF+ 以 16 位量化保存信号和事件，记录时间为导出时间。点击「数据检查」可定位通道、事件，下载事件表和质量报告。最近 8 次手动处理结果保存在此浏览器，清除站点数据即可移除。此工具用于研究探索，模型尚未经临床验证，请结合实验条件复核可能的神经信号损失。",
   ],
 ]
   .map(
@@ -735,7 +804,7 @@ $("import").ondragleave = () => $("import").classList.remove("drag");
 $("import").ondrop = (e) => {
   e.preventDefault();
   $("import").classList.remove("drag");
-  if (e.dataTransfer.files.length) importFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length) importFile([...e.dataTransfer.files]);
 };
 $("examples").onclick = showSamples;
 $("target-list").innerHTML = artifactTypes
@@ -764,7 +833,7 @@ $("reset").onclick = () => {
   notify("已恢复默认去噪配置。");
 };
 $("run").onclick = () => run(true);
-$("export").onclick = exportCSV;
+$("export").onclick = exportSignals;
 $("channel").onchange = () => {
   channel = Number($("channel").value);
   updateDetection();
@@ -779,9 +848,6 @@ all("[data-view]").forEach(
         x.classList.toggle("selected", x === b);
         x.setAttribute("aria-pressed", String(x === b));
       });
-      all(".unit").forEach(
-        (e) => (e.textContent = view === "spectrum" ? "dB (μV²/Hz)" : "μV"),
-      );
       draw();
     }),
 );

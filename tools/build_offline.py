@@ -29,12 +29,15 @@ def replace_once(source, token, replacement):
 
 
 if __name__ == '__main__':
-    worker = bundle_module(ROOT / 'worker.js')
-    # Create the blob lazily within tryWorker so a blocked Blob/Worker API can
-    # fall back to the page engine, including when opened directly from disk.
-    app = 'let localWorkerURL;\n'
-    app += 'const offlineWorker = () => localWorkerURL ??= URL.createObjectURL(new Blob([' + json.dumps(worker) + '], {type:"text/javascript"}));\n'
-    app += replace_once(bundle_module(ROOT / 'app.js'), 'new URL("./worker.js?v=2", import.meta.url)', 'offlineWorker()')
+    # Both worker entry points need the same lazy fallback for offline use.
+    app = bundle_module(ROOT / 'app.js')
+    for name, suffix in [('worker', '?v=2'), ('reader', '')]:
+        worker = bundle_module(ROOT / (name + '.js'))
+        url = name + 'URL'
+        token = f'new URL("./{name}.js{suffix}", import.meta.url)'
+        app = replace_once(app, token, f'offline{name}()')
+        prefix = f'let {url};\nconst offline{name} = () => {url} ??= URL.createObjectURL(new Blob(['
+        app = prefix + json.dumps(worker) + '], {type:"text/javascript"}));\n' + app
     weights = (ROOT / 'model/spectral-mask.json').read_text()
     app = replace_once(app, 'let spectralModel = null;', 'let spectralModel = ' + weights + ';')
     def embed_assets(source):

@@ -88,6 +88,25 @@ export function drawCharts({
       ctx.lineTo(width - right, y);
     }
     ctx.stroke();
+    if (!spectral && record.events?.length) {
+      ctx.save();
+      ctx.strokeStyle = "#b47538";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      let last = -1;
+      for (const e of record.events) {
+        if (e.onset < offset) continue;
+        if (e.onset >= offset + span) break;
+        const x = left + (w * (e.onset - offset)) / span;
+        if (x - last < 2) continue;
+        last = x;
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = "#dbd7e7";
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
@@ -169,7 +188,7 @@ export function drawCharts({
       ctx.beginPath();
       ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      const msg = `${v[pos].toFixed(1)} ${spectral ? "dB/Hz" : "μV"}`;
+      const msg = `${v[pos].toFixed(1)} ${spectral ? "dB/Hz" : (record.units?.[channel] ?? "μV")}`;
       const tw = ctx.measureText(msg).width + 10,
         tx = Math.max(left, Math.min(width - tw, x + 6));
       ctx.fillStyle = "#30294d";

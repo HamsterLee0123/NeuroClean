@@ -55,7 +55,10 @@ export function targetProblem(config, record) {
     return "估计慢漂移至少需要 3 秒记录。";
   if (
     targets.includes("ecg") &&
-    (record.names.length < 2 || !record.names.includes(ecgChannel))
+    (record.names.length < 2 ||
+      !record.names.includes(ecgChannel) ||
+      (record.types &&
+        record.types[record.names.indexOf(ecgChannel)] !== "ECG"))
   )
     return "心电回归需要 EEG 和独立的同步 ECG 通道，请指定参考导联。";
   return "";
@@ -210,7 +213,12 @@ export function makeArtifactProcessor(record, config) {
       throw Error("所选 ECG 参考近似恒定，请选择有效的同步心电导联。");
   }
   return (raw, index) => {
-    if (config.strength === 0 || index === refIndex) return raw.slice();
+    if (
+      (record.types && record.types[index] !== "EEG") ||
+      config.strength === 0 ||
+      index === refIndex
+    )
+      return raw.slice();
     let x = selected.has("spike") ? removeSpikes(raw, fs) : raw;
     if (reference) {
       const gain =

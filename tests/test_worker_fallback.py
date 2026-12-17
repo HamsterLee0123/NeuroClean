@@ -1,5 +1,6 @@
 """Run with Python Playwright and Chromium: python tests/test_worker_fallback.py."""
 import functools
+import json
 import hashlib
 import shutil
 import threading
@@ -129,6 +130,87 @@ class WorkerFallback(unittest.TestCase):
                 expect(page.locator('#overlay-note')).to_be_hidden()
                 page.locator('[data-view=wave]').click()
                 expect(page.locator('#detections')).to_be_hidden()
+
+
+    def test_inspection_and_export_online_and_without_workers(self):
+        for offline in [False, True]:
+            with self.subTest(offline=offline), self.browser.new_context(offline=offline) as context:
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda err: errors.append(str(err)))
+                if offline:
+                    page.route(self.base, lambda r: r.fulfill(
+                        path=ROOT/'standalone/NeuroClean-Offline.html', headers={
+                            "content-type": "text/html;charset=utf-8",
+                            "content-security-policy": "worker-src 'none'"}))
+                page.goto(self.base)
+                loc = page.locator
+                expect(loc("#result-status")).to_have_text("去噪完成")
+                loc("#import").click()
+                loc("#try-inspect").click()
+                expect(loc("#confirm-import")).to_be_enabled()
+                expect(loc(".qc-warn")).to_contain_text("50 Hz")
+                for width in [320, 390, 768, 1280]:
+                    page.set_viewport_size({"width": width, "height": 800})
+                    self.assertTrue(loc("#modal").evaluate("m=>m.scrollWidth<=m.clientWidth+1"))
+                loc("#confirm-import").click()
+                expect(loc("#ecg-channel")).to_have_value("ECG")
+                loc("#inspect").click()
+                loc("[data-table=events]").click()
+                expect(loc("tbody tr")).to_have_count(2)
+                with page.expect_download() as got:
+                    loc("#report-json").click()
+                report = json.loads(Path(got.value.path()).read_text())
+                self.assertEqual(report["events"][1]["onset"], 5)
+                self.assertNotIn("channels", report)
+                with page.expect_download() as got:
+                    loc("#report-csv").click()
+                self.assertEqual(len(Path(got.value.path()).read_text().splitlines()), 3)
+                loc("[data-locate='1']").click()
+                expect(loc("#clock")).to_have_text("00:02")
+                loc("#run").click()
+                expect(loc("#result-status")).to_have_text("去噪完成")
+                for kind in ["TSV", "EDF+"]:
+                    loc("#export-type").select_option(kind)
+                    with page.expect_download() as got:
+                        loc("#export").click()
+                    path = Path(got.value.path())
+                    if kind == "TSV":
+                        rows = path.read_text().splitlines()
+                        self.assertEqual(len(rows), 2561)
+                        self.assertEqual(rows[257].split("\t")[-1], "1")
+                    else:
+                        loc("#import").click()
+                        loc("#picked-file").set_input_files({"name": "output.edf", "mimeType": "application/octet-stream", "buffer": path.read_bytes()})
+                        expect(loc("#confirm-import")).to_be_enabled()
+                        expect(loc(".qc-header")).to_contain_text("EDF+")
+                        expect(loc("[data-table=events]")).to_contain_text("2")
+                        loc("#close-dialog").click()
+                self.assertEqual(errors, [])
+
+    def test_manual_rate_unit_channel_review_and_cancel(self):
+        with self.browser.new_context() as context:
+            page = context.new_page()
+            page.goto(self.base)
+            loc = page.locator
+            loc("#import").click()
+            def pick(body):
+                loc("#picked-file").set_input_files({"name": "test.csv", "mimeType": "text/csv", "buffer": body.encode()})
+            pick("time_s,Fp1\n0,3\n0.01,x")
+            expect(loc("#import-error")).to_contain_text("第 3 行")
+            expect(loc("#confirm-import")).to_be_disabled()
+            pick("C3,RefLead\n" + "0.001,0.0002\n"*256)
+            expect(loc("#fs")).to_be_visible()
+            loc("#fs").fill("256")
+            expect(loc(".qc-header")).to_contain_text("待确认")
+            expect(loc("#confirm-import")).to_be_disabled()
+            loc("#input-unit").select_option("V")
+            expect(loc("#confirm-import")).to_be_enabled()
+            loc("[data-role='1']").select_option("ECG")
+            expect(loc(".qc-types")).to_contain_text("ECG × 1")
+            loc("#close-dialog").click()
+            expect(loc("#file-name")).to_have_text("resting_state_01.csv")
+
 
 
 if __name__ == '__main__':

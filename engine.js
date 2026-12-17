@@ -16,7 +16,11 @@ export async function processRecord(
           denoise(channel, record.fs, config.strength, config.mode, model);
   for (const [i, channel] of record.channels.entries()) {
     if (beforeChannel) await beforeChannel();
-    clean.push(process(channel, i));
+    clean.push(
+      (record.types && record.types[i] !== "EEG") || config.strength === 0
+        ? channel.slice()
+        : process(channel, i),
+    );
     onProgress((i + 1) / record.channels.length);
   }
   const metrics = calculateMetrics(record, clean);

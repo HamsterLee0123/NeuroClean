@@ -1,0 +1,287 @@
+import { allocate, addEvent, limits, inferType } from "./quality.js";
+
+const utf = new TextDecoder();
+function tal(bytes, events, format, start, main) {
+  let clock;
+  for (const part of utf.decode(bytes).split("\0")) {
+    if (!part) continue;
+    const [timing, ...labels] = part.split("\x14");
+    const [s, duration] = timing.split("\x15");
+    if (!/^[+-]\d+(\.\d*)?$/.test(s) || !labels.length)
+      throw Error("无效的 " + format + " 时间注释。");
+    if (main && clock === undefined) {
+      clock = Number(s);
+      if (labels[0]) throw Error("缺少连续记录的起始时间注释。");
+    }
+    for (const label of labels)
+      if (label)
+        addEvent(
+          events,
+          Number(s) - (start ?? clock ?? 0),
+          label,
+          format,
+          Number(duration || 0),
+        );
+  }
+  return clock;
+}
+
+export async function readEDF(file) {
+  const head = await file.slice(0, 256).arrayBuffer();
+  const bdf = new Uint8Array(head)[0] === 255;
+  const bytes = bdf ? 3 : 2;
+  const fixed = new TextDecoder("windows-1252").decode(head);
+  if (
+    fixed.length !== 256 ||
+    !(bdf ? fixed.slice(1, 8) === "BIOSEMI" : fixed.slice(0, 8).trim() === "0")
+  )
+    throw Error("无效的 EDF / BDF 文件头。");
+  const size = Number(fixed.slice(184, 192)),
+    tag = fixed.slice(192, 236).trim(),
+    seconds = Number(fixed.slice(244, 252)),
+    count = Number(fixed.slice(252, 256));
+  let rows = Number(fixed.slice(236, 244));
+  if (
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > limits.channels + 8 ||
+    size !== 256 + 256 * count ||
+    !(seconds > 0) ||
+    size > file.size
+  )
+    throw Error("EDF / BDF 通道数或头长度不正确。");
+  if (/^(EDF|BDF)\+D/.test(tag))
+    throw Error("暂不合并非连续 EDF+D / BDF+D，请按连续区段导出。");
+  const format = (bdf ? "BDF" : "EDF") + (/^(EDF|BDF)\+C/.test(tag) ? "+" : "");
+  const fields = new TextDecoder("windows-1252").decode(
+    await file.slice(256, size).arrayBuffer(),
+  );
+  let pos = 0;
+  const col = (width) =>
+    Array.from({ length: count }, () => {
+      const v = fields.slice(pos, pos + width).trim();
+      pos += width;
+      return v;
+    });
+  const labels = col(16);
+  col(80);
+  const unit = col(8),
+    lo = col(8),
+    hi = col(8),
+    dlo = col(8),
+    dhi = col(8);
+  col(80);
+  const samples = col(8).map(Number);
+  const indices = [],
+    names = [],
+    units = [],
+    notes = [],
+    events = [],
+    ranges = [];
+  let stride = 0,
+    annotation = -1;
+  for (let i = 0; i < count; i++) {
+    if (!Number.isSafeInteger(samples[i]) || samples[i] <= 0)
+      throw Error("无效的每记录采样点数。");
+    stride += samples[i] * bytes;
+    if (/^(EDF|BDF) Annotations$/i.test(labels[i])) {
+      if (annotation < 0) annotation = i;
+      continue;
+    }
+    const min = Number(dlo[i]),
+      max = Number(dhi[i]),
+      gain = (Number(hi[i]) - Number(lo[i])) / (max - min);
+    if (
+      [lo[i], hi[i], dlo[i], dhi[i]].some((v) => !v || !Number.isFinite(+v)) ||
+      !(max > min) ||
+      !Number.isFinite(gain) ||
+      !gain
+    )
+      throw Error(labels[i] + " 的物理量程或数字标定无效。");
+    ranges[i] = {
+      min,
+      max,
+      gain,
+      offset: Number(lo[i]) - min * gain,
+      trigger: inferType(labels[i]) === "STIM",
+    };
+    if (indices.length && samples[indices[0]] !== samples[i])
+      throw Error(
+        "存在不同采样率的信号。请先在设备软件中对齐采样率或只导出同频通道。",
+      );
+    indices.push(i);
+    names.push(labels[i]);
+    units.push(unit[i]);
+  }
+  if (!indices.length || stride > 16 * 1024 ** 2)
+    throw Error("无有效信号或单条数据记录过大。");
+  if (format.endsWith("+") && annotation < 0)
+    throw Error("增强格式缺少事件注释通道。");
+  if (rows === -1) rows = (file.size - size) / stride;
+  if (
+    !Number.isSafeInteger(rows) ||
+    rows < 1 ||
+    rows * stride !== file.size - size
+  )
+    throw Error("记录数和文件大小不一致，文件可能已截断。");
+  const ns = samples[indices[0]],
+    fs = ns / seconds;
+  const channels = allocate(indices.length, ns * rows, fs),
+    rails = names.map(() => 0);
+  const chunk = Math.max(1, Math.floor((4 * 1024 ** 2) / stride));
+  let start;
+  for (let r = 0; r < rows; r += chunk) {
+    const stop = Math.min(rows, r + chunk);
+    const data = new DataView(
+      await file.slice(size + r * stride, size + stop * stride).arrayBuffer(),
+    );
+    let p = 0;
+    for (let j = r; j < stop; j++) {
+      let ch = 0;
+      for (let i = 0; i < count; i++) {
+        if (!ranges[i]) {
+          const length = samples[i] * bytes;
+          const clock = tal(
+            new Uint8Array(data.buffer, p, length),
+            events,
+            format,
+            start,
+            i === annotation,
+          );
+          if (i === annotation) {
+            start ??= clock;
+            if (
+              clock === undefined ||
+              Math.abs(clock - start - j * seconds) > 1e-5
+            )
+              throw Error("注释指示采样中断，已停止载入。");
+          }
+          p += length;
+          continue;
+        }
+        const { min, max, offset, gain, trigger } = ranges[i],
+          out = channels[ch];
+        for (let k = 0; k < ns; k++, p += bytes) {
+          const v = bdf
+            ? data.getUint16(p, true) + (data.getInt8(p + 2) << 16)
+            : data.getInt16(p, true);
+          if (v <= min || v >= max) rails[ch]++;
+          out[j * ns + k] = trigger ? v : v * gain + offset;
+        }
+        ch++;
+      }
+    }
+  }
+  if (bdf && names.some((x) => inferType(x) === "STIM"))
+    notes.push("BDF Status 原始码保留，事件取低 16 位。");
+  return {
+    fs,
+    names,
+    units,
+    channels,
+    events,
+    notes,
+    rails,
+    origin: start ?? 0,
+    format,
+  };
+}
+
+export function companion(files, path) {
+  const name = path?.split(/[\\/]/).at(-1)?.toLowerCase();
+  const matches = files.filter((f) => f.name.toLowerCase() === name);
+  if (!name || matches.length !== 1)
+    throw Error(
+      "请同时选择唯一的配套文件 " + (name || "（文件名缺失）") + "。",
+    );
+  return matches[0];
+}
+async function ini(file) {
+  if (file.size > 16 * 1024 * 1024)
+    throw Error("头文件或标记文件超过 16 MiB。");
+  const data = await file.arrayBuffer();
+  let text = utf.decode(data);
+  if (text.includes("�")) text = new TextDecoder("windows-1252").decode(data);
+  if (!/Brain\s*Vision.*(?:Header|Marker).*File/i.test(text.split("\n")[0]))
+    throw Error("无法识别 BrainVision 文件头。");
+  const fields = Object.create(null);
+  for (const row of text.split(/\r?\n/)) {
+    const m = row.match(/^\s*([^;=\[][^=]*?)\s*=\s*(.*)$/);
+    if (m) fields[m[1].trim().toLowerCase()] = m[2].trim();
+  }
+  return fields;
+}
+export async function readBrainVision(file, files) {
+  const h = await ini(file);
+  const size = Number(h.numberofchannels),
+    fs = 1e6 / Number(h.samplinginterval);
+  const data = companion(files, h.datafile);
+  const [bytes, read] =
+    {
+      INT_16: [2, "getInt16"],
+      UINT_16: [2, "getUint16"],
+      INT_32: [4, "getInt32"],
+      IEEE_FLOAT_32: [4, "getFloat32"],
+    }[h.binaryformat] || [];
+  if (
+    h.dataformat !== "BINARY" ||
+    !bytes ||
+    !["MULTIPLEXED", "VECTORIZED"].includes(h.dataorientation)
+  )
+    throw Error(
+      "仅支持连续二进制 BrainVision INT_16 / UINT_16 / INT_32 / IEEE_FLOAT_32。",
+    );
+  const n = data.size / (size * bytes),
+    channels = allocate(size, n, fs);
+  const names = [],
+    units = [],
+    gains = [],
+    notes = [],
+    events = [],
+    refs = new Set();
+  for (let i = 1; i <= size; i++) {
+    const [name, ref, gain, u] =
+      h["ch" + i]?.split(",").map((s) => s.trim().replace(/\\1/g, ",")) || [];
+    if (!name || !Number.isFinite(Number(gain || 1)) || Number(gain || 1) <= 0)
+      throw Error("Ch" + i + " 通道定义或分辨率无效。");
+    names.push(name);
+    gains.push(Number(gain || 1));
+    units.push(u || "");
+    if (ref) refs.add(ref);
+  }
+  if (refs.size)
+    notes.push("原参考导联 " + [...refs].join("、") + "，未重参考。");
+  if (h.markerfile) {
+    const markers = await ini(companion(files, h.markerfile));
+    if (markers.datafile && companion(files, markers.datafile) !== data)
+      throw Error("标记文件引用了不同的 EEG 数据文件。");
+    for (const [key, v] of Object.entries(markers)) {
+      if (!/^mk\d+$/.test(key)) continue;
+      const [type, text, at, length] = v.split(",");
+      if (type === "New Segment" && Number(at) !== 1)
+        throw Error("发现多个 BrainVision 片段，请分别导入。");
+      if (!at || Number(at) < 1) throw Error("BrainVision 标记位置无效。");
+      addEvent(
+        events,
+        (Number(at) - 1) / fs,
+        (text || type).replace(/\\1/g, ","),
+        type,
+        Number(length || 0) / fs,
+      );
+    }
+  } else notes.push("头文件未声明标记文件。");
+  const width = h.dataorientation === "MULTIPLEXED" ? size : 1;
+  const chunk = Math.floor((4 * 1024 ** 2) / (bytes * width)) * width;
+  for (let first = 0; first < n * size; first += chunk) {
+    const v = new DataView(
+      await data.slice(first * bytes, (first + chunk) * bytes).arrayBuffer(),
+    );
+    for (let j = 0; j < v.byteLength / bytes; j++) {
+      const index = first + j,
+        ch = width === size ? index % size : Math.floor(index / n);
+      channels[ch][width === size ? Math.floor(index / size) : index % n] =
+        v[read](j * bytes, h.usebigendianorder !== "YES") * gains[ch];
+    }
+  }
+  return { fs, names, units, channels, notes, events, format: "BrainVision" };
+}

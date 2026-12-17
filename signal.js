@@ -324,6 +324,7 @@ export function calculateMetrics(data, clean) {
     noiseAfter = 0,
     n = 0;
   data.channels.forEach((channel, ch) => {
+    if(data.types && data.types[ch]!=="EEG")return;
     for (let i = 0; i < channel.length; i++) {
       const x = channel[i],
         y = clean[ch][i];
@@ -345,66 +346,4 @@ export function calculateMetrics(data, clean) {
     removed: Math.sqrt(removed / n),
     attenuation: 100 * (1 - Math.sqrt(after / Math.max(before, 1e-20))),
   };
-}
-export function parseCSV(text, manualFs, fileName) {
-  const lines = text
-    .replace(/^\uFEFF/, "")
-    .trim()
-    .split(/\r?\n/)
-    .filter((l) => l.trim());
-  if (lines.length < 3) throw Error("文件至少需要一行通道名和两行采样数据。");
-  const split = lines[0].includes("\t") ? "\t" : ",";
-  const headers = lines
-    .shift()
-    .split(split)
-    .map((s) => s.trim().replace(/^"|"$/g, ""));
-  const timed = /^(time(_s)?|seconds?|t|时间|时间\s*\(s\))$/i.test(headers[0]);
-  const names = headers.slice(timed ? 1 : 0);
-  if (
-    !names.length ||
-    names.length > 32 ||
-    names.some((n) => !n || n.length > 64) ||
-    new Set(names).size !== names.length ||
-    headers.every((h) => Number.isFinite(Number(h)))
-  )
-    throw Error("首行应包含 1–32 个唯一的通道名，例如 Fp1,Fp2。");
-  if (lines.length * names.length > 2500000)
-    throw Error("数据量过大，请选择不超过 250 万个采样值的片段。");
-  const channels = names.map(() => new Float32Array(lines.length));
-  let first = 0,
-    step = 0,
-    previous = 0;
-  lines.forEach((line, i) => {
-    const cells = line.split(split);
-    if (
-      cells.length !== headers.length ||
-      cells.some(
-        (v) =>
-          !v.trim() ||
-          !Number.isFinite(Number(v)) ||
-          Math.abs(Number(v)) > 1e12,
-      )
-    )
-      throw Error(`第 ${i + 2} 行包含缺失值、无效数字或列数不一致。`);
-    if (timed) {
-      const time = Number(cells[0]);
-      if (i === 0) first = time;
-      else if (i === 1) step = time - first;
-      if (
-        i > 0 &&
-        (time <= previous ||
-          Math.abs(time - previous - step) > Math.max(1e-7, step * 0.025))
-      )
-        throw Error("时间列须以秒为单位，采样间隔须均匀。");
-      previous = time;
-    }
-    channels.forEach((arr, ch) => {
-      arr[i] = Number(cells[ch + (timed ? 1 : 0)]);
-    });
-  });
-  const fs = timed ? (lines.length - 1) / (previous - first) : Number(manualFs);
-  if (!Number.isFinite(fs) || fs < 32 || fs > 2048)
-    throw Error("支持 32–2048 Hz 的采样率，请检查时间列或采样率。");
-  if (lines.length < fs * 0.5) throw Error("请至少提供 0.5 秒的 EEG 数据。");
-  return { name: fileName, fs, names, channels };
 }
