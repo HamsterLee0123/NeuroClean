@@ -1,3 +1,4 @@
+import { waveScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
 import {
   version,
@@ -355,11 +356,12 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
         el("source").textContent = difference
           ? "首行为输入，其余各行为输入减去对应输出（μV）。"
           : sourceNote;
-        const peak = Math.max(
-          1,
-          ...ys.map((y) => Math.max(...y.map(Math.abs))),
-          truth ? Math.max(...truth.map(Math.abs)) : 0,
+        const { centers, radius: peak } = waveScale(
+          inject && !difference ? [...ys, x] : ys,
+          !inject || difference,
         );
+        if (centers.some(Boolean))
+          el("source").textContent += " 各轨按窗居中，仅改变显示。";
         const height = ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
@@ -380,11 +382,13 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
             "</text>";
         ys.forEach((y, j) => {
           const mid = 35 + j * 70;
-          const path = (a) =>
+          const path = (a, center) =>
             Array.from(
               a,
               (v, i) =>
-                fmt(81 + i * 0.97, 1) + "," + fmt(mid - (v * 30) / peak, 1),
+                fmt(81 + i * 0.97, 1) +
+                "," +
+                fmt(mid - ((v - center) * 30) / peak, 1),
             ).join(" ");
           svg +=
             '<path stroke="#e5e3ef" d="M81 ' +
@@ -403,11 +407,11 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
           if (inject && !difference)
             svg +=
               '<polyline points="' +
-              path(x) +
+              path(x, 0) +
               '" fill="none" stroke="#9490ac" stroke-dasharray="3 3"/>';
           svg +=
             '<polyline points="' +
-            path(y) +
+            path(y, centers[j]) +
             '" fill="none" stroke="' +
             colors[j] +
             '" stroke-width="1.4"/>';
@@ -443,7 +447,7 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
           '<text x="4" y="' +
           (height - 10) +
           '" fill="#6c6687">±' +
-          Math.ceil(peak) +
+          Number(peak.toPrecision(6)) +
           " μV</text></svg>";
       }
       function explain() {

@@ -275,10 +275,18 @@
                   </button>
                 </div>
               </div>
+              <div id="axis-hint" hidden></div>
               <div class="plots">
                 <div class="plot-block">
                   <div class="plot-caption">
-                    <span class="trace-label"><em></em>原始信号</span
+                    <span class="trace-label"><em></em>原始信号</span>
+                    <select
+                      id="wave-axis"
+                      aria-label="波形纵轴"
+                      title="只调整显示，保留原始电压"
+                    >
+                      <option value="auto">自动居中</option>
+                      <option value="zero">零点对齐</option></select
                     ><span class="unit">μV</span>
                   </div>
                   <canvas id="raw-plot" aria-label="原始 EEG 信号图"></canvas>

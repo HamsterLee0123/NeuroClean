@@ -931,10 +931,12 @@ $("play").onclick = () => {
     timeline();
   }, 70);
 };
+$("wave-axis").onchange = draw;
 for (const canvas of all("canvas")) {
   canvas.onpointermove = (e) => {
     const rect = canvas.getBoundingClientRect();
-    hover = (e.clientX - rect.left - 32) / (rect.width - 40);
+    const left = Number(canvas.dataset.left);
+    hover = (e.clientX - rect.left - left) / (rect.width - left - 8);
     draw();
   };
   canvas.onpointerleave = () => {

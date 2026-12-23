@@ -1,4 +1,5 @@
 """Run with Python Playwright and Chromium: python tests/test_worker_fallback.py."""
+import math
 import functools
 import json
 import hashlib
@@ -45,6 +46,28 @@ class WorkerFallback(unittest.TestCase):
         with page.expect_download() as downloaded:
             page.locator('#export').click()
         return hashlib.sha256(Path(downloaded.value.path()).read_bytes()).hexdigest()
+
+    def test_offset_display_keeps_export_unchanged(self):
+        page = self.browser.new_page()
+        try:
+            page.goto(self.base)
+            loc = page.locator
+            loc('#import').click()
+            data = 'time_s,Fp1 [uV]\n' + ''.join(
+                f'{i/256},{-2500+20*math.sin(i*.24)}\n' for i in range(2560))
+            loc('#picked-file').set_input_files({
+                'name': 'offset.csv', 'mimeType': 'text/csv', 'buffer': data.encode()})
+            loc('#confirm-import').click()
+            expect(loc('#axis-hint')).to_be_visible()
+            loc('#run').click()
+            original = self.export_digest(page)
+            loc('#wave-axis').select_option('zero')
+            expect(loc('#axis-hint')).to_be_hidden()
+            self.assertEqual(self.export_digest(page), original)
+            loc('[data-view="spectrum"]').click()
+            expect(loc('#wave-axis')).to_be_hidden()
+        finally:
+            page.close()
 
     def test_identical_csv_in_all_execution_modes(self):
         expected = None

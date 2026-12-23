@@ -1,3 +1,4 @@
+import { waveScale } from "./scale.js";
 import { spectrum } from "./signal.js";
 const gridColor = "#e9e6f1",
   mono = '11px "Liberation Mono", Consolas, monospace';
@@ -24,18 +25,25 @@ export function drawCharts({
         ? spectrum(v, record.fs, offset, span)
         : v.subarray(first, end)),
   );
-  let max = 0;
-  if (!spectral) {
-    for (const v of values)
-      if (v) for (const x of v) max = Math.max(max, Math.abs(x));
-  }
-  const exponent = 10 ** Math.floor(Math.log10(Math.max(0.001, max))),
-    axisMax = Math.max(
-      exponent,
-      (Math.ceil(max / (exponent / 2)) * exponent) / 2,
-    );
-  const yMax = spectral ? 40 : axisMax,
-    yMin = spectral ? -80 : -axisMax;
+  const control = document.getElementById("wave-axis");
+  control.hidden = spectral;
+  const voltage = record.units?.[channel] === "μV";
+  const { centers, radius } = waveScale(
+    values,
+    !spectral && voltage && control.value === "auto",
+  );
+  const note = document.getElementById("axis-hint");
+  note.hidden = !centers.some(Boolean);
+  if (!note.hidden)
+    note.textContent =
+      "已按窗口居中 · 刻度为实际电压，两图同倍率。若偏移持续，请核对单位和参考电极。";
+  const labels = centers.map((center) =>
+    spectral
+      ? ["40", "-20", "-80"]
+      : [center + radius, center, center - radius].map((v) =>
+          String(Number(v.toFixed(radius < 0.1 ? 4 : radius < 1 ? 2 : 1))),
+        ),
+  );
   values.forEach((v, index) => {
     const canvas = document.getElementById(index ? "clean-plot" : "raw-plot");
     const width = canvas.clientWidth,
@@ -52,12 +60,19 @@ export function drawCharts({
     const ctx = canvas.getContext("2d");
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const left = 32,
+    ctx.font = mono;
+    const yMax = spectral ? 40 : centers[index] + radius;
+    const yMin = spectral ? -80 : centers[index] - radius;
+    const left = Math.max(
+        32,
+        ...labels.flat().map((s) => Math.ceil(ctx.measureText(s).width) + 10),
+      ),
       right = 8,
       top = 6,
       bottom = height - 18,
       w = width - left - right,
       h = bottom - top;
+    canvas.dataset.left = left;
     const yCoord = (y) => top + h * (1 - (y - yMin) / (yMax - yMin));
     ctx.fillStyle = index ? "#fffbfc" : "#fbfbfe";
     ctx.fillRect(left, top, w, h);
@@ -119,10 +134,7 @@ export function drawCharts({
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     for (let k = 0; k < 3; k++) {
-      const val = yMax - ((yMax - yMin) * k) / 2;
-      const label =
-        Math.abs(val) >= 10000 ? val.toExponential(0) : compact(val);
-      ctx.fillText(label, left - 7, top + (h * k) / 2);
+      ctx.fillText(labels[index][k], left - 7, top + (h * k) / 2);
     }
     const freqMax = Math.min(80, record.fs / 2);
     const xRange = spectral ? freqMax : span;
@@ -154,8 +166,7 @@ export function drawCharts({
     ctx.rect(left, top, w, h);
     ctx.clip();
     ctx.beginPath();
-    const step = Math.max(1, Math.floor(count / (w * 2)));
-    for (let j = 0; j < count; j += step) {
+    for (let j = 0; j < count; j++) {
       const x = left + (w * j) / Math.max(1, count - 1),
         y = yCoord(v[j]);
       if (j === 0) ctx.moveTo(x, y);
