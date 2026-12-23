@@ -527,8 +527,33 @@
                 <details>
                   <summary>实验方法与局限</summary>
                   <p id="lab-methods"></p>
+                </details>
+                <details>
+                  <summary>训练与留出测试 · NC-TF-2</summary>
+                  <small
+                    >以下为公开数据基准，与当前窗口无关。两模型同结构、同初始化，各训练
+                    45 轮，按验证集时域误差选择权重。</small
+                  >
+                  <p>EEGdenoiseNet · 0 dB，每类 452 对</p>
+                  <small
+                    >眼电 RRMSE（CNN-T / CNN-F）为 0.371 / 0.376，Delta
+                    功率绝对误差为 2.365 / 2.082 dB。</small
+                  >
+                  <small
+                    >肌电 RRMSE 为 0.582 / 0.584，Delta 功率绝对误差为 3.023 /
+                    2.535 dB。</small
+                  >
+                  <p>Sleep-EDF · 10 人跨受试者五折</p>
+                  <small
+                    >原始信号分期 Macro-F1 为 0.675。固定分期器得到 0.362 /
+                    0.359，分别用去噪后的训练集重训分期器得到 0.643 /
+                    0.636。频带误差降低未带来更高的分期分数。</small
+                  >
+                </details>
+                <details>
+                  <summary>相关研究</summary>
                   <p>
-                    相关研究　<a
+                    <a
                       href="https://doi.org/10.1088/1741-2552/ac2bf8"
                       target="_blank"
                       rel="noreferrer"

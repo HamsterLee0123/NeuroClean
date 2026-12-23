@@ -280,6 +280,8 @@ class WorkerFallback(unittest.TestCase):
                     loc('#lab-'+id).click()
                 return Path(d.value.path()).read_text()
             report = json.loads(download('json'))
+            self.assertEqual(report['model'], 'NC-TF-2')
+            self.assertIn('肌电', report['notes'])
             self.assertEqual(report['events'][2]['decision'], 'CNN-F')
             self.assertEqual(len(report['stats']), 4)
             self.assertIn('输入减去', download('report'))

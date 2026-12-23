@@ -15,10 +15,18 @@ from train import Denoiser, SEED, torch
 STAGES = ['W','N1','N2','N3','REM']
 
 
+def weights_path(kind):
+    return Path("model/lab-weights.js" if kind in ("T", "F") else "model/deep-weights.js")
+
+
 def network(kind):
     model = Denoiser(kind)
-    data = Path('model/deep-weights.js').read_text().split('=',1)[1].strip().rstrip(';')
-    for layer, params in zip(model.layers, json.loads(data)[kind], strict=True):
+    data = weights_path(kind).read_text().split('=',1)[1].strip().rstrip(';')
+    layers = json.loads(data)[kind]
+    if kind in ("T", "F"):
+        layers = layers["layers"]
+    for layer, params in zip(model.layers, layers, strict=True):
+        assert layer.dilation[0] == params["d"]
         layer.load_state_dict(dict(weight=torch.tensor(params['w']).view_as(layer.weight),
                                    bias=torch.tensor(params['b'])))
     return model.eval()
@@ -76,7 +84,9 @@ if __name__ == '__main__':
     for row in Path('research/sleep.sha256').read_text().splitlines():
         digest,name = row.split()
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest
-    models = {k:network(k) for k in ['cnn','unet']}
+    lab = "--lab" in sys.argv[2:]
+    kinds = ["T", "F"] if lab else ["cnn", "unet"]
+    models = {k:network(k) for k in kinds}
     data = {k:[] for k in ['raw',*models]}
     labels, groups = [], []
     for subject in range(10):
@@ -102,7 +112,8 @@ if __name__ == '__main__':
             clf.fit(data[k][train],y[train])
             matched[k][test] = clf.predict(data[k][test])
     report['matched'] = {k:score(y,v) for k,v in matched.items()}
-    report['weights_sha256'] = hashlib.sha256(Path('model/deep-weights.js').read_bytes()).hexdigest()
+    report['weights_sha256'] = hashlib.sha256(weights_path(kinds[0]).read_bytes()).hexdigest()
     report['pooled'] = {k:score(y,v) for k,v in pred.items()}
     report['subjects'] = [{k:score(y[groups==i],v[groups==i]) for k,v in pred.items()} for i in range(10)]
-    Path('research/sleep.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
+    output = Path("research/lab-sleep.json" if lab else "research/sleep.json")
+    output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')

@@ -2,6 +2,7 @@ import { waveScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
 import {
   version,
+  spectralWeight,
   bands,
   methods,
   resample,
@@ -267,9 +268,11 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
         lo +
         "–" +
         hi +
-        " Hz），双向处理。CNN-T 用 MSE，CNN-F 另加对数谱损失（λ = 0.01）。" +
+        " Hz），双向处理。CNN-T 用时域 MSE，CNN-F 另加五个频带的对数功率绝对差（λ = " +
+        spectralWeight +
+        "）。" +
         version +
-        " 使用 EEGdenoiseNet 眼电混合片段训练，未验证睡眠分期。Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。所有标记来自未注入的原信号。检测分数未校准，不能视为概率。无有效分母时显示 —。";
+        " 使用 EEGdenoiseNet 的眼电、肌电混合片段和无注入片段训练。训练时用 1 秒谱窗。本页用 Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。所有标记来自未注入的原信号。检测分数未校准，不能视为概率。无有效分母时显示 —。";
       el("prev").disabled = first === 0;
       el("next").disabled = first + n >= record.channels[0].length;
       el("slider").value = start;

@@ -1,117 +1,104 @@
-"""Train matched residual CNNs on EEGdenoiseNet 256 Hz EEG and EOG epochs.
-Run from the project root with the dataset's data directory as argument.
-"""
-
-import sys
-import json
+"""Matched CNN-T/F study. Run from repo root with EEGdenoiseNet directory."""
+import csv
 import hashlib
+import json
 from pathlib import Path
-import numpy as np
-from scipy.signal import resample_poly
+import sys
+
 import torch
-from torch import nn
+from torch.nn import functional as F
 
-torch.set_num_threads(2)
-seed = 1729
-digests = {}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
+from train import Denoiser, SEED, mix, scores, split
 
-
-def load(kind):
-    path = Path(sys.argv[1]) / (kind + "_all_epochs.npy")
-    digests[kind] = hashlib.sha256(path.read_bytes()).hexdigest()
-    data = np.unique(np.load(path), axis=0)
-    assert data.shape[1] == 512 and np.isfinite(data).all()
-    data = resample_poly(data, 25, 64, axis=1)
-    data -= data.mean(axis=1, keepdims=True)
-    data = data[data.std(axis=1) > 1e-8]
-    data /= data.std(axis=1, keepdims=True)
-    np.random.default_rng(seed + len(data)).shuffle(data)
-    n = int(0.8 * len(data))
-    return torch.tensor(data[:n], dtype=torch.float32), torch.tensor(
-        data[n:], dtype=torch.float32
-    )
+WINDOW = torch.hann_window(100)
+BANDS = [(1, 4), (4, 8), (8, 13), (11, 16), (13, 30)]
+EPOCHS = 45
 
 
-eeg, eeg_test = load("EEG")
-eog, eog_test = load("EOG")
+def log_powers(x):
+    frames = x.unfold(1, 100, 50)
+    frames = (frames - frames.mean(-1, keepdim=True)) * WINDOW
+    psd = torch.fft.rfft(frames).abs().square().mean(1)
+    powers = torch.stack([psd[:, a:b].sum(1) for a, b in BANDS], dim=1)
+    return powers.clamp_min(1e-6).log()
 
 
-def mix(x, noise):
-    n = len(x)
-    a = noise[torch.randint(len(noise), (n,))]
-    a = a * (2 * torch.randint(2, (n, 1)) - 1) * 10 ** ((torch.rand(n, 1) - 0.5) * 0.5)
-    a[torch.rand(n) < 0.2] = 0
-    y = x + a
-    scale = y.square().mean(1, True).sqrt()
-    return (y / scale)[:, None, :], (x / scale)[:, None, :]
-
-
-window = torch.hann_window(200)
-
-
-def spectrum(x):
-    return torch.log(torch.fft.rfft(x * window)[:, :, 2:71].abs().square() + 1e-5)
-
-
-def train(lam):
-    torch.manual_seed(seed)
-    layers = []
-    for i, dilation in enumerate([1, 2, 4, 8, 1]):
-        layers.append(
-            nn.Conv1d(
-                12 if i else 1,
-                12 if i < 4 else 1,
-                9,
-                padding=dilation * 4,
-                dilation=dilation,
-            )
-        )
-        if i < 4:
-            layers.append(nn.ReLU())
-    net = nn.Sequential(*layers)
-    optimizer = torch.optim.Adam(net.parameters(), lr=0.001)
-    for epoch in range(30):
-        for ids in torch.randperm(len(eeg)).split(64):
-            y, x = mix(eeg[ids], eog)
-            z = y - net(y)
-            loss = (z - x).square().mean()
-            if lam:
-                loss += lam * (spectrum(z) - spectrum(x)).abs().mean()
-            optimizer.zero_grad()
+def fit(kind, train, validation, weight):
+    torch.manual_seed(SEED)
+    model = Denoiser(kind)
+    opt = torch.optim.Adam(model.parameters(), lr=.002)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, EPOCHS, eta_min=.00015)
+    vx, vy = mix(validation)
+    history = []
+    best = float("inf")
+    for epoch in range(EPOCHS):
+        x, y = mix(train)
+        for ids in torch.randperm(len(x)).split(64):
+            z = model(x[ids])
+            loss = F.mse_loss(z, y[ids])
+            if weight:
+                loss += weight * F.l1_loss(log_powers(z), log_powers(y[ids]))
+            opt.zero_grad()
             loss.backward()
-            optimizer.step()
-        if epoch % 5 == 4:
-            print(lam, epoch + 1, loss.item(), flush=True)
+            opt.step()
+        schedule.step()
+        with torch.no_grad():
+            pred = model(vx)
+            mse = F.mse_loss(pred, vy).item()
+            spectral = F.l1_loss(log_powers(pred), log_powers(vy)).item()
+            history.append(dict(mse=mse, log_band_mae=spectral))
+            # Same selection criterion for both arms.
+            if mse < best:
+                best, selected = mse, epoch + 1
+                state = {k: v.clone() for k, v in model.state_dict().items()}
+        if (epoch + 1) % 5 == 0:
+            print(kind, epoch+1, mse, spectral, flush=True)
+    model.load_state_dict(state)
+    return model.eval(), dict(epoch=selected, history=history)
+
+
+def main(root):
+    paths = [root / f"{s}_all_epochs.npy" for s in ("EEG", "EOG", "EMG")]
+    parts = [split(p, SEED+i) for i, p in enumerate(paths)]
+    train, validation, test = zip(*parts)
+    weights = dict(version="NC-TF-2", seed=SEED)
+    report = dict(seed=SEED, counts=[list(map(len, a)) for a in parts],
+                  sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
+                  validation={}, results={})
+    models = {}
+    for kind, weight in [("T", 0.), ("F", .05)]:
+        model, report["validation"][kind] = fit(kind, train, validation, weight)
+        models[kind] = model
+        weights[kind] = dict(lam=weight, layers=[
+            dict(d=l.dilation[0], w=l.weight.detach().flatten().tolist(),
+                 b=l.bias.detach().tolist()) for l in model.layers])
+    path = Path("model/lab-weights.js")
+    path.write_text("export const models = " + json.dumps(weights, allow_nan=False) + ";\n")
+    evaluate(report, models, test)
+
+
+def evaluate(report, models, test):
+    path = Path("model/lab-weights.js")
     with torch.no_grad():
-        torch.manual_seed(seed + 1)
-        y, x = mix(eeg_test, eog_test)
-        z = y - net(y)
+        for idx, artifact in enumerate(["EOG", "EMG"]):
+            for snr in [-5, 0, 5]:
+                x, y = mix(test, snr, idx)
+                report["results"][f"{artifact} {snr}"] = {
+                    k: scores(y.numpy(), m(x).numpy(), x.numpy(), sigma=True) for k, m in models.items()}
+        clean = test[0]
+        report["clean"] = {k: scores(clean.numpy(), m(clean).numpy(), None, sigma=True)
+                           for k, m in models.items()}
+    report["weights_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    Path("research/lab.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
+    with open("research/lab.csv", "w", newline="") as out:
+        writer = csv.DictWriter(out, ["condition", "model", *report["results"]["EOG 0"]["T"]],
+                                lineterminator="\n")
+        writer.writeheader()
+        for cond, rows in {**report["results"], "clean": report["clean"]}.items():
+            for kind, row in rows.items():
+                writer.writerow(dict(condition=cond, model=kind, **row))
 
-        def relative(t):
-            return float(((t - x).norm(dim=2) / x.norm(dim=2)).mean())
 
-        print("held-out epochs", len(y), "input", relative(y), "output", relative(z))
-        return dict(
-            lam=lam,
-            testRRMSE=relative(z),
-            inputRRMSE=relative(y),
-            layers=[
-                dict(d=l.dilation[0], w=l.weight.flatten().tolist(), b=l.bias.tolist())
-                for l in layers
-                if isinstance(l, nn.Conv1d)
-            ],
-        )
-
-
-model = dict(
-    version="NC-EOG-1",
-    seed=seed,
-    sha256=digests,
-    trainSizes=[len(eeg), len(eog)],
-    testSizes=[len(eeg_test), len(eog_test)],
-    T=train(0),
-    F=train(0.01),
-)
-Path("model/lab-weights.js").write_text(
-    "export const models = " + json.dumps(model, separators=(",", ":")) + ";\n"
-)
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

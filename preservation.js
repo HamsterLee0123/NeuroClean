@@ -3,6 +3,7 @@ import { models } from "./model/lab-weights.js";
 import { detectArtifacts } from "./detector.js";
 
 export const version = models.version;
+export const spectralWeight = models.F.lam;
 export const bands = {
   Delta: [1, 4],
   Theta: [4, 8],

@@ -19,9 +19,10 @@ class Denoiser(nn.Module):
     def __init__(self, kind):
         super().__init__()
         self.unet = kind == "unet"
-        widths = [1, 6, 6, 6, 6, 1]
+        lab = kind in ("T", "F")
+        widths = [1] + [12 if lab else 6] * 4 + [1]
         self.layers = nn.ModuleList()
-        for i, d in enumerate([1, 2, 4, 2, 1]):
+        for i, d in enumerate([1, 2, 4, 8 if lab else 2, 1]):
             channels = widths[i]
             if self.unet:
                 d = 1
@@ -96,7 +97,7 @@ def fit(kind, train, val):
     return model.eval(), history
 
 
-def scores(y, pred, noisy):
+def scores(y, pred, noisy, sigma=False):
     def rms(x):
         return np.sqrt(np.mean(x**2, axis=1))
     err = rms(pred-y)
@@ -104,9 +105,14 @@ def scores(y, pred, noisy):
     b = y-y.mean(1, keepdims=True)
     f, p = welch(y, 100, nperseg=100)
     q = welch(pred, 100, nperseg=100)[1]
-    metrics = dict(RRMSE=err/rms(y), CC=(a*b).mean(1)/(rms(a)*rms(b)),
-                   deltaSNR=20*np.log10(rms(noisy-y)/err), PSD_RRMSE=rms(q-p)/rms(p))
-    for name, lo, hi in [('Delta',1,4),('Theta',4,8),('Alpha',8,13),('Beta',13,30)]:
+    metrics = dict(RRMSE=err/rms(y), CC=(a*b).mean(1)/(rms(a)*rms(b)))
+    if noisy is not None:
+        metrics["deltaSNR"] = 20*np.log10(rms(noisy-y)/err)
+    metrics["PSD_RRMSE"] = rms(q-p)/rms(p)
+    bands = [('Delta',1,4),('Theta',4,8),('Alpha',8,13),('Beta',13,30)]
+    if sigma:
+        bands.append(('Sigma',11,16))
+    for name, lo, hi in bands:
         idx = (f >= lo) & (f < hi)
         metrics[name+'_abs_dB'] = abs(10*np.log10(q[:,idx].sum(1)/p[:,idx].sum(1)))
     return {k: float(v.mean()) for k,v in metrics.items()}

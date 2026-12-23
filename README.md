@@ -51,7 +51,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 3000
 
 ### 复现实验室模型
 
-[训练脚本](tools/train_lab.py) 使用 [EEGdenoiseNet](https://github.com/ncclabsustech/EEGdenoiseNet/tree/8d290661146c7189c98cc04812d37371d4b9426c/data) 的 256 Hz EEG 与 EOG 数组。参见 [Zhang 等原论文](https://doi.org/10.1088/1741-2552/ac2bf8) 和[来源许可](model/EEGdenoiseNet-LICENSE.txt)。先将 EEG_all_epochs.npy 与 EOG_all_epochs.npy 放在同一数据目录。以下命令会重新生成模型权重和离线文件。
+[训练脚本](tools/train_lab.py) 使用 [EEGdenoiseNet](https://github.com/ncclabsustech/EEGdenoiseNet/tree/8d290661146c7189c98cc04812d37371d4b9426c/data) 的 256 Hz EEG、EOG 和 EMG 数组。参见 [Zhang 等原论文](https://doi.org/10.1088/1741-2552/ac2bf8) 和[来源许可](model/EEGdenoiseNet-LICENSE.txt)。先将 EEG_all_epochs.npy、EOG_all_epochs.npy 和 EMG_all_epochs.npy 放在同一数据目录。以下命令会重新生成模型权重和离线文件。
 
 ```sh
 python -m pip install torch==2.6.0 numpy scipy
@@ -59,9 +59,9 @@ python tools/train_lab.py /path/to/data
 python tools/build_offline.py
 ```
 
-NC-EOG-1 对两类源数组分别去重，按片段约 80% / 20% 拆分后再混合。每个输入长 2 秒，重采样至 100 Hz。随机极性、−5 至 +5 dB，约 20% 无注入。两组网络均为 5 层残差一维卷积，12 隐通道，卷积核 9，膨胀率 1、2、4、8、1。相同随机种子 1729、Adam 和 30 轮训练。CNN-T 仅用时域 MSE，CNN-F 多用权重 0.01 的 1–35 Hz 对数功率谱绝对差。浏览器使用 2 秒窗口、1 秒步长、镜像延拓与 Hann 重叠相加。
+NC-TF-2 沿用五层残差一维卷积，12 隐通道，卷积核 9，膨胀率 1、2、4、8、1。两个网络使用相同初始参数、相同混合样本与相同批次顺序。CNN-T 用时域 MSE，CNN-F 另加权重 0.05 的五频段对数功率平均绝对差。浏览器使用 2 秒窗口、1 秒步长、镜像延拓与 Hann 重叠相加。
 
-本次单种子留出测试包含 903 个 EEG 片段，另从 680 个留出 EOG 片段中有放回采样。平均逐段 RRMSE 分别为输入 0.8632、CNN-T 0.3384、CNN-F 0.3361。此为原型在标准化配对片段上的检查，未按受试者划分，没有 Sleep-EDF 或真实临床有效性结论。两个模型均专用于眼电混合任务，不能用该结果推断肌电抑制性能。
+[实验设计与分期对照](research/README.md#lab) · [逐条件测试结果](research/lab.csv) · [训练曲线与数据校验值](research/lab.json) · [Sleep-EDF 五折结果](research/lab-sleep.json)。与旧版相比，混合条件和数据划分均有变化，不宜直接按分数比较版本优劣。
 
 ## 处理一段 EEG
 
