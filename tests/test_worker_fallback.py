@@ -188,6 +188,75 @@ class WorkerFallback(unittest.TestCase):
                         loc("#close-dialog").click()
                 self.assertEqual(errors, [])
 
+    def test_lab_offline_review_undo_and_no_external_api(self):
+        with self.browser.new_context(offline=True) as ctx:
+            page = ctx.new_page()
+            requests, errors = [], []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('request', lambda r: requests.append(r.url) if r.url.startswith('http') else None)
+            page.route(self.base, lambda r: r.fulfill(
+                path=ROOT/'standalone/NeuroClean-Offline.html', content_type='text/html; charset=utf-8'))
+            page.goto(self.base)
+            loc = page.locator
+            loc('#open-lab').click()
+            loc('#lab-demo').click()
+            expect(loc('#lab-results')).to_be_visible()
+            loc('#lab-list button').nth(2).click()
+            loc('#lab-repair').select_option('3')
+            loc('#lab-apply').click()
+            loc('#lab-diff').click()
+            expect(loc('#lab-source')).to_contain_text('减去')
+            def download(id):
+                with page.expect_download() as d:
+                    loc('#lab-'+id).click()
+                return Path(d.value.path()).read_text()
+            report = json.loads(download('json'))
+            self.assertEqual(report['events'][2]['decision'], 'CNN-F')
+            self.assertEqual(len(report['stats']), 4)
+            self.assertIn('输入减去', download('report'))
+            csv = download('csv').splitlines()
+            self.assertEqual(len(csv), 801)
+            data = [line.split(',') for line in csv[1:]]
+            self.assertNotEqual(data[410][1], data[410][-1])
+            self.assertEqual(data[410][-2], data[410][-1])
+            loc('#lab-undo').click()
+            self.assertTrue(all(s.split(',')[1] == s.split(',')[-1] for s in download('csv').splitlines()[1:]))
+            loc('#lab-mode').select_option('pulse')
+            loc('#lab-run').click()
+            expect(loc('#lab-base')).to_contain_text('注入前')
+            expect(loc('#lab-actions')).to_be_hidden()
+            loc('[data-topic="compare"]').click()
+            expect(loc('#lab-reply')).to_contain_text('RRMSE')
+            loc('.lab-explain summary').click()
+            expect(loc('#lab-send')).to_be_hidden()
+            self.assertNotIn('eye_blinks',loc('#lab-payload').inner_text())
+            loc('#lab-demo').click()
+            expect(loc('#lab-name')).to_have_text('resting_state_01.csv')
+            self.assertEqual(requests,[self.base])
+            self.assertEqual(errors,[])
+
+    def test_lab_no_clean_reference(self):
+        with self.browser.new_context() as ctx:
+            page = ctx.new_page()
+            page.goto(self.base)
+            loc = page.locator
+            loc('#import').click()
+            loc('#try-inspect').click()
+            loc('#confirm-import').click()
+            loc('[data-page="lab"]').click()
+            expect(loc('#lab-summary')).to_contain_text('没有独立参考')
+            expect(loc('#lab-matrix tbody tr').nth(2).locator('td').first).to_have_text('—')
+            expect(loc('#lab-channel option')).to_have_count(2)
+            loc('#lab-start').fill('3')
+            loc('#lab-run').click()
+            expect(loc('#lab-status')).to_contain_text('起点')
+            loc('#lab-start').fill('2')
+            loc('#lab-run').click()
+            expect(loc('#lab-scale')).to_contain_text('2.00–10.00')
+            for width in [320,390,740,960,1280]:
+                page.set_viewport_size({'width':width, 'height':800})
+                self.assertLessEqual(page.evaluate('document.body.scrollWidth'), width)
+
     def test_large_brainvision_switch(self):
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:

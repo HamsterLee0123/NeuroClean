@@ -16,6 +16,53 @@ python -m http.server 3000 --bind 127.0.0.1
 
 用浏览器打开 <http://127.0.0.1:3000/>。
 
+## 保真实验室
+
+从工作台选择 EEG 导联和时间，再进入「保真实验室」。也可直接点击「试用眨眼示例」，不会替换工作台的记录。实验使用原记录中的 8 秒单通道窗口，要求采样率至少 100 Hz。工作台的去噪输出不会叠加到实验输入。原始导入、BrainVision 大文件分段和全记录去噪仍在工作台。
+
+1. 选择起点、带通参数和实验条件。以 100 Hz 的工作副本同步显示输入、带通、CNN-T、CNN-F。带通采用二阶 Butterworth 高通、低通串联，双向滤波。它只用作对照，不会强制套用到其他方法。浏览器重采样使用加窗 sinc，无法评估 50 Hz 以上信号。
+2. 在原记录模式点击着色区间，核对标记、峰峰值和检测分数。眨眼和肌电沿用合成数据训练的逻辑回归，分数未经概率校准。半秒峰峰值超过 150 μV 或低于 0.1 μV 时另行提示。选「保留原样」或选定方法后「仅修复此段」。待复核标记本身不触发修复。重叠时明确保留优先，其他按标记起点顺序取首个修复，修复边缘采用 4 点余弦渐变。可撤销、查看移除分量。注意检查边界与重叠处。
+3. 用「眼电注入」将已知模拟慢脉冲叠加在原记录中心两秒，按该区间 RMS 缩放到 0 dB。波形和主表显示正向注入结果，极性响应另用正负配对。此模式仅供比较，标记仍来自未注入的输入。
+4. 导出当前窗口的 HTML 报告、JSON 指标和审核历史、CSV 波形。审核记录按记录、通道、起点、滤波参数与计算方式区分，只保留在当前会话内，换文件或关闭页面前请导出。原始实验文件不被改写。HTML 和 JSON 会列出文件名，分享前请去标识化。
+
+### 指标和限制
+
+- 没有配对参考的导入窗口不显示 RRMSE、Pearson r 或 ΔSNR。合成示例对比已知参考，注入实验对比注入前记录，后者可能含有原生伪迹。ΔSNR 由输入与输出的参考误差比换算。无有效分母时显示「—」。
+- 频带功率用 4 秒 Hann 窗、50% 重叠的 Welch 谱积分。按 10 log₁₀(输出功率 / 基准功率) 给出带符号 dB 变化。无配对参考时基准为原输入，不能解释为真实失真。Delta 1–4、Theta 4–8、Alpha 8–13、Sigma 11–16、Beta 13–30 Hz，左闭右开。Sigma 与其他频段重叠，无法单独证明纺锤事件是否保留。
+- C 衡量处理未注入的原始记录时改动了多少。R 衡量正反极性输入的输出差异。R 不是眼电残留百分比，低 C 也可能代表没有做任何处理。表格针对整窗算法输出，人工修复拼接结果另见波形和 CSV。没有为保真性编造百分制分数。
+- 目前不做自动睡眠分期或 ICA。结果用于研究探索，不应用作临床诊断。可参考 [Zhu 等的睡眠伪迹对照](https://doi.org/10.1109/TNSRE.2022.3173994) 与 [Bindra 和 Panwar 的下游效用研究](https://doi.org/10.1088/1741-2552/aec595)，两者协议和评价指标不同。
+
+### 研究助手的 API 预留位置
+
+[research-assistant.js](research-assistant.js) 中的 `explainSummary` 默认为 `null`。当前仅用本地规则解释已计算的指标，无外部大模型调用、SDK 或密钥。可在「研究助手」展开结构化摘要，查看预留字段。摘要不包含文件名、通道名、注释和波形。
+
+将来需要接入时，在该文件导出接收 `summary` 并异步返回纯文本的函数。网页将显示手动发送按钮，只有用户点击才会调用该函数。应由自己的受控后端保存密钥并验证摘要字段，浏览器端不要填写供应商密钥。大模型解释不会改变信号、检测或审核决定。修改后重新运行 `python tools/build_offline.py` 才会更新单文件版本。
+
+### 可选本机科学计算
+
+普通版和离线版均不需要 Python。若要用 MNE 和 SciPy 处理实验窗口，在仓库根目录的独立 Python 3.12 环境运行以下命令。
+
+```sh
+python -m pip install -r requirements-lab.txt
+python -m uvicorn server:app --host 127.0.0.1 --port 3000
+```
+
+打开 <http://127.0.0.1:3000/#lab>。只有手动选择「本机 MNE + SciPy」并运行才把本窗数值传给本机的 `/api/preprocess`。MNE 多相重采样、SciPy 带通，不存储请求内容。此本机服务与预留的外部模型接口相互独立。两种计算方式的重采样核与边界处理不同，实验中请固定一种。
+
+### 复现实验室模型
+
+[训练脚本](tools/train_lab.py) 使用 [EEGdenoiseNet](https://github.com/ncclabsustech/EEGdenoiseNet/tree/8d290661146c7189c98cc04812d37371d4b9426c/data) 的 256 Hz EEG 与 EOG 数组。参见 [Zhang 等原论文](https://doi.org/10.1088/1741-2552/ac2bf8) 和[来源许可](model/EEGdenoiseNet-LICENSE.txt)。先将 EEG_all_epochs.npy 与 EOG_all_epochs.npy 放在同一数据目录。以下命令会重新生成模型权重和离线文件。
+
+```sh
+python -m pip install torch==2.6.0 numpy scipy
+python tools/train_lab.py /path/to/data
+python tools/build_offline.py
+```
+
+NC-EOG-1 对两类源数组分别去重，按片段约 80% / 20% 拆分后再混合。每个输入长 2 秒，重采样至 100 Hz。随机极性、−5 至 +5 dB，约 20% 无注入。两组网络均为 5 层残差一维卷积，12 隐通道，卷积核 9，膨胀率 1、2、4、8、1。相同随机种子 1729、Adam 和 30 轮训练。CNN-T 仅用时域 MSE，CNN-F 多用权重 0.01 的 1–35 Hz 对数功率谱绝对差。浏览器使用 2 秒窗口、1 秒步长、镜像延拓与 Hann 重叠相加。
+
+本次单种子留出测试包含 903 个 EEG 片段，另从 680 个留出 EOG 片段中有放回采样。平均逐段 RRMSE 分别为输入 0.8632、CNN-T 0.3384、CNN-F 0.3361。此为原型在标准化配对片段上的检查，未按受试者划分，没有 Sleep-EDF 或真实临床有效性结论。两个模型均专用于眼电混合任务，不能用该结果推断肌电抑制性能。
+
 ## 处理一段 EEG
 
 1. 在「示例库」选择一段合成记录，或通过「导入 EEG 数据」选择自己的记录，核对检查结果并确认导入。
@@ -132,4 +179,6 @@ python model/train.py
 
 - 使用 Node.js 22.7+ 运行 `node --test tests/*.test.mjs`，检查导入、通道保护、伪迹检测和去噪。
 - 安装 Python Playwright 和 Chromium 后运行 `python tests/test_worker_fallback.py`，验证网页、离线模式、通道编辑和导出。
-- 可选运行 `python tests/test_interop.py`。测试使用 MNE、PyEDFlib、pybv、eeglabio、NumPy 和 SciPy 生成独立的合成记录，并验证导出的 EDF+。这些 Python 包只用于测试，网页无需安装。
+- 可选运行 `python tests/test_interop.py`。测试使用 MNE、PyEDFlib、pybv、eeglabio、NumPy 和 SciPy 生成独立的合成记录，并验证导出的 EDF+。普通浏览器版无需安装 Python 包。
+
+- 已安装 CPU PyTorch、NumPy、SciPy 和 Node.js 时可运行 `python tests/test_preservation.py`，对照浏览器与 PyTorch 卷积、SciPy 带通和 Welch 频带功率。

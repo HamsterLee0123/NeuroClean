@@ -50,6 +50,7 @@ if __name__ == '__main__':
     css = embed_assets((ROOT / 'styles.css').read_text())
     page = embed_assets((ROOT / 'index.html').read_text())
     licenses = [path.read_text() for path in sorted((ROOT / 'assets').glob('*-OFL.txt'))]
+    licenses.append((ROOT / 'model/EEGdenoiseNet-LICENSE.txt').read_text())
     page = page.replace('</head>', '<!--\n' + '\n'.join(licenses) + '\n-->\n</head>')
     page = replace_once(page, '<link rel="stylesheet" href="./styles.css" />', '<style>' + css + '</style>')
     page = replace_once(page, '<script type="module" src="./app.js"></script>', '<script type="module">' + app + '</script>')

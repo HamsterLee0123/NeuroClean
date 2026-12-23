@@ -1,3 +1,4 @@
+import { openLab } from "./lab.js";
 import { exportEDF } from "./edf-export.js";
 import { detectArtifacts } from "./detector.js";
 import { processRecord, tryWorker } from "./engine.js";
@@ -266,12 +267,7 @@ function updateMetrics() {
   $("metric-rms").textContent = m ? m.attenuation.toFixed(1) : "—";
   $("metric-time").textContent = m ? m.seconds.toFixed(2) : "—";
 }
-function loadRecord(next, result = null) {
-  activeJob?.abort();
-  activeJob = null;
-  busy = false;
-  pause();
-  record = next;
+function prepareRecord(record) {
   if (!record.qc) {
     Object.assign(
       record,
@@ -282,6 +278,14 @@ function loadRecord(next, result = null) {
       }),
     );
   }
+  return record;
+}
+function loadRecord(next, result = null) {
+  activeJob?.abort();
+  activeJob = null;
+  busy = false;
+  pause();
+  record = prepareRecord(next);
   const count = countFlags(record);
   $("qc-summary").textContent =
     (count ? count + " 路建议复核" : "查看报告") +
@@ -549,13 +553,15 @@ async function renderHistory() {
   }
 }
 function navigate(page) {
-  if (!["workspace", "history", "guide"].includes(page)) page = "workspace";
+  if (!["workspace", "lab", "history", "guide"].includes(page))
+    page = "workspace";
   pause();
   const titles = {
     workspace: [
       "<span>EEG</span> 智能去噪工作台",
-      "用 AI 标记伪迹，对比去噪前后的波形与频谱。",
+      "标记疑似伪迹，进入保真实验室对比去噪与节律保留。",
     ],
+    lab: ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
     history: ["处理记录", "查看本地记录，恢复去噪参数和处理结果。"],
     guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
   };
@@ -568,6 +574,7 @@ function navigate(page) {
     else el.removeAttribute("aria-current");
   });
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+  if (page === "lab") showLab(false);
   if (page === "history") renderHistory();
   if (page === "workspace") draw();
 }
@@ -771,6 +778,10 @@ $("guides").innerHTML = [
     "「伪迹检测」用两个在合成数据上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。用箭头逐段核对标记，再在「按伪迹处理」选择所需方法。标记只用于查看，专项去噪作用于整段记录。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
   ],
   [
+    "复核与保真实验",
+    "在工作台选择 EEG 通道与时间，再进入保真实验室。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。导出报告可保存当前窗口的图表和审核记录。",
+  ],
+  [
     "保存与研究使用",
     "CSV 和 TSV 保存相对秒数与所有通道。EDF+ 以 16 位量化保存信号和事件，记录时间为导出时间。点击「数据检查」可定位通道、事件，下载事件表和质量报告。最近 8 次手动处理结果保存在此浏览器，清除站点数据即可移除。此工具用于研究探索，模型尚未经临床验证，请结合实验条件复核可能的神经信号损失。",
   ],
@@ -811,6 +822,19 @@ $("modal").addEventListener("click", (e) => {
       $("modal").close();
   }
 });
+let blinkDemo;
+function showLab(example) {
+  $("lab-demo").textContent = example ? "返回当前记录 ↗" : "试用眨眼示例 ↗";
+  $("lab-demo").onclick = () => showLab(!example);
+  if (example) blinkDemo ??= prepareRecord(demo("blink"));
+  openLab(
+    example ? blinkDemo : record,
+    example ? 0 : channel,
+    example ? 0 : offset,
+    { html, dialog, download },
+  );
+}
+$("open-lab").onclick = () => navigate("lab");
 $("import").onclick = () => importFile();
 ["dragenter", "dragover"].forEach((n) =>
   $("import").addEventListener(n, (e) => {

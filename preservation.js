@@ -1,0 +1,263 @@
+import { models } from "./model/lab-weights.js";
+import { detectArtifacts } from "./detector.js";
+
+export const version = models.version;
+export const bands = {
+  Delta: [1, 4],
+  Theta: [4, 8],
+  Alpha: [8, 13],
+  Sigma: [11, 16],
+  Beta: [13, 30],
+};
+export const methods = ["原始输入", "带通", "CNN-T", "CNN-F"];
+const mean = (x) => x.reduce((s, v) => s + v, 0) / x.length;
+const norm = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0));
+const ratio = (a, b) => (b > 1e-10 ? a / b : null);
+const diff = (a, b) => a.map((v, i) => v - b[i]);
+const hann = (i, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n);
+function reflect(i, n) {
+  return i < 0 ? -i : i >= n ? 2 * n - 2 - i : i;
+}
+
+// Windowed sinc lowpass, with reflected endpoints. The working copy is
+// deliberately limited to 100 Hz so every method sees the same input.
+export function resample(x, fs) {
+  if (fs === 100) return Float64Array.from(x);
+  const radius = Math.ceil(fs * 0.12);
+  return Float64Array.from({ length: 800 }, (_, i) => {
+    const pos = (i * fs) / 100;
+    let num = 0,
+      den = 0;
+    for (let k = Math.ceil(pos - radius); k <= pos + radius; k++) {
+      const d = k - pos,
+        p = (Math.PI * 90 * d) / fs;
+      const w = (p === 0 ? 1 : Math.sin(p) / p) * hann(d + radius, 2 * radius);
+      num += x[reflect(k, x.length)] * w;
+      den += w;
+    }
+    return num / den;
+  });
+}
+
+// Two independent 2nd-order Butterworth sections. Odd extension and
+// steady-state initialization match scipy.signal.sosfiltfilt (padlen 15).
+export function filter(x, lo, hi) {
+  let y = Float64Array.from({ length: x.length + 30 }, (_, k) => {
+    const j = k - 15;
+    if (j < 0) return 2 * x[0] - x[-j];
+    if (j >= x.length) return 2 * x.at(-1) - x[reflect(j, x.length)];
+    return x[j];
+  });
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [f, high] of [
+      [lo, true],
+      [hi, false],
+    ]) {
+      const k = Math.tan((Math.PI * f) / 100),
+        scale = 1 / (1 + Math.SQRT2 * k + k * k);
+      const b = (high ? 1 : k * k) * scale,
+        c = (high ? -2 : 2) * b,
+        a = 2 * (k * k - 1) * scale,
+        d = (1 - Math.SQRT2 * k + k * k) * scale;
+      let x1 = y[0],
+        x2 = x1,
+        y1 = high ? 0 : x1,
+        y2 = y1;
+      for (let i = 0; i < y.length; i++) {
+        const v = y[i];
+        y[i] = b * (v + x2) + c * x1 - a * y1 - d * y2;
+        x2 = x1;
+        x1 = v;
+        y2 = y1;
+        y1 = y[i];
+      }
+    }
+    y.reverse();
+  }
+  return y.slice(15, -15);
+}
+
+// Conv1d cross-correlation with the exact channel and kernel layout of PyTorch.
+export function predict(x, kind) {
+  const avg = mean(x),
+    scale = norm(x.map((v) => v - avg)) / Math.sqrt(x.length);
+  if (scale < 1e-9) return x.slice();
+  let input = [x.map((v) => (v - avg) / scale)];
+  for (const { w, b, d } of models[kind].layers) {
+    const out = b.map((v) => new Float64Array(x.length).fill(v));
+    let j = 0;
+    for (const y of out)
+      for (const z of input)
+        for (let k = -4; k <= 4; k++) {
+          const offset = k * d,
+            gain = w[j++],
+            end = Math.min(x.length, x.length - offset);
+          for (let i = Math.max(0, -offset); i < end; i++)
+            y[i] += gain * z[i + offset];
+        }
+    if (b.length > 1)
+      for (const y of out)
+        for (let i = 0; i < y.length; i++) y[i] = Math.max(0, y[i]);
+    input = out;
+  }
+  return x.map((v, i) => v - input[0][i] * scale);
+}
+export function cnn(x, kind) {
+  const out = new Float64Array(x.length);
+  for (let start = -100; start < x.length; start += 100) {
+    const block = Float64Array.from(
+      { length: 200 },
+      (_, j) => x[reflect(start + j, x.length)],
+    );
+    const y = predict(block, kind);
+    for (let j = 0; j < 200; j++) {
+      const i = start + j;
+      if (i >= 0 && i < x.length) out[i] += y[j] * hann(j, 200);
+    }
+  }
+  return out;
+}
+
+// Welch, 4 s periodic Hann windows, 50% overlap. Integrate left-closed bins.
+export function powers(x) {
+  const p = new Float64Array(120);
+  for (const pos of [0, 200, 400]) {
+    const avg = mean(x.subarray(pos, pos + 400));
+    const y = x.slice(pos, pos + 400).map((v, i) => (v - avg) * hann(i, 400));
+    for (let k = 4; k < 120; k++) {
+      let re = 0,
+        im = 0;
+      for (let j = 0; j < 400; j++) {
+        const t = (2 * Math.PI * k * j) / 400;
+        re += y[j] * Math.cos(t);
+        im += y[j] * Math.sin(t);
+      }
+      p[k] += ((re * re + im * im) * 2 * 0.25) / (100 * 150 * 3);
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(bands).map(([key, [l, h]]) => [
+      key,
+      p.slice(4 * l, 4 * h).reduce((s, v) => s + v, 0),
+    ]),
+  );
+}
+function correlation(a, b) {
+  const u = mean(a),
+    v = mean(b);
+  const x = a.map((t) => t - u),
+    y = b.map((t) => t - v);
+  return ratio(
+    x.reduce((s, t, i) => s + t * y[i], 0),
+    norm(x) * norm(y),
+  );
+}
+export function markers(raw, fs) {
+  const events = detectArtifacts(raw, fs).map((e) => ({
+    start: e.start,
+    end: e.end,
+    type: e.type === "blink" ? "疑似眼电" : "疑似肌电",
+    score: e.confidence,
+  }));
+  const width = Math.round(fs * 0.5);
+  for (let i = 0; i < raw.length; i += width) {
+    const a = raw.slice(i, i + width);
+    if (a.length < width * 0.9) break;
+    const range = Math.max(...a) - Math.min(...a);
+    if (range > 150 || range < 0.1)
+      events.push({
+        start: i / fs,
+        end: (i + a.length) / fs,
+        type: range > 150 ? "异常振幅" : "疑似平直",
+        score: null,
+      });
+  }
+  return events
+    .sort((a, b) => a.start - b.start)
+    .map((e) => {
+      const a = raw.slice(Math.round(e.start * fs), Math.round(e.end * fs));
+      return { ...e, peak: Math.max(...a) - Math.min(...a) };
+    });
+}
+
+export function controlledInputs(x) {
+  // Controlled signed pulse, local 0 dB over the central two seconds.
+  const pulse = x.map((_, i) =>
+    i >= 300 && i < 500 ? Math.exp(-0.5 * ((i - 400) / 13) ** 2) : 0,
+  );
+  const gain = norm(x.slice(300, 500)) / norm(pulse);
+  const a = pulse.map((v) => gain * v),
+    plus = x.map((v, i) => v + a[i]),
+    minus = diff(x, a);
+  return [x, plus, minus];
+}
+export function experiment(x, reference, lo, hi, inject, pythonFilter) {
+  const inputs = controlledInputs(x),
+    a = diff(inputs[1], x);
+  const truth = inject ? x : reference,
+    base = truth || x,
+    refPower = powers(base);
+  const waves = [],
+    stats = [];
+
+  for (let m = 0; m < 4; m++) {
+    const [clean, pos, neg] = inputs.map((t, i) =>
+      m === 0
+        ? t
+        : m === 1
+          ? pythonFilter
+            ? Float64Array.from(pythonFilter[i])
+            : filter(t, lo, hi)
+          : cnn(t, m === 2 ? "T" : "F"),
+    );
+    const output = inject ? pos : clean,
+      p = powers(output);
+    waves.push(output);
+    const db = Object.fromEntries(
+      Object.keys(bands).map((k) => [
+        k,
+        refPower[k] > 1e-12 && p[k] > 1e-12
+          ? 10 * Math.log10(p[k] / refPower[k])
+          : null,
+      ]),
+    );
+    stats.push({
+      method: methods[m],
+      power: p,
+      db,
+      rrmse: truth ? ratio(norm(diff(output, truth)), norm(truth)) : null,
+      correlation: truth ? correlation(output, truth) : null,
+      C: ratio(norm(diff(clean, x)), norm(x)),
+      R: ratio(norm(diff(pos, neg)), 2 * norm(a)),
+    });
+  }
+  for (const row of stats)
+    row.snrGain =
+      stats[0].rrmse > 0 && row.rrmse > 0
+        ? 20 * Math.log10(stats[0].rrmse / row.rrmse)
+        : null;
+  return { inputs, waves, stats, refPower, truth };
+}
+
+export function review(waves, events, decisions) {
+  const out = waves[0].slice();
+  for (let j = 0; j < out.length; j++) {
+    const active = events.map((e, k) =>
+      j >= Math.round(e.start * 100) && j < Math.round(e.end * 100)
+        ? decisions[k]
+        : undefined,
+    );
+    if (active.includes(0)) continue;
+    const i = active.findIndex((m) => m > 0);
+    if (i < 0) continue;
+    // Short raised-cosine fades prevent a hard splice at the review boundary.
+    const { start, end } = events[i];
+    const edge = Math.min(
+      j - Math.round(start * 100),
+      Math.round(end * 100) - 1 - j,
+    );
+    const blend = hann(Math.min(4, edge + 1), 8);
+    out[j] = (1 - blend) * out[j] + blend * waves[active[i]][j];
+  }
+  return out;
+}

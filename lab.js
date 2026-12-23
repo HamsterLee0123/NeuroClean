@@ -1,0 +1,770 @@
+import { explainSummary } from "./research-assistant.js";
+import {
+  version,
+  bands,
+  methods,
+  resample,
+  experiment,
+  markers,
+  review,
+} from "./preservation.js";
+
+const el = (id) => document.getElementById("lab-" + id);
+const fmt = (x, n = 2) => (Number.isFinite(x) ? x.toFixed(n) : "—");
+const colors = ["#444362", "#3476b7", "#b46231", "#7152cb", "#008577"];
+const reviews = new WeakMap();
+const localServer =
+  ["localhost", "127.0.0.1"].includes(location.hostname) &&
+  location.protocol === "http:";
+let session;
+async function localPreprocess(body) {
+  const r = await fetch("/api/preprocess", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(35000),
+  });
+  if (!r.ok) throw Error("本机服务不可用，请检查服务配置。");
+  return r.json();
+}
+function matrix(stats) {
+  const columns = [
+    "方法",
+    "RRMSE",
+    "r",
+    "ΔSNR",
+    ...Object.keys(bands),
+    "C",
+    "R",
+  ];
+  return (
+    "<table><thead><tr>" +
+    columns.map((k) => "<th>" + k + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    stats
+      .map(
+        (s, i) =>
+          '<tr><th style="color:' +
+          colors[i] +
+          '">' +
+          s.method +
+          "</th>" +
+          [s.rrmse, s.correlation, s.snrGain, ...Object.values(s.db), s.C, s.R]
+            .map((v, j) => {
+              const db = j >= 3 && j <= 7;
+              return (
+                '<td style="' +
+                (db && Number.isFinite(v)
+                  ? "background:rgba(" +
+                    (v < 0 ? "105,80,194" : "228,135,76") +
+                    "," +
+                    Math.min(0.24, 0.02 + Math.abs(v) * 0.034) +
+                    ")"
+                  : "") +
+                '">' +
+                (db && v > 0 ? "+" : "") +
+                fmt(v, db ? 2 : 3) +
+                "</td>"
+              );
+            })
+            .join("") +
+          "</tr>",
+      )
+      .join("") +
+    "</tbody></table>"
+  );
+}
+function scatter(stats) {
+  const mx = Math.max(1, ...stats.map((s) => s.C || 0)),
+    my = Math.max(1, ...stats.map((s) => s.R || 0));
+  let svg =
+    '<svg viewBox="0 0 380 174" role="img" aria-label="各方法原信号改动与眼电响应散点图" font-size="11" fill="#696681">';
+  for (let i = 0; i <= 2; i++) {
+    const x = 35 + i * 110,
+      y = 136 - i * 58;
+    svg +=
+      '<path stroke="#deddeb" fill="none" d="M35 ' +
+      y +
+      "H255 M" +
+      x +
+      ' 20V136"/><text x="28" y="' +
+      (y + 4) +
+      '" text-anchor="end">' +
+      fmt((i * my) / 2, 1) +
+      '</text><text x="' +
+      x +
+      '" y="152" text-anchor="middle">' +
+      fmt((i * mx) / 2, 1) +
+      "</text>";
+  }
+  svg += '<text x="10" y="11">R</text><text x="264" y="151">C</text>';
+  stats.forEach((s, i) => {
+    if (s.C === null || s.R === null) return;
+    svg +=
+      '<g fill="' +
+      colors[i] +
+      '"><circle cx="' +
+      (35 + (220 * s.C) / mx) +
+      '" cy="' +
+      (136 - (116 * s.R) / my) +
+      '" r="5" stroke="white"><title>' +
+      s.method +
+      " · C " +
+      fmt(s.C, 3) +
+      " / R " +
+      fmt(s.R, 3) +
+      '</title></circle><circle cx="292" cy="' +
+      (34 + 27 * i) +
+      '" r="4"/><text x="302" y="' +
+      (38 + i * 27) +
+      '">' +
+      s.method +
+      "</text></g>";
+  });
+  return svg + "</svg>";
+}
+
+export function openLab(record, channel, offset, { html, dialog, download }) {
+  const key = (session = {}),
+    fs = record.fs,
+    n = Math.round(fs * 8);
+  const max = (record.channels[0].length - n) / fs;
+  const eeg = record.names
+    .map((name, i) =>
+      record.types[i] === "EEG"
+        ? '<option value="' + i + '">' + html(name) + "</option>"
+        : "",
+    )
+    .join("");
+  el("name").textContent = record.name;
+  el("meta").textContent =
+    record.format + " · " + fs + " Hz · " + record.names.length + " 路";
+  el("channel").innerHTML = eeg;
+  el("channel").value =
+    record.types[channel] === "EEG" ? channel : record.types.indexOf("EEG");
+  el("results").hidden = true;
+
+  el("engine").value = "browser";
+  el("mode").value = "native";
+  el("send").disabled = true;
+  el("run").disabled = false;
+  el("status").textContent = "";
+  if (!reviews.has(record)) reviews.set(record, new Map());
+  const cache = reviews.get(record);
+  let runId = 0,
+    answerId = 0;
+  const pythonEnabled =
+    localServer && !!document.querySelector('meta[name="local-mne"]');
+  el("engine-wrap").hidden = !pythonEnabled;
+  el("send").hidden = !explainSummary;
+  if (explainSummary) {
+    el("send").parentElement.querySelector("summary").textContent =
+      "查看结构化摘要";
+    el("api-hint").textContent = "请先确认服务和数据使用范围，再决定是否发送。";
+  }
+  function setStart(t) {
+    el("start").max = el("slider").max = Math.max(0, max);
+    el("start").value = el("slider").value = Math.min(
+      Math.max(0, max),
+      Math.max(0, t),
+    );
+  }
+  setStart(offset);
+  function invalidate() {
+    runId++;
+    answerId++;
+    el("results").hidden = true;
+    el("status").textContent = "参数已更改，点击运行对照。";
+    el("run").disabled = false;
+  }
+  for (const id of ["channel", "filter", "mode", "engine", "start"])
+    el(id).oninput = invalidate;
+  el("slider").oninput = () => {
+    el("start").value = el("slider").value;
+    el("status").textContent = "松开滑块，更新同步波形。";
+  };
+  el("slider").onchange = () => run();
+  for (const [name, step] of [
+    ["prev", -8],
+    ["next", 8],
+  ])
+    el(name).onclick = () => {
+      setStart(Number(el("start").value) + step);
+      run();
+    };
+  el("run").onclick = run;
+  async function run() {
+    const id = ++runId;
+    answerId++;
+    el("results").hidden = true;
+    if (fs < 100 || max < 0) {
+      el("status").textContent =
+        "实验需要至少 8 秒、采样率 ≥ 100 Hz 的 EEG。回到工作台选择其他记录，原有去噪仍可使用。";
+      return;
+    }
+    if (!el("start").value || !el("start").checkValidity()) {
+      el("status").textContent =
+        "请选择 0 至 " + fmt(max, 3) + " 秒之间的起点。";
+      return;
+    }
+    el("run").disabled = true;
+    el("status").textContent = "正在计算两种极性和原记录的对照结果…";
+    const ch = Number(el("channel").value),
+      first = Math.round(el("start").value * fs),
+      start = first / fs;
+    const [lo, hi] = el("filter").value.split(",").map(Number),
+      inject = el("mode").value === "pulse",
+      engine = el("engine").value;
+    const raw = record.channels[ch].slice(first, first + n),
+      ref = record.reference?.[ch].slice(first, first + n);
+    const title = record.names[ch],
+      windowKey = [ch, first, lo, hi, engine, inject].join("/");
+    try {
+      let x, reference, py;
+      if (engine === "python" && pythonEnabled) {
+        const data = await localPreprocess({
+          fs,
+          signal: Array.from(raw),
+          reference: ref ? Array.from(ref) : null,
+          lo,
+          hi,
+        });
+        x = Float64Array.from(data.x);
+        reference = data.reference ? Float64Array.from(data.reference) : null;
+        py = data.filtered;
+      } else {
+        x = resample(raw, fs);
+        reference = ref ? resample(ref, fs) : null;
+      }
+      if (session !== key || id !== runId) return;
+      const { waves, stats, truth, refPower } = experiment(
+        x,
+        reference,
+        lo,
+        hi,
+        inject,
+        py,
+      );
+      if (inject && stats[0].R === null)
+        throw Error("中心两秒无有效能量，无法指定注入强度。请更换时间窗。");
+      const events = markers(raw, fs);
+      const history = cache.get(windowKey) || [];
+      cache.set(windowKey, history);
+      const decisions = events.map(() => null);
+      for (const h of history) decisions[h.index] = h.to;
+      let selected = 0,
+        topic = "delta",
+        reviewed,
+        summary;
+      const base = inject ? "注入前记录" : truth ? "合成干净参考" : "原始输入";
+      const notes =
+        "统一到 100 Hz，" +
+        (py
+          ? "本机 MNE 重采样与 SciPy 滤波"
+          : "浏览器加窗 sinc 重采样与双向滤波") +
+        "。ΔSNR 为相对输入的信噪比增益（dB）。带通为二阶 Butterworth 高通和低通串联（" +
+        lo +
+        "–" +
+        hi +
+        " Hz），双向处理。CNN-T 用 MSE，CNN-F 另加对数谱损失（λ = 0.01）。" +
+        version +
+        " 使用 EEGdenoiseNet 眼电混合片段训练，未验证睡眠分期。Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。所有标记来自未注入的原信号。检测分数未校准，不能视为概率。无有效分母时显示 —。";
+      el("prev").disabled = first === 0;
+      el("next").disabled = first + n >= record.channels[0].length;
+      el("slider").value = start;
+      el("slider").style.setProperty(
+        "--pct",
+        (max > 0 ? (100 * start) / max : 0) + "%",
+      );
+      el("scale").textContent =
+        title + " · " + fmt(start) + "–" + fmt(start + 8) + " s";
+      let difference = false;
+      const sourceNote =
+        (inject
+          ? "图中已加入正向模拟眼电，虚线为注入前信号。"
+          : "彩色区域为原始信号上的疑似伪迹。") + "各行共享相同振幅标尺。";
+      el("base").textContent = "频带功率相对" + base + " · dB";
+      el("matrix").innerHTML = matrix(stats);
+      el("plot").innerHTML = scatter(stats);
+      el("methods").textContent = notes;
+      const signed = (s) =>
+        Number.isFinite(s.db.Delta)
+          ? (s.db.Delta >= 0 ? "增加 " : "下降 ") +
+            fmt(Math.abs(s.db.Delta)) +
+            " dB"
+          : "无法估计";
+      const tips = {
+        delta:
+          "相对" +
+          base +
+          "，带通后的 Delta 功率" +
+          signed(stats[1]) +
+          "，CNN-T " +
+          signed(stats[2]) +
+          "，CNN-F " +
+          signed(stats[3]) +
+          "。低频变化可能同时涉及眼电和慢波，建议结合极性响应和对照波形复核。",
+        compare:
+          (truth
+            ? "相对" +
+              base +
+              "，CNN-T / CNN-F 的 RRMSE 为 " +
+              fmt(stats[2].rrmse, 3) +
+              " / " +
+              fmt(stats[3].rrmse, 3) +
+              "。"
+            : "没有独立参考，RRMSE 与 r 留空。选择眼电注入可做受控比较。") +
+          "两者在原记录上的改动 C 为 " +
+          fmt(stats[2].C, 3) +
+          " / " +
+          fmt(stats[3].C, 3) +
+          "，极性响应 R 为 " +
+          fmt(stats[2].R, 3) +
+          " / " +
+          fmt(stats[3].R, 3) +
+          "。",
+      };
+      const [t, f] = stats.slice(2);
+      if ([t.rrmse, f.rrmse, t.db.Delta, f.db.Delta].every(Number.isFinite)) {
+        const error = f.rrmse - t.rrmse;
+        const distortion = Math.abs(f.db.Delta) - Math.abs(t.db.Delta);
+        if (
+          error * distortion < 0 &&
+          Math.abs(error) >= 0.001 &&
+          Math.abs(distortion) >= 0.01
+        ) {
+          const winner = error < 0 ? "CNN-F" : "CNN-T";
+          tips.compare +=
+            " 本窗中 " +
+            winner +
+            " 的重建误差更小，但 Delta 绝对功率偏差反而大 " +
+            fmt(Math.abs(distortion)) +
+            " dB。单窗差异不能推断模型总体优劣。";
+        }
+      }
+      el("summary").textContent = tips.compare;
+      const stamp = (e) =>
+        fmt(start + e.start, 3) + "–" + fmt(start + e.end, 3) + " s";
+      const choice = (m) =>
+        m === null ? "待复核" : m === 0 ? "保留原样" : methods[m];
+      function traces() {
+        let ys = inject ? waves : [...waves, reviewed];
+        if (difference)
+          ys = ys.map((y, i) => (i ? waves[0].map((v, j) => v - y[j]) : y));
+        el("diff").textContent = difference ? "返回处理波形" : "查看移除分量";
+        el("source").textContent = difference
+          ? "首行为输入，其余各行为输入减去对应输出（μV）。"
+          : sourceNote;
+        const peak = Math.max(
+          1,
+          ...ys.map((y) => Math.max(...y.map(Math.abs))),
+          truth ? Math.max(...truth.map(Math.abs)) : 0,
+        );
+        const height = ys.length * 70 + 32;
+        let svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
+          height +
+          '" role="img" aria-label="同一标尺的 8 秒脑电对照" font-size="13" font-family="sans-serif">';
+        for (let i = 0; i <= 8; i++)
+          svg +=
+            '<path stroke="#e5e3ef" d="M' +
+            (81 + 97 * i) +
+            " 5v" +
+            (height - 37) +
+            '"/><text text-anchor="middle" fill="#77738a" y="' +
+            (height - 10) +
+            '" x="' +
+            (81 + 97 * i) +
+            '">' +
+            Number((start + i).toFixed(2)) +
+            "</text>";
+        ys.forEach((y, j) => {
+          const mid = 35 + j * 70;
+          const path = (a) =>
+            Array.from(
+              a,
+              (v, i) =>
+                fmt(81 + i * 0.97, 1) + "," + fmt(mid - (v * 30) / peak, 1),
+            ).join(" ");
+          svg +=
+            '<path stroke="#e5e3ef" d="M81 ' +
+            mid +
+            'h776"/><text x="4" y="' +
+            (mid + 4) +
+            '" fill="' +
+            colors[j] +
+            '" font-weight="600">' +
+            (j === 4
+              ? "审核结果"
+              : j === 0 && inject
+                ? "模拟污染"
+                : methods[j]) +
+            "</text>";
+          if (inject && !difference)
+            svg +=
+              '<polyline points="' +
+              path(x) +
+              '" fill="none" stroke="#9490ac" stroke-dasharray="3 3"/>';
+          svg +=
+            '<polyline points="' +
+            path(y) +
+            '" fill="none" stroke="' +
+            colors[j] +
+            '" stroke-width="1.4"/>';
+        });
+        events.forEach((e, i) => {
+          const color =
+            e.type === "疑似眼电"
+              ? "#ef902f"
+              : e.type === "疑似肌电"
+                ? "#9058d0"
+                : "#c34d60";
+          svg +=
+            '<rect data-mark="' +
+            i +
+            '" x="' +
+            (81 + 97 * e.start) +
+            '" y="3" width="' +
+            Math.max(2, 97 * (e.end - e.start)) +
+            '" height="' +
+            (height - 34) +
+            '" fill="' +
+            color +
+            '" fill-opacity=".13" stroke="' +
+            (selected === i ? color : "none") +
+            '"><title>' +
+            e.type +
+            " · " +
+            stamp(e) +
+            "</title></rect>";
+        });
+        el("traces").innerHTML =
+          svg +
+          '<text x="4" y="' +
+          (height - 10) +
+          '" fill="#6c6687">±' +
+          Math.ceil(peak) +
+          " μV</text></svg>";
+      }
+      function explain() {
+        answerId++;
+        tips.audit =
+          "当前窗口共 " +
+          events.length +
+          " 个标记，" +
+          decisions.filter((m) => m !== null).length +
+          " 个已复核。" +
+          (events.length
+            ? "先看峰峰值和邻近节律，再核对 EOG 等参考导联。疑似肌电与异常振幅不能直接按眼电修复。"
+            : "未触发检测规则仍可能存在伪迹。");
+        summary = {
+          topic,
+          baseline: base,
+          lowHz: lo,
+          highHz: hi,
+          methods: stats.map((s) =>
+            [
+              s.rrmse,
+              s.correlation,
+              s.snrGain,
+              ...Object.values(s.db),
+              s.C,
+              s.R,
+            ].map((v) => (v === null ? null : Number(v.toFixed(4)))),
+          ),
+          counts: ["疑似眼电", "疑似肌电", "异常振幅", "疑似平直"].map(
+            (t) => events.filter((e) => e.type === t).length,
+          ),
+          reviewed: decisions.filter((m) => m !== null).length,
+        };
+        el("reply").textContent = tips[topic];
+        el("kind").textContent = "本地规则";
+        el("payload").textContent = JSON.stringify(summary);
+        el("send").disabled = !explainSummary;
+        for (const b of document.querySelectorAll("[data-topic]"))
+          b.setAttribute("aria-pressed", b.dataset.topic === topic);
+      }
+      function redraw() {
+        reviewed = review(waves, events, decisions);
+        traces();
+        explain();
+        el("counter").textContent =
+          decisions.filter((m) => m === null).length +
+          " / " +
+          events.length +
+          " 待复核";
+        el("list").innerHTML =
+          events
+            .map(
+              (e, i) =>
+                '<button data-mark="' +
+                i +
+                '" aria-pressed="' +
+                (i === selected) +
+                '"><strong>' +
+                e.type +
+                "</strong> " +
+                stamp(e) +
+                "<span>" +
+                choice(decisions[i]) +
+                "</span></button>",
+            )
+            .join("") || "<p>此窗未检测到可疑区间。可切换导联或时间窗。</p>";
+        const e = events[selected];
+        el("evidence").textContent = inject
+          ? "受控实验只读。切换到原记录后可审核标记。"
+          : e
+            ? "峰峰值 " +
+              fmt(e.peak, 1) +
+              " μV · " +
+              (e.score === null
+                ? "半秒峰峰值阈值（>150 或 <0.1 μV）"
+                : (e.type === "疑似眼电" ? "低频起伏" : "高频能量") +
+                  " · 逻辑回归分数 " +
+                  fmt(e.score, 3) +
+                  "（阈值 0.5）")
+            : "";
+        el("actions").hidden = inject || !e;
+        const removed = reviewed.reduce(
+          (s, v, i) => s + (v - waves[0][i]) ** 2,
+          0,
+        );
+        el("impact").textContent = inject
+          ? ""
+          : "本窗人工修复移除分量 RMS " +
+            fmt(Math.sqrt(removed / 800)) +
+            " μV。未审核处保留原样。重叠时保留优先。";
+        el("undo").disabled = !history.some(
+          (a) => a.action === "审核" && !a.undone,
+        );
+      }
+      function act(to, undo) {
+        const from = decisions[selected];
+        if (to === from) return;
+        history.push({
+          action: undo ? "撤销" : "审核",
+          index: selected,
+          range: stamp(events[selected]),
+          type: events[selected].type,
+          from,
+          to,
+          time: new Date().toISOString(),
+        });
+        decisions[selected] = to;
+        redraw();
+      }
+      el("diff").onclick = () => {
+        difference = !difference;
+        traces();
+      };
+      el("keep").onclick = () => act(0);
+      el("apply").onclick = () => act(Number(el("repair").value));
+      el("undo").onclick = () => {
+        const last = history.findLast((a) => a.action === "审核" && !a.undone);
+        if (last) {
+          last.undone = true;
+          selected = last.index;
+          act(last.from, true);
+        }
+      };
+      function log() {
+        return (
+          history
+            .map(
+              (h) =>
+                "<p>" +
+                html(new Date(h.time).toLocaleString()) +
+                " · " +
+                h.action +
+                " · " +
+                h.type +
+                " " +
+                h.range +
+                " · " +
+                choice(h.from) +
+                " → " +
+                choice(h.to) +
+                "</p>",
+            )
+            .join("") || "尚无人工审核。"
+        );
+      }
+      el("log").onclick = () =>
+        dialog(
+          "本窗审核记录",
+          '<p class="dialog-text">' +
+            html(title) +
+            " · " +
+            lo +
+            "–" +
+            hi +
+            " Hz · " +
+            engine +
+            " · " +
+            version +
+            "<br>未审核区间保留原样。重叠时保留优先，其次按标记起点先后。修复为 100 Hz 窗口拼接，边缘 4 点余弦渐变，仍需复核。记录按窗口及参数保存在本次会话，切换文件前请导出。</p>" +
+            log(),
+        );
+      for (const node of [el("list"), el("traces")])
+        node.onclick = (e) => {
+          const target = e.target.closest("[data-mark]");
+          if (target) {
+            selected = Number(target.dataset.mark);
+            redraw();
+            el("list").children[selected]?.scrollIntoView({ block: "nearest" });
+          }
+        };
+      for (const b of document.querySelectorAll("[data-topic]"))
+        b.onclick = () => {
+          topic = b.dataset.topic;
+          explain();
+        };
+      el("send").onclick = async () => {
+        const call = ++answerId;
+        el("send").disabled = true;
+        el("kind").textContent = "正在请求…";
+        try {
+          const answer = await explainSummary(summary);
+          if (key !== session || call !== answerId) return;
+          el("kind").textContent = "模型解读 · 请复核";
+          el("reply").textContent = answer;
+        } catch {
+          if (key === session && call === answerId) {
+            el("kind").textContent = "API 不可用 · 本地规则";
+            el("reply").textContent = tips[topic];
+          }
+        } finally {
+          if (key === session && call === answerId)
+            el("send").disabled = !explainSummary;
+        }
+      };
+      const file = (ext, content, type) =>
+        download(
+          new Blob([content], { type: type + ";charset=utf-8" }),
+          "NeuroClean_ch" +
+            (ch + 1) +
+            "_" +
+            first +
+            (inject ? "_pulse" : "_native") +
+            "." +
+            ext,
+        );
+      function report() {
+        return {
+          file: record.name,
+          format: record.format,
+          fs,
+          segment: record.segment,
+          origin: record.origin,
+          channel: title,
+          start,
+          end: start + 8,
+          engine,
+          model: version,
+          lo,
+          hi,
+          inject,
+          baseline: base,
+          refPower,
+          bands,
+          stats,
+          notes,
+          detectors:
+            "眨眼和肌电使用合成数据逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
+          events: events.map((e, i) => ({
+            ...e,
+            interval: stamp(e),
+            decision: choice(decisions[i]),
+          })),
+          history,
+          methods,
+        };
+      }
+      el("json").onclick = () =>
+        file("json", JSON.stringify(report(), null, 2), "application/json");
+      el("csv").onclick = () =>
+        file(
+          "csv",
+          [
+            "time_s,input_uV,bandpass_uV,CNN_T_uV,CNN_F_uV" +
+              (inject ? ",before_injection_uV" : ",reviewed_uV"),
+            ...Array.from(x, (v, i) =>
+              [
+                start + i / 100,
+                ...waves.map((w) => w[i]),
+                inject ? v : reviewed[i],
+              ].join(","),
+            ),
+          ].join("\n"),
+          "text/csv",
+        );
+      el("report").onclick = () => {
+        const data = report();
+        file(
+          "html",
+          '<!doctype html><meta charset="utf-8"><title>NeuroClean 研究报告</title><style>body{font:15px/1.7 sans-serif;color:#292946;max-width:960px;margin:40px auto;padding:10px;overflow-wrap:anywhere}h2{color:#514797}svg{max-width:100%}table{width:100%;border-collapse:collapse;font-size:12px}td,th{border:1px solid #dad8e5;padding:4px}tr,svg{break-inside:avoid}</style><h1>NeuroClean · 保真研究报告</h1><p>' +
+            html(record.name) +
+            " · " +
+            html(record.format) +
+            " · " +
+            fs +
+            " Hz · " +
+            html(el("scale").textContent) +
+            " · 原始起点 " +
+            fmt(record.origin, 4) +
+            " s · " +
+            (inject ? "正向眼电注入" : "原记录") +
+            "</p><h2>同步波形</h2><p>" +
+            html(el("source").textContent) +
+            "</p>" +
+            el("traces").innerHTML +
+            "<h2>方法对照 · 相对" +
+            base +
+            "的频带功率变化（dB）</h2>" +
+            matrix(stats) +
+            '<div style="max-width:500px">' +
+            scatter(stats) +
+            "</div><p>" +
+            tips.delta +
+            " " +
+            tips.compare +
+            "</p><h2>检测与审核</h2><p>" +
+            data.detectors +
+            tips.audit +
+            "</p>" +
+            data.events
+              .map(
+                (e) =>
+                  "<p>" +
+                  e.interval +
+                  " · " +
+                  e.type +
+                  " · " +
+                  fmt(e.peak, 1) +
+                  " μV · 分数 " +
+                  fmt(e.score, 3) +
+                  " · " +
+                  e.decision +
+                  "</p>",
+              )
+              .join("") +
+            log() +
+            "<h2>参数与局限</h2><p>" +
+            notes +
+            " 未审核区间保留。重叠时保留优先，拼接采用 4 点余弦渐变，仍可能引入边缘效应。各行指标针对整窗算法输出，不代表人工拼接结果。频带变化不能直接证明神经损伤。</p>",
+          "text/html",
+        );
+      };
+      redraw();
+      el("results").hidden = false;
+      el("status").textContent = "";
+    } catch (e) {
+      if (key === session && id === runId)
+        el("status").textContent =
+          e.message + (engine === "python" ? " 可改用浏览器计算。" : "");
+    } finally {
+      if (key === session && id === runId) el("run").disabled = false;
+    }
+  }
+  run();
+}

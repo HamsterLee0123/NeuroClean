@@ -23,6 +23,14 @@
           <button class="nav-item active" data-page="workspace">
             <img src="./assets/pc.png" width="24" height="24" alt="" />工作台
           </button>
+          <button class="nav-item" data-page="lab">
+            <img
+              src="./assets/star.png"
+              width="22"
+              height="22"
+              alt=""
+            />保真实验室
+          </button>
           <button class="nav-item" data-page="history">
             <img
               src="./assets/folder.png"
@@ -102,6 +110,10 @@
                   <span>时长</span><b id="duration">30 <small>s</small></b>
                 </div>
               </div>
+              <button id="open-lab" class="qc-link">
+                <i data-icon="sparkles"></i>保真实验室<span>对照 CNN-T / F</span
+                ><i data-icon="arrow-right"></i>
+              </button>
               <button id="switch-segment" class="qc-link" hidden>
                 切换片段<i data-icon="arrow-right"></i>
               </button>
@@ -345,6 +357,183 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+      <section id="lab-page" class="page" hidden>
+        <div class="lab-bar card">
+          <div class="lab-record">
+            <b id="lab-name"></b><small id="lab-meta"></small
+            ><button class="text-btn" id="lab-demo">试用眨眼示例 ↗</button>
+          </div>
+          <label>EEG 导联<select id="lab-channel"></select></label>
+          <label
+            >片段起点（秒）<input
+              type="number"
+              min="0"
+              step="any"
+              id="lab-start"
+          /></label>
+          <label
+            >带通对照<select id="lab-filter">
+              <option value="0.5,35">0.5–35 Hz</option>
+              <option value="1,40">1–40 Hz</option>
+              <option value="0.3,30">0.3–30 Hz</option>
+            </select></label
+          >
+          <label
+            >实验条件<select id="lab-mode">
+              <option value="native">原记录</option>
+              <option value="pulse">眼电注入 · 0 dB</option>
+            </select></label
+          >
+          <label id="lab-engine-wrap" hidden
+            >计算位置<select id="lab-engine">
+              <option value="browser">浏览器</option>
+              <option value="python">本机 MNE + SciPy</option>
+            </select></label
+          >
+          <button class="primary-btn" id="lab-run">
+            <i data-icon="play"></i>运行对照
+          </button>
+        </div>
+        <p id="lab-status" role="status"></p>
+        <div id="lab-results" hidden>
+          <div class="lab-pair">
+            <article class="card lab-wave">
+              <div class="lab-title">
+                <h3><i data-icon="pulse"></i>同步波形</h3>
+                <span id="lab-scale"></span>
+              </div>
+              <div id="lab-traces"></div>
+              <div class="lab-range">
+                <button id="lab-prev" class="text-btn">← 前一窗</button
+                ><input
+                  type="range"
+                  id="lab-slider"
+                  min="0"
+                  step="0.01"
+                  aria-label="定位原记录窗口"
+                /><button id="lab-next" class="text-btn">后一窗 →</button>
+              </div>
+              <div class="lab-title">
+                <small id="lab-source"></small
+                ><button class="text-btn" id="lab-diff">查看移除分量</button>
+              </div>
+            </article>
+            <article class="card lab-review">
+              <div class="lab-title">
+                <h3><i data-icon="scan"></i>伪迹审核</h3>
+                <span id="lab-counter"></span>
+              </div>
+              <div id="lab-list"></div>
+              <div id="lab-evidence"></div>
+              <div id="lab-actions">
+                <label
+                  >修复方法<select id="lab-repair">
+                    <option value="1">带通</option>
+                    <option value="2">CNN-T</option>
+                    <option value="3">CNN-F</option>
+                  </select></label
+                >
+                <div>
+                  <button class="outline-btn" id="lab-keep">保留原样</button
+                  ><button class="primary-btn" id="lab-apply">
+                    仅修复此段
+                  </button>
+                </div>
+              </div>
+              <small id="lab-impact"></small>
+              <div class="lab-title">
+                <button class="text-btn" id="lab-undo">撤销上一步</button
+                ><button class="text-btn" id="lab-log">审核记录</button>
+              </div>
+            </article>
+          </div>
+          <article class="card lab-scores">
+            <div class="lab-title">
+              <h3><i data-icon="spectrum"></i>神经节律保真度</h3>
+              <span id="lab-base"></span>
+            </div>
+            <div class="lab-overflow" id="lab-matrix"></div>
+            <div class="lab-lower">
+              <div>
+                <h4>原信号改动 C × 眼电响应 R</h4>
+                <div id="lab-plot"></div>
+              </div>
+              <div>
+                <h4>怎样读这组结果？</h4>
+                <p id="lab-summary"></p>
+                <small
+                  >横轴 C 越低，未注入时对输入的改动越小。纵轴 R
+                  越低，正反眼电引起的输出差异越小。两项都以当前窗口的原记录为基础，不能单独证明神经活动得到保留。</small
+                >
+                <details>
+                  <summary>实验方法与局限</summary>
+                  <p id="lab-methods"></p>
+                  <p>
+                    相关研究　<a
+                      href="https://doi.org/10.1088/1741-2552/ac2bf8"
+                      target="_blank"
+                      rel="noreferrer"
+                      >EEGdenoiseNet ↗</a
+                    >
+                    ·
+                    <a
+                      href="https://doi.org/10.1109/TNSRE.2022.3173994"
+                      target="_blank"
+                      rel="noreferrer"
+                      >睡眠伪迹与分期 ↗</a
+                    >
+                    ·
+                    <a
+                      href="https://doi.org/10.1088/1741-2552/aec595"
+                      target="_blank"
+                      rel="noreferrer"
+                      >重建与任务表现 ↗</a
+                    >
+                  </p>
+                </details>
+              </div>
+            </div>
+          </article>
+          <div class="lab-pair">
+            <article class="card lab-explain">
+              <div class="lab-title">
+                <h3><i data-icon="sparkles"></i>研究助手</h3>
+                <span id="lab-kind">本地规则</span>
+              </div>
+              <div class="lab-questions">
+                <button data-topic="delta">Delta 变了多少？</button
+                ><button data-topic="compare">比较两个 CNN</button
+                ><button data-topic="audit">复核建议</button>
+              </div>
+              <p id="lab-reply" aria-live="polite"></p>
+              <details>
+                <summary>查看结构化摘要 · API 未启用</summary>
+                <p id="lab-api-hint">
+                  本地规则生成解读。仅预留大模型接口，摘要不含文件名、通道名或波形。
+                </p>
+                <pre id="lab-payload"></pre>
+                <button class="outline-btn" id="lab-send" hidden>
+                  发送以上摘要给研究助手
+                </button>
+              </details>
+            </article>
+            <article class="card lab-export">
+              <h3><i data-icon="download"></i>实验导出</h3>
+              <button id="lab-report" class="outline-btn">
+                研究报告 · HTML
+              </button>
+              <button id="lab-json" class="outline-btn">
+                指标和审核记录 · JSON
+              </button>
+              <button id="lab-csv" class="outline-btn">窗口波形 · CSV</button>
+              <small
+                >仅导出当前 8 秒窗口。报告含图表，可用浏览器打印为
+                PDF。请在分享前核对记录名称。</small
+              >
+            </article>
           </div>
         </div>
       </section>
