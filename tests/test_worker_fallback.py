@@ -47,6 +47,30 @@ class WorkerFallback(unittest.TestCase):
             page.locator('#export').click()
         return hashlib.sha256(Path(downloaded.value.path()).read_bytes()).hexdigest()
 
+    def test_time_zoom_keeps_center_and_respects_bounds(self):
+        page = self.browser.new_page()
+        try:
+            page.goto(self.base)
+            loc = page.locator
+            loc('#timeline').fill('10')
+            loc('#zoom-in').click()
+            expect(loc('#window')).to_have_value('2')
+            expect(loc('#timeline')).to_have_value('11.5')
+            loc('#zoom-out').click()
+            expect(loc('#timeline')).to_have_value('10')
+            loc('#window').select_option('0.5')
+            expect(loc('#timeline')).to_have_value('12.25')
+            expect(loc('#zoom-in')).to_be_disabled()
+            loc('#timeline').fill('29.5')
+            loc('#zoom-out').click()
+            expect(loc('#timeline')).to_have_value('29')
+            loc('#window').select_option('30')
+            expect(loc('#zoom-out')).to_be_disabled()
+            expect(loc('#timeline')).to_be_disabled()
+            expect(loc('#timeline')).to_have_value('0')
+        finally:
+            page.close()
+
     def test_offset_display_keeps_export_unchanged(self):
         page = self.browser.new_page()
         try:

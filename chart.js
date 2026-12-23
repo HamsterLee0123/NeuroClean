@@ -2,7 +2,7 @@ import { waveScale } from "./scale.js";
 import { spectrum } from "./signal.js";
 const gridColor = "#e9e6f1",
   mono = '11px "Liberation Mono", Consolas, monospace';
-const compact = (n) => Number(n.toFixed(1)).toString();
+const compact = (n) => Number(n.toFixed(3)).toString();
 export function drawCharts({
   record,
   clean,
@@ -91,7 +91,7 @@ export function drawCharts({
     ctx.lineWidth = 0.6;
     ctx.strokeStyle = gridColor;
     ctx.beginPath();
-    const divisions = width < 410 ? 4 : 5;
+    const divisions = Math.max(1, Math.min(5, Math.floor(w / 84)));
     for (let i = 0; i <= divisions * 5; i++) {
       const x = left + (w * i) / (divisions * 5);
       ctx.moveTo(x, top);

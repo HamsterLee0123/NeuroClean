@@ -42,15 +42,15 @@ let record = demo(),
   activeJob = null,
   busy = false,
   playing = false;
-let offset = 0,
+let windowSeconds = 5,
+  offset = 0,
   channel = 0,
   view = "wave",
   hover = null,
   frame = 0,
   playTimer = 0,
   toastTimer = 0;
-const duration = () => record.channels[0].length / record.fs,
-  span = () => Math.min(Number($("window").value), duration());
+const duration = () => record.channels[0].length / record.fs;
 function settings() {
   const config = {
     mode: $("mode").value,
@@ -89,7 +89,7 @@ function draw() {
           channel,
           view,
           offset,
-          span: span(),
+          span: windowSeconds,
           hover,
           events: view === "detection" ? channelEvents : [],
           eventIndex,
@@ -134,7 +134,7 @@ function updateDetection() {
       : "当前通道未标记";
   if (channelEvents.length) {
     const visible = channelEvents.findIndex(
-      (event) => event.end > offset && event.start < offset + span(),
+      (event) => event.end > offset && event.start < offset + windowSeconds,
     );
     if (visible >= 0) highlightEvent(visible);
   }
@@ -160,7 +160,7 @@ function stepEvent(step) {
       : (eventIndex + step + count) % count;
   highlightEvent(next < 0 ? (step > 0 ? 0 : count - 1) : next);
   const event = channelEvents[eventIndex];
-  offset = (event.start + event.end - span()) / 2;
+  offset = (event.start + event.end - windowSeconds) / 2;
   timeline();
 }
 
@@ -218,8 +218,10 @@ function redrawConfig() {
   }
 }
 function timeline() {
-  const max = Math.max(0, duration() - span());
+  const max = Math.max(0, duration() - windowSeconds);
   offset = Math.max(0, Math.min(max, offset));
+  $("zoom-in").disabled = $("window").selectedIndex === 0;
+  $("zoom-out").disabled = $("window").selectedIndex === $("window").length - 1;
   $("timeline").max = max;
   $("timeline").value = offset;
   $("timeline").disabled = max === 0;
@@ -232,7 +234,7 @@ function timeline() {
   if (
     view === "detection" &&
     selected &&
-    (selected.end <= offset || selected.start >= offset + span())
+    (selected.end <= offset || selected.start >= offset + windowSeconds)
   ) {
     eventIndex = -1;
     $("event-status").textContent = "使用箭头定位";
@@ -295,6 +297,14 @@ function loadRecord(next, result = null) {
   metrics = result?.metrics ?? null;
   applied = result?.config ?? null;
   offset = 0;
+  const limit = Math.min(60, duration());
+  const sizes = [0.5, 1, 2, 5, 10, 20, 30].filter((s) => s < limit);
+  sizes.push(limit);
+  $("window").replaceChildren(
+    ...sizes.map((s) => new Option(nice(s) + " s / 窗", s)),
+  );
+  windowSeconds = Math.min(5, limit);
+  $("window").value = windowSeconds;
   channel = Math.max(0, record.types.indexOf("EEG"));
   hover = null;
   $("ecg-channel").innerHTML =
@@ -731,7 +741,7 @@ function importFile(files = [], current = null, initial = {}) {
         $("channel").dispatchEvent(new Event("change"));
       } else {
         document.querySelector('[data-view="wave"]').click();
-        offset = onset - span() / 2;
+        offset = onset - windowSeconds / 2;
         timeline();
       }
       $("viewer").scrollIntoView({ block: "nearest" });
@@ -898,10 +908,18 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("viewer").classList.contains("expanded"))
     expand(false);
 });
-$("window").onchange = () => {
+const timeWindow = $("window");
+function zoom(index) {
   pause();
+  timeWindow.selectedIndex = index;
+  const next = Number(timeWindow.value);
+  offset += (windowSeconds - next) / 2;
+  windowSeconds = next;
   timeline();
-};
+}
+timeWindow.onchange = () => zoom(timeWindow.selectedIndex);
+$("zoom-in").onclick = () => zoom(timeWindow.selectedIndex - 1);
+$("zoom-out").onclick = () => zoom(timeWindow.selectedIndex + 1);
 $("timeline").oninput = () => {
   pause();
   offset = Number($("timeline").value);
@@ -912,7 +930,7 @@ $("play").onclick = () => {
     pause();
     return;
   }
-  const max = duration() - span();
+  const max = duration() - windowSeconds;
   if (max <= 0) return;
   if (offset >= max - 0.015) offset = 0;
   playing = true;

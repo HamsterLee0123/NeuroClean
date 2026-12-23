@@ -321,12 +321,30 @@
                   style="--pct: 0%"
                   aria-label="信号时间位置"
                 /><span id="total-clock">00:30</span
-                ><span class="bar-sep"></span
-                ><select id="window" aria-label="显示时间窗" title="显示时间窗">
-                  <option value="2">2 s / 窗</option>
-                  <option value="5" selected>5 s / 窗</option>
-                  <option value="10">10 s / 窗</option>
-                </select>
+                ><span class="bar-sep"></span>
+                <div class="time-zoom">
+                  <button
+                    id="zoom-out"
+                    class="play-btn"
+                    aria-label="缩小时间轴"
+                    title="缩小，查看更多时间"
+                  >
+                    −
+                  </button>
+                  <select
+                    id="window"
+                    aria-label="显示时间窗"
+                    title="显示时间窗"
+                  ></select>
+                  <button
+                    id="zoom-in"
+                    class="play-btn"
+                    aria-label="放大时间轴"
+                    title="放大，查看波形细节"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             </section>
             <div class="metrics">

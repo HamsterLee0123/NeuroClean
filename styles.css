@@ -868,7 +868,31 @@ input[type="range"]::-moz-range-thumb {
   border: 0;
   font: 12px var(--mono);
   color: var(--secondary);
-  max-width: 80px;
+  max-width: 105px;
+}
+.time-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary);
+}
+.time-zoom button {
+  font-size: 18px;
+}
+.time-zoom button:disabled {
+  opacity: 0.4;
+}
+@media (max-width: 520px) {
+  .playback {
+    flex-wrap: wrap;
+  }
+  .playback .bar-sep {
+    display: none;
+  }
+  .time-zoom {
+    width: 100%;
+    justify-content: center;
+  }
 }
 .bar-sep {
   height: 13px;
