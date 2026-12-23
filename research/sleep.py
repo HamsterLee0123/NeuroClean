@@ -1,0 +1,108 @@
+"""Sleep-EDF pilot. Pass the directory containing sleep-cassette/."""
+import json
+import sys
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pyedflib
+from scipy.signal import welch
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
+from sklearn.model_selection import GroupKFold
+from train import Denoiser, SEED, torch
+
+STAGES = ['W','N1','N2','N3','REM']
+
+
+def network(kind):
+    model = Denoiser(kind)
+    data = Path('model/deep-weights.js').read_text().split('=',1)[1].strip().rstrip(';')
+    for layer, params in zip(model.layers, json.loads(data)[kind], strict=True):
+        layer.load_state_dict(dict(weight=torch.tensor(params['w']).view_as(layer.weight),
+                                   bias=torch.tensor(params['b'])))
+    return model.eval()
+
+
+@torch.no_grad()
+def denoise(x, model):
+    # Reflect at each 30 s epoch boundary; 50% overlap with periodic Hann.
+    blocks = torch.from_numpy(np.pad(x, ((0,0),(100,100)),mode='reflect')).unfold(1,200,100)
+    flat = blocks.reshape(-1,200)
+    scale = flat.std(1, correction=0, keepdim=True)
+    z = (flat-flat.mean(1,True))/scale.clamp_min(1e-9)
+    residual = torch.cat([v-model(v) for v in z.split(256)])*scale
+    r = residual.view_as(blocks)*torch.hann_window(200)
+    return x-(r[:,:-1,100:]+r[:,1:,:100]).reshape(x.shape).numpy()
+
+
+def epochs(root, subject):
+    def file(suffix):
+        return next((root/'sleep-cassette').glob(f'SC40{subject}1*-{suffix}.edf'))
+    with pyedflib.EdfReader(str(file('PSG'))) as rec:
+        i = rec.getSignalLabels().index('EEG Fpz-Cz')
+        assert rec.getSampleFrequency(i) == 100
+        start = rec.getStartdatetime()
+        signal = rec.readSignal(i).astype('float32')
+    with pyedflib.EdfReader(str(file('Hypnogram'))) as ann:
+        assert ann.getStartdatetime() == start
+        t,d,labels = ann.readAnnotations()
+    codes = dict(W=0, R=4, **{'1':1,'2':2,'3':3,'4':3})
+    y = np.full(len(signal)//3000,-1)
+    for a,b,l in zip(t,d,labels):
+        assert a%30 == b%30 == 0
+        y[int(a/30):int((a+b)/30)] = codes.get(l.removeprefix('Sleep stage '),-1)
+    asleep = np.flatnonzero(y>0)
+    idx = np.arange(max(0,asleep[0]-60),min(len(y),asleep[-1]+61))
+    idx = idx[y[idx]>=0]
+    return signal[:len(y)*3000].reshape(-1,3000)[idx], y[idx]
+
+
+def features(x):
+    f,p = welch(x,100,nperseg=400)
+    bands = [.5,2,4,8,11,13,16,20,30,40]
+    power = np.stack([p[:,(f>=a)&(f<b)].sum(1) for a,b in zip(bands,bands[1:])],1)
+    logp = np.log(power+1e-9)
+    return np.c_[logp, logp-np.log(power.sum(1,keepdims=True)+1e-9)]
+
+
+def score(y,p):
+    return dict(accuracy=accuracy_score(y,p), macroF1=f1_score(y,p,labels=range(5),average='macro',zero_division=0),
+                kappa=cohen_kappa_score(y,p), confusion=confusion_matrix(y,p,labels=range(5)).tolist())
+
+
+if __name__ == '__main__':
+    root = Path(sys.argv[1])
+    for row in Path('research/sleep.sha256').read_text().splitlines():
+        digest,name = row.split()
+        assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest
+    models = {k:network(k) for k in ['cnn','unet']}
+    data = {k:[] for k in ['raw',*models]}
+    labels, groups = [], []
+    for subject in range(10):
+        x,y = epochs(root,subject)
+        labels.extend(y)
+        groups.extend([subject]*len(y))
+        data['raw'].append(features(x))
+        for k,m in models.items():
+            data[k].append(features(denoise(x,m)))
+        print(subject,len(y),flush=True)
+    y,groups = np.array(labels),np.array(groups)
+    data = {k:np.concatenate(v) for k,v in data.items()}
+    pred = {k:np.empty_like(y) for k in data}
+    matched = {k:np.empty_like(y) for k in models}
+    report = dict(stages=STAGES,epochs=len(y),test_groups=[])
+    for train,test in GroupKFold(5).split(data['raw'],y,groups):
+        report['test_groups'].append(np.unique(groups[test]).tolist())
+        clf = RandomForestClassifier(n_estimators=120,random_state=SEED,class_weight='balanced',n_jobs=2)
+        clf.fit(data['raw'][train],y[train])
+        for k,v in data.items():
+            pred[k][test] = clf.predict(v[test])
+        for k in models:
+            clf.fit(data[k][train],y[train])
+            matched[k][test] = clf.predict(data[k][test])
+    report['matched'] = {k:score(y,v) for k,v in matched.items()}
+    report['weights_sha256'] = hashlib.sha256(Path('model/deep-weights.js').read_bytes()).hexdigest()
+    report['pooled'] = {k:score(y,v) for k,v in pred.items()}
+    report['subjects'] = [{k:score(y[groups==i],v[groups==i]) for k,v in pred.items()} for i in range(10)]
+    Path('research/sleep.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')

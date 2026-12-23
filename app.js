@@ -1,3 +1,4 @@
+import { benchmark } from "./model/deep-results.js";
 import { openLab } from "./lab.js";
 import { exportEDF } from "./edf-export.js";
 import { detectArtifacts } from "./detector.js";
@@ -24,7 +25,8 @@ const clock = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function methodName(config) {
   if (config.mode !== "targeted")
-    return config.mode === "neural" ? "自适应 AI 去噪" : "基础带通滤波";
+    return $("mode").querySelector(`option[value="${config.mode}"]`)
+      .textContent;
   return artifactTypes
     .filter((type) => config.targets.includes(type.id))
     .map((type) => {
@@ -188,7 +190,28 @@ function redrawConfig() {
   $("target-options").disabled = busy;
   $("mains-option").hidden = !config.targets?.includes("mains");
   $("ecg-option").hidden = !config.targets?.includes("ecg");
-  const problem = targeted ? targetProblem(config, record) : "";
+  const deep = ["cnn", "unet"].includes(config.mode);
+  const problem = targeted
+    ? targetProblem(config, record)
+    : deep && (record.fs < 100 || duration() < 2)
+      ? "深度模型需要至少 100 Hz、2 秒的记录。"
+      : "";
+  $("deep-guide").hidden = !deep;
+  if (deep) {
+    $("deep-limit").textContent =
+      problem ||
+      "使用 100 Hz 工作副本，高频伪迹可能保留。睡眠分期试验中得分下降，请复核。";
+    const result = benchmark[config.mode];
+    $("deep-count").textContent = benchmark.n;
+    $("deep-scores").innerHTML = result.scores
+      .map(
+        (m, i) =>
+          `<tr><td>${i ? "肌电" : "眼电"}</td><td>${m.RRMSE.toFixed(3)}</td><td>${m.CC.toFixed(3)}</td><td>${m.deltaSNR.toFixed(2)}</td><td>${m.PSD_RRMSE.toFixed(3)}</td></tr>`,
+      )
+      .join("");
+    $("deep-sleep").textContent =
+      `Sleep-EDF · 10 人五折。原始信号 Macro-F1 为 ${benchmark.raw.toFixed(3)}，满强度去噪后沿用原分期器得 ${result.fixed.toFixed(3)}，用去噪信号重训分期器得 ${result.matched.toFixed(3)}。`;
+  }
   const selected = artifactTypes.filter((type) =>
     config.targets?.includes(type.id),
   );
@@ -203,6 +226,8 @@ function redrawConfig() {
   $("run").disabled = busy || Boolean(problem);
   const label = {
     neural: "运行 AI 去噪",
+    cnn: "运行 1D-CNN",
+    unet: "运行 U-Net",
     bandpass: "运行带通滤波",
     targeted: "运行专项去噪",
   };

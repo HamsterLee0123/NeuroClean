@@ -1,3 +1,4 @@
+import { weights } from "./model/deep-weights.js";
 import { models } from "./model/lab-weights.js";
 import { detectArtifacts } from "./detector.js";
 
@@ -21,10 +22,10 @@ function reflect(i, n) {
 
 // Windowed sinc lowpass, with reflected endpoints. The working copy is
 // deliberately limited to 100 Hz so every method sees the same input.
-export function resample(x, fs) {
+export function resample(x, fs, length = 800) {
   if (fs === 100) return Float64Array.from(x);
   const radius = Math.ceil(fs * 0.12);
-  return Float64Array.from({ length: 800 }, (_, i) => {
+  return Float64Array.from({ length }, (_, i) => {
     const pos = (i * fs) / 100;
     let num = 0,
       den = 0;
@@ -83,15 +84,34 @@ export function predict(x, kind) {
     scale = norm(x.map((v) => v - avg)) / Math.sqrt(x.length);
   if (scale < 1e-9) return x.slice();
   let input = [x.map((v) => (v - avg) / scale)];
-  for (const { w, b, d } of models[kind].layers) {
-    const out = b.map((v) => new Float64Array(x.length).fill(v));
+  const skips = [];
+  const layers = weights[kind] ?? models[kind].layers;
+  for (const [layer, { w, b, d }] of layers.entries()) {
+    if (kind === "unet" && (layer === 1 || layer === 2)) {
+      skips.push(input);
+      input = input.map((a) =>
+        Float64Array.from(
+          { length: a.length / 2 },
+          (_, i) => (a[2 * i] + a[2 * i + 1]) / 2,
+        ),
+      );
+    }
+    if (kind === "unet" && layer >= 3) {
+      input = input
+        .map((a) =>
+          Float64Array.from({ length: a.length * 2 }, (_, i) => a[i >> 1]),
+        )
+        .concat(skips.pop());
+    }
+    const n = input[0].length;
+    const out = b.map((v) => new Float64Array(n).fill(v));
     let j = 0;
     for (const y of out)
       for (const z of input)
         for (let k = -4; k <= 4; k++) {
           const offset = k * d,
             gain = w[j++],
-            end = Math.min(x.length, x.length - offset);
+            end = Math.min(n, n - offset);
           for (let i = Math.max(0, -offset); i < end; i++)
             y[i] += gain * z[i + offset];
         }
@@ -116,6 +136,23 @@ export function cnn(x, kind) {
     }
   }
   return out;
+}
+
+// Subtract only the estimated residual. Keep the original time grid and DC.
+export function deepDenoise(raw, fs, { mode, strength }) {
+  if (fs < 100 || raw.length < fs * 2)
+    throw Error("深度模型需要至少 100 Hz、2 秒的记录。");
+  const x = resample(raw, fs, Math.round((raw.length * 100) / fs));
+  const clean = cnn(x, mode);
+  const noise = x.map((v, i) => v - clean[i]);
+  return raw.map((v, i) => {
+    const t = Math.min(noise.length - 1, (i * 100) / fs);
+    const j = Math.floor(t);
+    return (
+      v -
+      (strength / 100) * (noise[j] + (t - j) * (noise[Math.ceil(t)] - noise[j]))
+    );
+  });
 }
 
 // Welch, 4 s periodic Hann windows, 50% overlap. Integrate left-closed bins.

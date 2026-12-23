@@ -154,10 +154,40 @@
               <div class="select-wrap general-method">
                 <i data-icon="cpu"></i
                 ><select id="mode">
-                  <option value="neural">自适应 AI 去噪</option>
+                  <option value="neural">自适应 AI 去噪 · MLP</option>
+                  <option value="cnn">1D-CNN · 实验</option>
+                  <option value="unet">1D U-Net · 实验</option>
                   <option value="bandpass">基础带通滤波</option>
                   <option value="targeted" hidden>按伪迹处理</option></select
                 ><i data-icon="chevron"></i>
+              </div>
+              <div id="deep-guide" hidden>
+                EEGdenoiseNet 眼电与肌电模型 · 本地推理
+                <p id="deep-limit" role="status"></p>
+                <details>
+                  <summary>查看模型测试结果</summary>
+                  <p>
+                    配对测试 · 0 dB 输入，满强度，每类
+                    <span id="deep-count"></span> 对。按片段划分。
+                  </p>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>伪迹</th>
+                        <th>RRMSE</th>
+                        <th>CC</th>
+                        <th>ΔSNR</th>
+                        <th>PSD 误差</th>
+                      </tr>
+                    </thead>
+                    <tbody id="deep-scores"></tbody>
+                  </table>
+                  <p>
+                    ΔSNR 单位为 dB，PSD
+                    误差为功率谱相对均方根误差。表中为离线基准，与你导入的数据无关。
+                  </p>
+                  <p id="deep-sleep"></p>
+                </details>
               </div>
               <fieldset id="target-options" hidden>
                 <legend>选择伪迹，可多选</legend>

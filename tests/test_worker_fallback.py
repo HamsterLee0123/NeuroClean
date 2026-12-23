@@ -47,6 +47,28 @@ class WorkerFallback(unittest.TestCase):
             page.locator('#export').click()
         return hashlib.sha256(Path(downloaded.value.path()).read_bytes()).hexdigest()
 
+    def test_deep_models_online_and_offline(self):
+        for offline in [False, True]:
+            with self.browser.new_context(offline=offline) as context:
+                page = context.new_page()
+                if offline:
+                    page.route(self.base, lambda r: r.fulfill(path=ROOT/'standalone/NeuroClean-Offline.html',
+                        headers={'content-type':'text/html; charset=utf-8','content-security-policy':"worker-src 'none'"}))
+                page.goto(self.base)
+                loc = page.locator
+                expect(loc('#result-status')).to_have_text('去噪完成')
+                digests = []
+                for mode in ['cnn', 'unet']:
+                    loc('#mode').select_option(mode)
+                    expect(loc('#deep-guide')).to_be_visible()
+                    loc('#run').click()
+                    digests.append(self.export_digest(page))
+                self.assertNotEqual(*digests)
+                if offline:
+                    self.assertEqual(digests, online)
+                else:
+                    online = digests
+
     def test_time_zoom_keeps_center_and_respects_bounds(self):
         page = self.browser.new_page()
         try:

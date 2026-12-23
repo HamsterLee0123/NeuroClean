@@ -1,3 +1,4 @@
+import { deepDenoise } from "./preservation.js";
 import { makeArtifactProcessor } from "./artifacts.js";
 import { denoise, calculateMetrics } from "./signal.js";
 
@@ -12,8 +13,10 @@ export async function processRecord(
   const process =
     config.mode === "targeted"
       ? makeArtifactProcessor(record, config)
-      : (channel) =>
-          denoise(channel, record.fs, config.strength, config.mode, model);
+      : ["cnn", "unet"].includes(config.mode)
+        ? (channel) => deepDenoise(channel, record.fs, config)
+        : (channel) =>
+            denoise(channel, record.fs, config.strength, config.mode, model);
   for (const [i, channel] of record.channels.entries()) {
     if (beforeChannel) await beforeChannel();
     clean.push(
