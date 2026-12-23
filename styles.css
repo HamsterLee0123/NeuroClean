@@ -2013,6 +2013,26 @@ footer {
   color: var(--primary);
   font-weight: 600;
 }
+#segment-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  color: var(--primary);
+  background: var(--accent-bg);
+  font-size: 13px;
+}
+#segment-panel small {
+  width: 100%;
+  margin: 0;
+}
+#switch-segment {
+  justify-content: space-between;
+}
 .inspect-form .file-picker:hover {
   background: var(--accent-bg);
 }

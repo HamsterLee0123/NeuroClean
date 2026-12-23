@@ -1,4 +1,10 @@
-import { allocate, addEvent, limits, inferType } from "./quality.js";
+import {
+  allocate,
+  addEvent,
+  limits,
+  inferType,
+  segmentBoundary,
+} from "./quality.js";
 
 const utf = new TextDecoder();
 function tal(bytes, events, format, start, main) {
@@ -211,7 +217,7 @@ async function ini(file) {
   }
   return fields;
 }
-export async function readBrainVision(file, files) {
+export async function readBrainVision(file, files, { part = 1 } = {}) {
   const h = await ini(file);
   const size = Number(h.numberofchannels),
     fs = 1e6 / Number(h.samplinginterval);
@@ -231,8 +237,19 @@ export async function readBrainVision(file, files) {
     throw Error(
       "仅支持连续二进制 BrainVision INT_16 / UINT_16 / INT_32 / IEEE_FLOAT_32。",
     );
-  const n = data.size / (size * bytes),
-    channels = allocate(size, n, fs);
+  const total = data.size / (size * bytes);
+  if (!Number.isSafeInteger(total))
+    throw Error("EEG 文件长度与通道数或采样格式不符，请检查配套文件是否完整。");
+  const capacity = Math.min(limits.samples, Math.floor(limits.values / size));
+  // Leave memory for the previous segment, the worker copy and clean output.
+  const count = total > capacity ? Math.ceil(total / (capacity / 2)) : 1;
+  if (!Number.isInteger(part) || part < 1 || part > count)
+    throw Error("所选片段超出记录范围。");
+  const segment = count > 1 ? { number: part, count, total } : undefined;
+  const start = segment ? segmentBoundary(segment, part - 1, fs) : 0;
+  const end = segment ? segmentBoundary(segment, part, fs) : total;
+  const n = end - start;
+  const channels = allocate(size, n, fs);
   const names = [],
     units = [],
     gains = [],
@@ -260,28 +277,46 @@ export async function readBrainVision(file, files) {
       const [type, text, at, length] = v.split(",");
       if (type === "New Segment" && Number(at) !== 1)
         throw Error("发现多个 BrainVision 片段，请分别导入。");
-      if (!at || Number(at) < 1) throw Error("BrainVision 标记位置无效。");
+      const sample = Number(at) - 1;
+      if (!Number.isSafeInteger(sample) || sample < 0)
+        throw Error("BrainVision 标记位置无效。");
+      if (segment && (sample < start || sample >= end)) continue;
       addEvent(
         events,
-        (Number(at) - 1) / fs,
+        (sample - start) / fs,
         (text || type).replace(/\\1/g, ","),
         type,
         Number(length || 0) / fs,
       );
     }
   } else notes.push("头文件未声明标记文件。");
-  const width = h.dataorientation === "MULTIPLEXED" ? size : 1;
+  const multiplexed = h.dataorientation === "MULTIPLEXED";
+  const width = multiplexed ? size : 1;
   const chunk = Math.floor((4 * 1024 ** 2) / (bytes * width)) * width;
-  for (let first = 0; first < n * size; first += chunk) {
-    const v = new DataView(
-      await data.slice(first * bytes, (first + chunk) * bytes).arrayBuffer(),
-    );
-    for (let j = 0; j < v.byteLength / bytes; j++) {
-      const index = first + j,
-        ch = width === size ? index % size : Math.floor(index / n);
-      channels[ch][width === size ? Math.floor(index / size) : index % n] =
-        v[read](j * bytes, h.usebigendianorder !== "YES") * gains[ch];
+  // MULTIPLEXED stores one frame per sample, VECTORIZED one block per channel.
+  for (let block = 0; block < (multiplexed ? 1 : size); block++) {
+    const base = block * total + start * width;
+    for (let first = 0; first < n * width; first += chunk) {
+      const stop = Math.min(first + chunk, n * width);
+      const slice = data.slice((base + first) * bytes, (base + stop) * bytes);
+      const v = new DataView(await slice.arrayBuffer());
+      for (let j = first; j < stop; j++) {
+        const ch = multiplexed ? j % size : block;
+        channels[ch][Math.floor(j / width)] =
+          v[read]((j - first) * bytes, h.usebigendianorder !== "YES") *
+          gains[ch];
+      }
     }
   }
-  return { fs, names, units, channels, notes, events, format: "BrainVision" };
+  return {
+    fs,
+    names,
+    units,
+    channels,
+    notes,
+    events,
+    format: "BrainVision",
+    origin: start / fs,
+    segment,
+  };
 }

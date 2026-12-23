@@ -1,4 +1,4 @@
-import { compatibility, kinds } from "./quality.js";
+import { compatibility, kinds, segmentBoundary } from "./quality.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (x) => Number(x.toFixed(4)).toString();
@@ -47,6 +47,7 @@ export function showInspector({
   go,
   files = [],
   current = null,
+  initial = {},
 }) {
   const editing = !current;
   let result = current,
@@ -61,12 +62,13 @@ export function showInspector({
       (editing
         ? '<div class="file-picker" id="file-drop">' +
           icon("upload") +
-          '<span id="picked-name">选择或拖入文件</span><small>配套文件请一起选择 · 最高 256 MiB</small><input id="picked-file" type="file" multiple accept=".csv,.tsv,.txt,.edf,.bdf,.vhdr,.eeg,.vmrk,.set,.fdt,.mat,.fif,.xdf,.cnt" aria-label="选择 EEG 文件"></div>' +
+          '<span id="picked-name">选择或拖入文件</span><small>配套文件请一起选择 · BrainVision 大文件可分段读取，其他格式上限 256 MiB</small><input id="picked-file" type="file" multiple accept=".csv,.tsv,.txt,.edf,.bdf,.vhdr,.eeg,.vmrk,.set,.fdt,.mat,.fif,.xdf,.cnt" aria-label="选择 EEG 文件"></div>' +
           '<div id="file-help"><h3>支持的连续记录</h3><div class="format-list"><span>文本与 OpenBCI<b>CSV · TSV · TXT</b></span><span>生理信号<b>EDF / BDF（含 +）</b></span><span>BrainVision<b>VHDR + EEG + VMRK</b></span><span>EEGLAB 与 MATLAB<b>SET + 可选 FDT · MAT</b></span><span>MNE 与 Lab Streaming Layer<b>FIF · XDF</b></span><span>Neuroscan<b>CNT</b></span></div><p class="dialog-text">选择后自动检查通道、单位、时间轴与信号质量。所有检查均在此设备完成。</p></div>' +
           '<div class="read-options" id="read-options" hidden><label id="rate-wrap">采样率 (Hz)<input id="fs" type="number" min="32" max="2048" step="any" placeholder="如 256"></label>' +
           '<label id="unit-wrap">未标注电压单位<select id="input-unit"><option value="">请选择单位</option><option>μV</option><option>mV</option><option>V</option></select></label>' +
           '<label id="time-wrap">时间列单位<select id="time-unit"><option value="">按列名识别</option><option value="s">秒</option><option value="ms">毫秒</option></select></label></div>'
         : "") +
+      '<div id="segment-panel" hidden></div>' +
       '<p id="import-error" class="dialog-error" role="alert"></p><div id="read-status" role="status"></div><div id="inspection"></div>' +
       '<div class="inspect-actions">' +
       (editing
@@ -86,6 +88,29 @@ export function showInspector({
     },
     { once: true },
   );
+  function showSegments(d) {
+    const panel = $("segment-panel");
+    const seg = d.segment;
+    panel.hidden = !seg;
+    if (!seg) return;
+    const time = (i) => fmt(segmentBoundary(seg, i, d.fs) / d.fs);
+    const label = (i) => `第 ${i} 段 · ${time(i - 1)}–${time(i)} s`;
+    panel.innerHTML =
+      `<strong>原记录 ${time(seg.count)} s · 共 ${seg.count} 段</strong>` +
+      (editing
+        ? '<select id="segment-picker" aria-label="选择片段"></select>'
+        : "<span>" + label(seg.number) + "</span>") +
+      "<small>保留全部通道和原采样率。仅处理和导出当前段，事件时间从本段起点算起。</small>";
+    if (!editing) return;
+    const picker = $("segment-picker");
+    for (let i = 1; i <= seg.count; i++)
+      picker.add(new Option(label(i), i, false, i === seg.number));
+    picker.onchange = () => {
+      part = Number(picker.value);
+      page = 0;
+      scan();
+    };
+  }
   function render() {
     const d = result,
       issues = countFlags(d),
@@ -282,7 +307,7 @@ export function showInspector({
       $("time-wrap").hidden = !d.timeSelectable;
     }
   }
-  let roles;
+  let roles, part;
   async function scan() {
     controller?.abort();
     const task = new AbortController();
@@ -309,11 +334,13 @@ export function showInspector({
           unit: $("input-unit").value,
           time: $("time-unit").value,
           types: roles,
+          part,
         },
         signal,
       );
       if (signal.aborted || !form.isConnected) return;
       result = d;
+      showSegments(d);
       render();
     } catch (e) {
       if (signal.aborted || !form.isConnected) return;
@@ -333,12 +360,15 @@ export function showInspector({
     }
   }
   if (editing) {
-    function choose(items) {
+    function choose(items, settings = {}) {
       files = Array.from(items);
-      roles = undefined;
+      roles = settings.types;
+      part = settings.part ?? 1;
+      $("segment-panel").hidden = true;
       page = 0;
       tab = "channels";
-      $("input-unit").value = $("time-unit").value = $("fs").value = "";
+      $("input-unit").value = settings.unit ?? "";
+      $("time-unit").value = $("fs").value = "";
       $("read-options").hidden = true;
       scan();
     }
@@ -362,11 +392,12 @@ export function showInspector({
       e.preventDefault();
       if (result && !result.blockers.length) {
         modal.close();
-        load(result);
+        load(result, files, $("input-unit").value);
       }
     };
-    if (files.length) choose(files);
+    if (files.length) choose(files, initial);
   } else {
+    showSegments(current);
     render();
     const base = current.name.replace(/\.[^.]+$/, "");
     $("report-json").onclick = () =>

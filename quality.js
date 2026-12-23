@@ -62,6 +62,15 @@ export function validSize(count, n, fs) {
       "超出浏览器处理容量。请分段，每通道最多 400 万点，总计最多 3200 万个采样值。",
     );
 }
+// Round internal boundaries to whole seconds for integer sampling rates.
+// The segment picker and reader must use identical sample boundaries.
+export function segmentBoundary({ total, count }, i, fs) {
+  if (i === count) return total;
+  const sample = (i / count) * total;
+  return Number.isInteger(fs)
+    ? Math.round(sample / fs) * fs
+    : Math.round(sample);
+}
 export function allocate(count, n, fs) {
   validSize(count, n, fs);
   return Array.from({ length: count }, () => new Float32Array(n));
@@ -233,6 +242,7 @@ export function inspect(d, options = {}) {
     qc,
     blockers,
     origin: d.origin ?? 0,
+    segment: d.segment,
     requiresUnit: missingUnits.length > 0 || !!options.unit,
     manualRate: d.manualRate,
     timeSelectable: d.timeSelectable,

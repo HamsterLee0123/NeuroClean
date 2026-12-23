@@ -31,8 +31,6 @@ async function signature(file) {
 export async function readRecording(files, options = {}) {
   if (!files.length) throw Error("请选择数据文件。");
   if (files.some((f) => !f.size)) throw Error("选中的文件为空。");
-  if (files.reduce((s, f) => s + f.size, 0) > limits.bytes)
-    throw Error("单次所选文件上限为 256 MiB，请先分段。");
   const roots = files.filter((f) => !/\.(eeg|vmrk|fdt)$/i.test(f.name));
   if (roots.length !== 1)
     throw Error(
@@ -56,6 +54,12 @@ export async function readRecording(files, options = {}) {
   if (found && formats.has(ext) && found !== formats.get(ext))
     throw Error("文件头与扩展名不匹配，请确认源文件格式。");
   const read = found || formats.get(ext);
+  // BrainVision reads only a bounded slice of the companion EEG file.
+  if (
+    read !== readBrainVision &&
+    files.reduce((s, f) => s + f.size, 0) > limits.bytes
+  )
+    throw Error("单次所选文件上限为 256 MiB，请先分段。");
   if (
     (read !== readBrainVision && read !== readMAT && files.length > 1) ||
     files.length > 3
@@ -64,12 +68,16 @@ export async function readRecording(files, options = {}) {
   if (!read && !["txt", "csv", "tsv"].includes(ext))
     throw Error("暂不支持此格式。请导出为连续 EDF+ 或带通道名的 CSV。");
   try {
-    const data = read ? await read(file, files) : await readText(file, options);
+    const data = read
+      ? await read(file, files, options)
+      : await readText(file, options);
     if (found && !formats.has(ext)) {
       data.notes ??= [];
       data.notes.push("按文件头识别为 " + data.format + "。");
     }
-    data.name = file.name;
+    data.name = data.segment
+      ? file.name.replace(/(\.[^.]+)$/, "_part" + data.segment.number + "$1")
+      : file.name;
     return inspect(data, options);
   } catch (e) {
     if (e instanceof RangeError || e instanceof TypeError)

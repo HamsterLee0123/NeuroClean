@@ -244,3 +244,75 @@ test("XDF reads one regular EEG stream and timestamped markers", async () => {
   close(d.events[0].onset, 0.5);
   assert.equal(d.events[0].label, "A");
 });
+
+test("large BrainVision slices stay within the requested segment and keep marker onsets unique", async () => {
+  for (const layout of ["MULTIPLEXED", "VECTORIZED"]) {
+    const multi = layout === "MULTIPLEXED";
+    const size = multi ? 64 : 2;
+    const total = multi ? 1200001 : 4500001;
+    const count = multi ? 5 : 3;
+    const boundary = (total - 1) / count;
+    const header = file(
+      "large.vhdr",
+      [
+        "Brain Vision Data Exchange Header File Version 1.0",
+        "DataFile=large.eeg",
+        "MarkerFile=large.vmrk",
+        "DataFormat=BINARY",
+        "DataOrientation=" + layout,
+        "BinaryFormat=IEEE_FLOAT_32",
+        "NumberOfChannels=" + size,
+        "SamplingInterval=1000",
+        ...Array.from(
+          { length: size },
+          (_, i) => "Ch" + (i + 1) + "=C" + i + ",,1,uV",
+        ),
+      ].join("\n"),
+    );
+    const marker = file(
+      "large.vmrk",
+      [
+        "Brain Vision Data Exchange Marker File, Version 1.0",
+        "Mk1=Stimulus,last," + boundary + ",1,0",
+        "Mk2=Stimulus,first," + (boundary + 1) + ",1,0",
+        "Mk3=Stimulus,end," + total + ",1,0",
+      ].join("\n"),
+    );
+    // A virtual file can assert exact byte ranges without storing 300 MB.
+    let bytes = 0;
+    const data = {
+      name: "large.eeg",
+      size: size * total * 4,
+      slice(a, b) {
+        assert.ok(a >= 0 && b <= this.size && b - a <= 4194304);
+        bytes += b - a;
+        const samples = new Float32Array((b - a) / 4);
+        for (const j of [0, samples.length - 1]) {
+          const index = a / 4 + j;
+          samples[j] = multi ? Math.floor(index / size) : index % total;
+        }
+        return new Blob([samples]);
+      },
+    };
+    const files = [marker, data, header];
+    let offset = 0;
+    const labels = [];
+    for (let part = 1; part <= count; part++) {
+      const d = await readRecording(files, { part });
+      assert.equal(d.origin * d.fs, offset);
+      assert.equal(d.segment.count, count);
+      assert.equal(d.name, "large_part" + part + ".vhdr");
+      assert.equal(d.channels[0][0], offset);
+      offset += d.channels[0].length;
+      assert.equal(d.channels.at(-1).at(-1), offset - 1);
+      if (part === 2) assert.equal(d.events[0].onset, 0);
+      labels.push(...d.events.map((e) => e.label));
+    }
+    assert.equal(offset, total);
+    assert.deepEqual(labels, ["last", "first", "end"]);
+    assert.equal(bytes, data.size);
+    await assert.rejects(readRecording(files, { part: count + 1 }), /片段/);
+    data.size--;
+    await assert.rejects(readRecording(files), /长度/);
+  }
+});

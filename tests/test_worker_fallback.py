@@ -188,6 +188,63 @@ class WorkerFallback(unittest.TestCase):
                         loc("#close-dialog").click()
                 self.assertEqual(errors, [])
 
+    def test_large_brainvision_switch(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            header, eeg, markers = [Path(tmp) / ('session.'+ext) for ext in ('vhdr', 'eeg', 'vmrk')]
+            header.write_text("""Brain Vision Data Exchange Header File Version 1.0
+DataFile=session.eeg
+MarkerFile=session.vmrk
+DataFormat=BINARY
+DataOrientation=MULTIPLEXED
+NumberOfChannels=2
+SamplingInterval=1000
+BinaryFormat=INT_16
+Ch1=Fp1,,1,uV
+Ch2=ECG,,1,uV
+""")
+            markers.write_text("""Brain Vision Data Exchange Marker File, Version 1.0
+Mk1=Stimulus,S1,1500251,1,0
+""")
+            with eeg.open('wb') as f:
+                f.truncate(4500000 * 4)
+            for offline in [False, True]:
+                with self.subTest(offline=offline), self.browser.new_context(offline=offline) as ctx:
+                    page = ctx.new_page()
+                    if offline:
+                        page.route(self.base, lambda r: r.fulfill(
+                            path=ROOT/'standalone/NeuroClean-Offline.html', content_type='text/html; charset=utf-8'))
+                    page.goto(self.base)
+                    loc = page.locator
+                    loc('#import').click()
+                    loc('#picked-file').set_input_files([markers, eeg, header])
+                    expect(loc('#segment-picker')).to_have_value('1')
+                    expect(loc('#confirm-import')).to_be_enabled()
+                    loc('#confirm-import').click()
+                    expect(loc('#file-state')).to_contain_text('第 1/3 段')
+                    loc('#switch-segment').click()
+                    expect(loc('#segment-picker')).to_have_value('2')
+                    loc('#segment-picker').select_option('3')
+                    expect(loc('#confirm-import')).to_be_enabled()
+                    expect(loc('[data-table=events]')).to_contain_text('0')
+                    loc('#segment-picker').select_option('2')
+                    expect(loc('[data-table=events]')).to_contain_text('1')
+                    loc('#confirm-import').click()
+                    expect(loc('#file-name')).to_have_text('session_part2.vhdr')
+                    loc('#inspect').click()
+                    with page.expect_download() as got:
+                        loc('#report-json').click()
+                    report = json.loads(Path(got.value.path()).read_text())
+                    self.assertEqual(report['origin'], 1500)
+                    self.assertEqual(report['samples'], 1500000)
+                    self.assertEqual(report['events'][0]['onset'], 0.25)
+                    loc('#close-dialog').click()
+                    loc('#import').click()
+                    loc('#try-inspect').click()
+                    expect(loc('#segment-panel')).to_be_hidden()
+                    loc('#confirm-import').click()
+                    expect(loc('#switch-segment')).to_be_hidden()
+
     def test_manual_rate_unit_channel_review_and_cancel(self):
         with self.browser.new_context() as context:
             page = context.new_page()

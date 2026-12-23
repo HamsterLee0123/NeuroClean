@@ -317,9 +317,14 @@ function loadRecord(next, result = null) {
   $("channel").value = String(channel);
   $("file-name").textContent = record.name;
   $("file-name").title = record.name;
-  $("file-state").textContent = record.sample
-    ? "示例数据已加载"
-    : "本地文件已加载";
+  const seg = record.segment;
+  $("switch-segment").hidden = true;
+  $("switch-segment").onclick = null;
+  $("file-state").textContent = seg
+    ? `第 ${seg.number}/${seg.count} 段 · 起点 ${nice(record.origin)} s`
+    : record.sample
+      ? "示例数据已加载"
+      : "本地文件已加载";
   $("sample-rate").innerHTML = nice(record.fs) + " <small>Hz</small>";
   $("channel-count").innerHTML = record.names.length + " <small>ch</small>";
   $("duration").innerHTML = nice(duration()) + " <small>s</small>";
@@ -686,19 +691,32 @@ async function readFiles(files, options, signal) {
   if (signal.aborted) return;
   return result?.record ?? readRecording(files, options);
 }
-function importFile(files = [], current = null) {
+function importFile(files = [], current = null, initial = {}) {
   pause();
   showInspector({
     files,
     current,
+    initial,
     html,
     dialog,
     icon,
     download,
     read: readFiles,
-    load(d) {
+    load(d, selected, unit) {
       loadRecord(d);
-      notify("检查完成，已载入 " + d.format + " 记录。");
+      if (d.segment) {
+        // Keep the source files out of processing history and the denoising worker.
+        const { number, count } = d.segment;
+        const settings = {
+          part: Math.min(number + 1, count),
+          types: d.types,
+          unit,
+        };
+        $("switch-segment").hidden = false;
+        $("switch-segment").onclick = () =>
+          importFile(selected, null, settings);
+        notify(`已载入第 ${number}/${count} 段，导出仅含本段。`);
+      } else notify("检查完成，已载入 " + d.format + " 记录。");
     },
     go(ch, onset) {
       if (ch !== null) {
@@ -742,7 +760,7 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。支持 32–2048 Hz，最多 256 路、3200 万个采样值。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
     "选择去噪方法与强度",
