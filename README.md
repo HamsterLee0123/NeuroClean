@@ -4,6 +4,20 @@
 
 首页、导航、示例库和使用指南采用像素风格。数据处理区使用常规字体和高清波形图，便于读数。像素字体 [Ark Pixel](assets/ark-OFL.txt) 和 [Jersey 10](assets/jersey-OFL.txt) 随网站和离线版一起提供。
 
+## Hackathon 项目进展
+
+[项目说明与一分钟演示](docs/project.md) · [每周进度](docs/weekly.md) · [实验设计和复现步骤](research/README.md#lab)
+
+**频谱误差降低，睡眠分期就会更好吗？** 在本次初步验证中，CNN-F 在中等眼电污染下更接近参考频谱，但在另一组睡眠记录上，分期表现仍低于原始脑电基线。两项实验使用不同数据，不能据此断定模型删除了生理性慢波。
+
+| 文件 | 内容 | 对应结论或核查方法 |
+| --- | --- | --- |
+| [离线工作台](standalone/NeuroClean-Offline.html?raw=1) | 内置合成眨眼示例 | 进入保真实验室，可查看移除成分并仅修复选中片段。 |
+| [训练脚本](tools/train_lab.py) · [模型权重](model/lab-weights.js) · [验证历史](research/lab.json) | CNN-T 与 CNN-F 同结构，各训练 45 轮 | 两组按验证集时域误差选择权重，分别选中第 45、43 轮。 |
+| [配对结果](research/lab.csv) | 眼电、肌电三档信噪比与无注入对照 | 比较 `EOG 0` 两行，CNN-F 的 δ 功率绝对误差较低（2.082 对 2.365 dB），波形 RRMSE 略高（0.376 对 0.371）。 |
+| [分期脚本](research/sleep.py) · [分期结果](research/lab-sleep.json) | Sleep-EDF 10 人、9,913 个片段，按人五折验证 | 原始脑电宏平均 F1 为 0.675（`pooled.raw`）。用对应去噪数据重训分期器后，CNN-T 为 0.643、CNN-F 为 0.636（`matched`）。 |
+| [工作台基准](research/metrics.csv) · [工作台权重](model/deep-weights.js) | 固定带通、1D-CNN 和 U-Net | 0 dB 眼电条件下，三者的波形 RRMSE 分别为 0.677、0.400、0.399。实验室 CNN-T 与 CNN-F 的数据另见上表。 |
+
 ## 快速开始
 
 **直接体验**：下载离线 HTML，用浏览器打开即可。文件内置界面、模型和示例数据，打开后会显示一段 8 通道静息态合成 EEG 的处理结果。[获取单文件离线版](standalone/NeuroClean-Offline.html?raw=1)
