@@ -58,16 +58,36 @@ class WorkerFallback(unittest.TestCase):
                 loc = page.locator
                 expect(loc('#result-status')).to_have_text('去噪完成')
                 digests = []
-                for mode in ['cnn', 'unet']:
+                expect(loc('#mode')).to_have_value('F')
+                for mode in ['cnn', 'unet', 'mlp', 'T', 'F', 'neural']:
                     loc('#mode').select_option(mode)
                     expect(loc('#deep-guide')).to_be_visible()
                     loc('#run').click()
                     digests.append(self.export_digest(page))
-                self.assertNotEqual(*digests)
+                self.assertEqual(len(set(digests)), len(digests))
                 if offline:
                     self.assertEqual(digests, online)
                 else:
                     online = digests
+
+    def test_research_views(self):
+        with self.browser.new_context() as ctx:
+            page = ctx.new_page()
+            page.goto(self.base+'#research')
+            loc = page.locator
+            expect(loc('#study-table tbody tr')).to_have_count(10)
+            expect(loc('#study-table tbody tr').first).to_contain_text('0.431')
+            loc('#study-view').select_option('bands')
+            expect(loc('#study-table')).to_contain_text('Sigma')
+            loc('#study-condition').select_option('clean')
+            loc('#study-view').select_option('sleep')
+            expect(loc('#study-condition')).to_be_hidden()
+            expect(loc('#study-table tbody tr').first).to_contain_text('0.675')
+            loc('#study-curve').select_option('mlp')
+            expect(loc('#study-lines polyline')).to_have_count(2)
+            for width in [320, 390, 768, 960, 1151, 1280]:
+                page.set_viewport_size({'width':width,'height':800})
+                self.assertTrue(page.evaluate('document.body.scrollWidth <= innerWidth'),width)
 
     def test_time_zoom_keeps_center_and_respects_bounds(self):
         page = self.browser.new_page()
@@ -181,6 +201,17 @@ class WorkerFallback(unittest.TestCase):
                 original = self.export_digest(page)
                 page.locator('[data-view=detection]').click()
                 expect(page.locator('#overlay-note')).to_be_visible()
+                expect(page.locator('#sync-names')).to_contain_text('额区')
+                expect(page.locator('#sync-names')).to_contain_text('4/8 路 EEG')
+                expect(page.locator('#lead-plot')).to_have_attribute('data-rows','9')
+                with page.expect_download() as marks:
+                    page.locator('#sync-save').click()
+                reviewed = json.loads(marks.value.path().read_text())
+                self.assertEqual(reviewed['regional'][0]['peakLeads'],['Fp1','Fp2','F3','F4'])
+                self.assertEqual(reviewed['channels'][-1]['events'], [])
+                page.locator('#sync-next').click()
+                expect(page.locator('#sync-info')).to_contain_text('2/6')
+                page.locator('#sync-prev').click()
                 expect(page.locator('#event-status')).to_contain_text('1/6 · 眨眼')
                 page.locator('#next-event').click()
                 expect(page.locator('#event-status')).to_contain_text('2/6 · 眨眼')
@@ -226,7 +257,7 @@ class WorkerFallback(unittest.TestCase):
                 expect(loc("#ecg-channel")).to_have_value("ECG")
                 loc("#inspect").click()
                 loc("[data-table=events]").click()
-                expect(loc("tbody tr")).to_have_count(2)
+                expect(loc("#modal tbody tr")).to_have_count(2)
                 with page.expect_download() as got:
                     loc("#report-json").click()
                 report = json.loads(Path(got.value.path()).read_text())
@@ -351,6 +382,55 @@ class WorkerFallback(unittest.TestCase):
             for width in [320,390,740,960,1280]:
                 page.set_viewport_size({'width':width, 'height':800})
                 self.assertLessEqual(page.evaluate('document.body.scrollWidth'), width)
+
+    def test_brainvision_64_lead_navigation_and_export(self):
+        import struct
+        with self.browser.new_context(offline=True) as ctx:
+            page = ctx.new_page()
+            page.route(self.base, lambda r: r.fulfill(
+                path=ROOT/'standalone/NeuroClean-Offline.html', content_type='text/html; charset=utf-8'))
+            page.goto(self.base)
+            loc = page.locator
+            loc('#import').click()
+            header = """Brain Vision Data Exchange Header File Version 1.0
+[Common Infos]
+DataFile=multi.eeg
+DataFormat=BINARY
+DataOrientation=MULTIPLEXED
+NumberOfChannels=64
+SamplingInterval=4000
+[Binary Infos]
+BinaryFormat=INT_16
+[Channel Infos]
+""" + ''.join(f'Ch{i}=X{i},,1,uV\n' for i in range(1,65))
+            binary = b''.join(struct.pack('<64h',*[i+int(10*math.sin(t*.2+i)) for i in range(64)]) for t in range(750))
+            loc('#picked-file').set_input_files([
+                dict(name='multi.vhdr',mimeType='text/plain',buffer=header.encode()),
+                dict(name='multi.eeg',mimeType='application/octet-stream',buffer=binary)])
+            loc('#confirm-import').click()
+            expect(loc('#channel option')).to_have_count(64)
+            expect(loc('#lead-count')).to_contain_text('1–8 / 64')
+            loc('#lead-size').select_option('16')
+            loc('#lead-next').click()
+            expect(loc('#lead-count')).to_contain_text('17–32 / 64')
+            loc('#channel').select_option('63')
+            expect(loc('#lead-count')).to_contain_text('49–64 / 64')
+            self.assertIn('X64',loc('#lead-plot').get_attribute('aria-label'))
+            loc('#lead-plot').click(position={'x':100,'y':562})
+            expect(loc('#channel')).to_have_value('63')
+            expect(loc('#raw-plot')).to_be_visible()
+            loc('#lead-toggle').click()
+            loc('#mode').select_option('bandpass')
+            loc('#strength').fill('0')
+            loc('#run').click()
+            expect(loc('#lead-source')).to_be_visible()
+            with page.expect_download() as saved:
+                loc('#export').click()
+            rows = saved.value.path().read_text().splitlines()
+            self.assertEqual(len(rows),751)
+            self.assertEqual(len(rows[0].split(',')),65)
+            self.assertIn('X64',rows[0])
+            self.assertEqual(list(map(float,rows[1].split(',')[1:])), list(struct.unpack('<64h',binary[:128])))
 
     def test_large_brainvision_switch(self):
         from tempfile import TemporaryDirectory

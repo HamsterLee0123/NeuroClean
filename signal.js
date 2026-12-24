@@ -33,7 +33,7 @@ export const samples = [
     target: "blink",
     name: "眨眼伪迹样本",
     file: "eye_blinks.csv",
-    description: "额前优势的孤立慢脉冲",
+    description: "额前优势的孤立慢脉冲与模拟 EOG",
     fs: 256,
     seconds: 20,
     seed: 51,
@@ -156,6 +156,13 @@ export function demo(id = "rest") {
     }
     channels.push(raw);
     reference.push(clean);
+  }
+  if (item.id === "blink") {
+    const lead = Float32Array.from({length:fs*seconds}, (_,i) =>
+      160*Math.max(0, Math.cos(tau*(i/fs-.85)/3.3))**42 + 4*(random()-.5));
+    names.push("EOG");
+    channels.push(lead);
+    reference.push(lead.slice());
   }
   if (item.id === "ecg") {
     const lead = Float32Array.from({ length: fs * seconds }, (_, i) =>

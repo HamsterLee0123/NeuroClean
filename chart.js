@@ -11,6 +11,7 @@ export function drawCharts({
   offset,
   span,
   hover,
+  shared = [],
   events = [],
   eventIndex = -1,
 }) {
@@ -78,6 +79,7 @@ export function drawCharts({
     ctx.fillRect(left, top, w, h);
     // Align both plots to the same raw-signal intervals. Separate colored
     // rails keep overlapping blink and muscle predictions distinguishable.
+    if (!spectral) shade(ctx, shared, offset, span, left, w, top, h, false);
     events.forEach((event, i) => {
       if (event.end <= offset || event.start >= offset + span) return;
       const x1 = left + w * Math.max(0, (event.start - offset) / span);
@@ -209,4 +211,181 @@ export function drawCharts({
       ctx.fillText(msg, tx + 5, top + 5);
     }
   });
+}
+
+function shade(ctx, events, offset, span, left, w, top, height, local) {
+  for (const e of events) {
+    if (e.start >= offset + span) break;
+    if (e.end <= offset) continue;
+    const x = (Math.max(0, e.start - offset) * w) / span;
+    const width = Math.min(w, ((e.end - offset) * w) / span) - x;
+    const color = e.type === "blink" ? "#df741d" : "#8450ca";
+    ctx.fillStyle = color + (local ? "36" : "19");
+    ctx.fillRect(left + x, top, width, height);
+    ctx.fillStyle = color + (local ? "dd" : "66");
+    ctx.fillRect(
+      left + x,
+      top + (e.type === "blink" ? 0 : height - 3),
+      width,
+      3,
+    );
+  }
+}
+
+// Page over channel indices only. Never slice the stored record for display.
+export function drawLeads({
+  record,
+  clean,
+  channel,
+  offset,
+  span,
+  hover,
+  review,
+  detection,
+}) {
+  const el = (id) => document.getElementById("lead-" + id);
+  const size = Number(el("size").value),
+    start = Math.floor(channel / size) * size;
+  const total = record.names.length,
+    end = Math.min(total, start + size),
+    leads = Array.from({ length: end - start }, (_, i) => start + i);
+  if (detection)
+    for (const type of ["EOG", "ECG"]) {
+      const i = record.types.indexOf(type);
+      if (i >= 0 && !leads.includes(i)) leads.push(i);
+    }
+  const rows = leads.length;
+  const eeg = record.types.filter((t) => t === "EEG").length;
+  el("count").textContent = `${start + 1}–${end} / ${total} 路 · ${eeg} EEG`;
+  el("prev").disabled = start === 0;
+  el("next").disabled = end === total;
+  el("source").hidden = !clean;
+  const source = clean ? el("source").value : "raw";
+  el("clean").hidden = source === "raw";
+  el("panel").querySelector(".trace-label").hidden = source === "clean";
+  const canvas = el("plot"),
+    width = canvas.clientWidth;
+  const pitch = size === 16 ? 36 : Math.max(52, Math.floor(400 / size)),
+    height = pitch * rows + 26;
+  const left = width < 450 ? 65 : 96,
+    w = width - left - 8,
+    ratio = Math.min(devicePixelRatio || 1, 2);
+  Object.assign(canvas.dataset, {
+    left,
+    pitch,
+    start,
+    rows,
+    leads: leads.join(","),
+  });
+  canvas.setAttribute(
+    "aria-label",
+    leads.map((i) => record.names[i]).join(" · "),
+  );
+  if (
+    canvas.width !== Math.round(width * ratio) ||
+    canvas.height !== height * ratio
+  ) {
+    canvas.style.height = height + "px";
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  if (w < 10) return;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.textBaseline = "middle";
+  ctx.font = mono;
+  const divisions = Math.max(1, Math.min(5, Math.floor(w / 80)));
+  for (let i = 0; i <= divisions; i++) {
+    const x = left + (i * w) / divisions;
+    ctx.fillStyle = gridColor;
+    ctx.fillRect(x, 4, 1, height - 26);
+    ctx.fillStyle = "#676481";
+    ctx.textAlign = i === 0 ? "left" : i === divisions ? "right" : "center";
+    ctx.fillText(
+      compact(offset + (span * i) / divisions) + (i === divisions ? " s" : ""),
+      x,
+      height - 10,
+    );
+  }
+  const from = Math.floor(offset * record.fs),
+    to = from + Math.round(span * record.fs);
+  if (review)
+    shade(ctx, review.events, offset, span, left, w, 4, rows * pitch, false);
+  for (const [idx, i] of leads.entries()) {
+    const y = 4 + pitch * (idx + 0.5);
+    if (review)
+      shade(
+        ctx,
+        review.byLead[i],
+        offset,
+        span,
+        left,
+        w,
+        y - pitch / 2,
+        pitch,
+        true,
+      );
+    const series = [
+      record.channels[i].subarray(from, to),
+      clean?.[i].subarray(from, to),
+    ];
+    const { centers, radius } = waveScale(series, true);
+    ctx.textAlign = "left";
+    ctx.fillStyle = i === channel ? "#ebe7fa" : "#f8f7fb";
+    ctx.fillRect(0, y - pitch / 2, left - 4, pitch - 2);
+    ctx.fillStyle = i === channel ? "#5235a2" : "#373454";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(record.names[i], 5, y - 7, left - 13);
+    ctx.font = mono;
+    ctx.fillStyle = "#696580";
+    ctx.fillText(
+      record.types[i] + " ±" + compact(radius) + (record.units[i] || ""),
+      5,
+      y + 8,
+      left - 12,
+    );
+    ctx.fillStyle = gridColor;
+    ctx.fillRect(left, y, w, 1);
+    series.forEach((v, j) => {
+      if (!v || (!j && source === "clean") || (j && source === "raw")) return;
+      const scale = (pitch / 2 - 3) / radius;
+      ctx.strokeStyle = j ? "#c4476a" : "#595f9c";
+      ctx.beginPath();
+      // Draw each pixel's range so narrow peaks survive time zoom-out.
+      if (v.length > w * 2) {
+        for (let x = 0; x < w; x++) {
+          let min = Infinity,
+            max = -Infinity;
+          for (
+            let t = Math.floor((x * v.length) / w),
+              stop = Math.floor(((x + 1) * v.length) / w);
+            t < stop;
+            t++
+          ) {
+            min = Math.min(min, v[t]);
+            max = Math.max(max, v[t]);
+          }
+          ctx.lineTo(left + x, y - (max - centers[j]) * scale);
+          ctx.lineTo(left + x, y - (min - centers[j]) * scale);
+        }
+      } else
+        for (let t = 0; t < v.length; t++)
+          ctx.lineTo(
+            left + (t * w) / Math.max(1, v.length - 1),
+            y - (v[t] - centers[j]) * scale,
+          );
+      ctx.stroke();
+    });
+  }
+  ctx.fillStyle = "#b47538";
+  for (const e of record.events || []) {
+    if (e.onset >= offset + span) break;
+    if (e.onset >= offset)
+      ctx.fillRect(left + ((e.onset - offset) * w) / span, 4, 1, height - 26);
+  }
+  if (hover != null && hover >= 0 && hover <= 1) {
+    ctx.fillStyle = "#55488588";
+    ctx.fillRect(left + hover * w, 4, 1, height - 26);
+  }
 }

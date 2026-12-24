@@ -2,6 +2,8 @@ import { deepDenoise } from "./preservation.js";
 import { makeArtifactProcessor } from "./artifacts.js";
 import { denoise, calculateMetrics } from "./signal.js";
 
+export const windowModels = ["T", "F", "mlp", "cnn", "unet"];
+
 // The worker and the in-page path execute exactly the same DSP and metrics.
 export async function processRecord(
   { record, config, model },
@@ -13,7 +15,7 @@ export async function processRecord(
   const process =
     config.mode === "targeted"
       ? makeArtifactProcessor(record, config)
-      : ["cnn", "unet"].includes(config.mode)
+      : windowModels.includes(config.mode)
         ? (channel) => deepDenoise(channel, record.fs, config)
         : (channel) =>
             denoise(channel, record.fs, config.strength, config.mode, model);

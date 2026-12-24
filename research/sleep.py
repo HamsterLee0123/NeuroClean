@@ -10,18 +10,33 @@ from scipy.signal import welch
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
 from sklearn.model_selection import GroupKFold
-from train import Denoiser, SEED, torch
+from train import Denoiser, SEED, torch, baseline
 
 STAGES = ['W','N1','N2','N3','REM']
 
 
 def weights_path(kind):
+    if kind.startswith("syn_"):
+        return Path("research/controls.json")
+    if kind == "mlp":
+        return Path("model/mask.js")
     return Path("model/lab-weights.js" if kind in ("T", "F") else "model/deep-weights.js")
 
 
 def network(kind):
-    model = Denoiser(kind)
+    from upgrade import Mask
+    key = kind.removeprefix('syn_')
+    model = Mask() if key == "mlp" else Denoiser(key)
+    if kind.startswith('syn_'):
+        state = json.loads(weights_path(kind).read_text())[key]
+        model.load_state_dict({k:torch.tensor(v) for k,v in state.items()})
+        return model.eval()
     data = weights_path(kind).read_text().split('=',1)[1].strip().rstrip(';')
+    if kind == 'mlp':
+        for layer, params in zip(model.net[::2], json.loads(data), strict=True):
+            layer.load_state_dict(dict(weight=torch.tensor(params['w']).view_as(layer.weight),
+                                       bias=torch.tensor(params['b'])))
+        return model.eval()
     layers = json.loads(data)[kind]
     if kind in ("T", "F"):
         layers = layers["layers"]
@@ -86,8 +101,11 @@ if __name__ == '__main__':
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest
     lab = "--lab" in sys.argv[2:]
     kinds = ["T", "F"] if lab else ["cnn", "unet"]
-    models = {k:network(k) for k in kinds}
-    data = {k:[] for k in ['raw',*models]}
+    upgrade = "--upgrade" in sys.argv[2:]
+    if upgrade:
+        kinds = ["mlp", "syn_mlp", "syn_T", "syn_F", "bandpass", "neural"]
+    models = {k:network(k) for k in kinds if k not in ["neural", "bandpass"]}
+    data = {k:[] for k in ['raw',*kinds]}
     labels, groups = [], []
     for subject in range(10):
         x,y = epochs(root,subject)
@@ -96,11 +114,14 @@ if __name__ == '__main__':
         data['raw'].append(features(x))
         for k,m in models.items():
             data[k].append(features(denoise(x,m)))
+        if upgrade:
+            for k in ["neural", "bandpass"]:
+                data[k].append(features(baseline(x,k)))
         print(subject,len(y),flush=True)
     y,groups = np.array(labels),np.array(groups)
     data = {k:np.concatenate(v) for k,v in data.items()}
     pred = {k:np.empty_like(y) for k in data}
-    matched = {k:np.empty_like(y) for k in models}
+    matched = {k:np.empty_like(y) for k in kinds}
     report = dict(stages=STAGES,epochs=len(y),test_groups=[])
     for train,test in GroupKFold(5).split(data['raw'],y,groups):
         report['test_groups'].append(np.unique(groups[test]).tolist())
@@ -108,7 +129,7 @@ if __name__ == '__main__':
         clf.fit(data['raw'][train],y[train])
         for k,v in data.items():
             pred[k][test] = clf.predict(v[test])
-        for k in models:
+        for k in kinds:
             clf.fit(data[k][train],y[train])
             matched[k][test] = clf.predict(data[k][test])
     report['matched'] = {k:score(y,v) for k,v in matched.items()}
@@ -116,4 +137,7 @@ if __name__ == '__main__':
     report['pooled'] = {k:score(y,v) for k,v in pred.items()}
     report['subjects'] = [{k:score(y[groups==i],v[groups==i]) for k,v in pred.items()} for i in range(10)]
     output = Path("research/lab-sleep.json" if lab else "research/sleep.json")
+    if upgrade:
+        report["weights_sha256"] = {k:hashlib.sha256(weights_path(k).read_bytes()).hexdigest() for k in models}
+        output = Path("research/upgrade-sleep.json")
     output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')

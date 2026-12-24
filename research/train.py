@@ -118,17 +118,20 @@ def scores(y, pred, noisy, sigma=False):
     return {k: float(v.mean()) for k,v in metrics.items()}
 
 
-def bandpass(x):
-    # Use the exact fixed-response workbench implementation on each 2 s epoch.
+def baseline(x, mode):
     js = """
     import {denoise} from './signal.js';
     import {readFileSync} from 'node:fs';
-    const rows = JSON.parse(readFileSync(0, 'utf8'));
-    console.log(JSON.stringify(rows.map(x => [...denoise(x,100,100,'bandpass')])));
+    const x = new Float32Array(Uint8Array.from(readFileSync(0)).buffer);
+    const model = JSON.parse(readFileSync('model/spectral-mask.json'));
+    const n = +process.argv[1], out = new Float32Array(x.length);
+    for (let i=0;i<x.length;i+=n)
+        out.set(denoise(x.subarray(i,i+n),100,100,process.argv[2],model),i);
+    process.stdout.write(Buffer.from(out.buffer));
     """
-    out = subprocess.check_output(['node','--input-type=module','-e',js],
-                                  input=json.dumps(x.tolist()),text=True)
-    return torch.tensor(json.loads(out))
+    buf = subprocess.check_output(['node','--input-type=module','-e',js,str(x.shape[1]),mode],
+                                  input=x.astype('float32').tobytes())
+    return np.frombuffer(buf,dtype='float32').reshape(x.shape)
 
 
 if __name__ == '__main__':
@@ -149,7 +152,7 @@ if __name__ == '__main__':
         for idx, artifact in enumerate(['EOG','EMG']):
             for snr in [-5,0,5]:
                 x,y = mix(test,snr,idx)
-                pred = dict(raw=x, bandpass=bandpass(x), **{k:m(x) for k,m in models.items()})
+                pred = dict(raw=x, bandpass=torch.from_numpy(baseline(x.numpy(),"bandpass").copy()), **{k:m(x) for k,m in models.items()})
                 report['results'][f'{artifact} {snr}'] = {
                     k:scores(y.numpy(),v.numpy(),x.numpy()) for k,v in pred.items()}
     Path('model/deep-weights.js').write_text('export const weights = '+json.dumps(weights,allow_nan=False)+';\n')

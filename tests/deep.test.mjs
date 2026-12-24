@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { processRecord } from "../engine.js";
 import { deepDenoise } from "../preservation.js";
 
-for (const mode of ["cnn", "unet"]) {
+for (const mode of ["cnn", "unet", "T", "F", "mlp"]) {
   test(
     mode + " keeps sample count, DC and auxiliary channels at 256 Hz",
     async () => {

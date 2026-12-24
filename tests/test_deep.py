@@ -19,12 +19,12 @@ class DeepParity(unittest.TestCase):
         import {deepDenoise} from './preservation.js';
         import {readFileSync} from 'node:fs';
         const x = Float32Array.from(JSON.parse(readFileSync(0,'utf8')));
-        const out = ['cnn','unet','T','F'].map(mode=>[...deepDenoise(x,100,{mode,strength:100})]);
+        const out = ['cnn','unet','T','F','mlp'].map(mode=>[...deepDenoise(x,100,{mode,strength:100})]);
         console.log(JSON.stringify(out));
         """
         output = subprocess.check_output(['node','--input-type=module','-e',script],
                                          cwd=ROOT, input=json.dumps(x[0].tolist()),text=True)
-        for k,v in zip(['cnn','unet','T','F'],json.loads(output),strict=True):
+        for k,v in zip(['cnn','unet','T','F','mlp'],json.loads(output),strict=True):
             np.testing.assert_allclose(denoise(x,network(k))[0],v,atol=5e-6)
 
 

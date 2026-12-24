@@ -1,3 +1,4 @@
+import { sharedEvents, detectArtifacts } from "./detector.js";
 import { waveScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
 import {
@@ -146,7 +147,12 @@ function scatter(stats) {
   return svg + "</svg>";
 }
 
-export function openLab(record, channel, offset, { html, dialog, download }) {
+export function openLab(
+  record,
+  channel,
+  offset,
+  { html, dialog, download, shared },
+) {
   const key = (session = {}),
     fs = record.fs,
     n = Math.round(fs * 8);
@@ -269,6 +275,17 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
       );
       if (inject && stats[0].R === null)
         throw Error("中心两秒无有效能量，无法指定注入强度。请更换时间窗。");
+      if (shared) await shared.ready;
+      if (session !== key || id !== runId) return;
+      const common = (
+        shared?.events ??
+        sharedEvents(
+          record.channels.map((x, i) =>
+            record.types[i] === "EEG" ? detectArtifacts(x, fs) : [],
+          ),
+          record,
+        )
+      ).filter((e) => e.end > start && e.start < start + 8);
       const events = markers(raw, fs);
       const history = cache.get(windowKey) || [];
       cache.set(windowKey, history);
@@ -412,6 +429,25 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
             '">' +
             Number((start + i).toFixed(2)) +
             "</text>";
+        for (const e of common) {
+          const left = Math.max(0, e.start - start),
+            right = Math.min(8, e.end - start);
+          svg += `<rect pointer-events="none" x="${81 + 97 * left}" y="3" width="${97 * (right - left)}" height="${height - 34}" fill="${e.type === "blink" ? "#df741d" : "#8450ca"}" fill-opacity=".12"/>`;
+        }
+        if (common.length)
+          el("source").textContent +=
+            " 全局色带 · " +
+            common
+              .map(
+                (e) =>
+                  (e.type === "blink" ? "眼电" : "肌电") +
+                  " " +
+                  e.area +
+                  "（" +
+                  e.hits +
+                  " 路）",
+              )
+              .join("、");
         ys.forEach((y, j) => {
           const mid = 35 + j * 70;
           const path = (a, center) =>
@@ -706,7 +742,8 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
           stats,
           notes,
           detectors:
-            "眨眼和肌电使用合成数据逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
+            "眼电与肌电使用 EEGdenoiseNet 半合成数据训练的逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
+          regionalEvents: common,
           events: events.map((e, i) => ({
             ...e,
             interval: stamp(e),

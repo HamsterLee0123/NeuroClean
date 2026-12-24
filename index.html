@@ -31,6 +31,9 @@
               alt=""
             />保真实验室
           </button>
+          <button class="nav-item" data-page="research">
+            <i data-icon="spectrum"></i>研究结果
+          </button>
           <button class="nav-item" data-page="history">
             <img
               src="./assets/folder.png"
@@ -165,15 +168,45 @@
               <div class="select-wrap general-method">
                 <i data-icon="cpu"></i
                 ><select id="mode">
-                  <option value="neural">自适应 AI 去噪 · MLP</option>
-                  <option value="cnn">1D-CNN · 实验</option>
-                  <option value="unet">1D U-Net · 实验</option>
-                  <option value="bandpass">基础带通滤波</option>
+                  <optgroup label="NeuroClean 研究模型">
+                    <option value="F">CNN-F · 频谱约束</option>
+                    <option value="T">CNN-T · 时域重建</option>
+                    <option value="mlp">MLP · 频谱掩码</option>
+                  </optgroup>
+                  <optgroup label="多通道成分分离">
+                    <option value="ica">ICA · 本机 MNE</option>
+                  </optgroup>
+                  <optgroup label="对照方法">
+                    <option value="cnn">1D-CNN · 实验</option>
+                    <option value="unet">1D U-Net · 实验</option>
+                    <option value="bandpass">基础带通滤波</option>
+                    <option value="neural">旧版 MLP · 纯合成</option>
+                  </optgroup>
                   <option value="targeted" hidden>按伪迹处理</option></select
                 ><i data-icon="chevron"></i>
               </div>
+              <div id="ica-guide" hidden>
+                <p>
+                  从当前时间起取最多 120 秒、300 万点（靠近末尾会前移），在 1 Hz
+                  高通副本拟合，复核后从原始 EEG
+                  扣除成分。仅点击拟合时向本机发送 EEG 和首条 EOG、ECG
+                  的数值与采样率。
+                </p>
+                <p id="ica-limit" role="status"></p>
+                <details id="ica-setup">
+                  <summary>如何启动 ICA？</summary>
+                  在源码根目录依次运行
+                  <code>python -m pip install -r requirements-lab.txt</code>
+                  <code
+                    >python -m uvicorn server:app --host 127.0.0.1 --port
+                    3000</code
+                  >
+                  打开 http://127.0.0.1:3000/
+                </details>
+              </div>
               <div id="deep-guide" hidden>
-                EEGdenoiseNet 眼电与肌电模型 · 本地推理
+                <strong id="model-origin"></strong>
+                <p id="model-detail"></p>
                 <p id="deep-limit" role="status"></p>
                 <details>
                   <summary>查看模型测试结果</summary>
@@ -198,6 +231,9 @@
                     误差为功率谱相对均方根误差。表中为离线基准，与你导入的数据无关。
                   </p>
                   <p id="deep-sleep"></p>
+                  <button id="open-research" class="text-btn">
+                    比较全部模型 ↗
+                  </button>
                 </details>
               </div>
               <fieldset id="target-options" hidden>
@@ -289,13 +325,30 @@
                   </button>
                 </div>
               </div>
+              <div id="sync-review" hidden>
+                <div class="lab-title">
+                  <strong id="sync-info" role="status"></strong>
+                  <div>
+                    <button id="sync-prev" class="text-btn">← 上一事件</button>
+                    <button id="sync-next" class="text-btn">下一事件 →</button>
+                  </div>
+                </div>
+                <div id="sync-names"></div>
+                <button id="sync-save" class="text-btn">导出标记 JSON</button>
+                <small
+                  >同组至少两路 EEG
+                  同窗命中，浅色标记所有通道，深色标记单路。区域按组内命中占比排序。色带来自原始记录。</small
+                >
+              </div>
               <div class="detections" id="detections" hidden>
-                <span class="event-label blink"
+                <span>所选导联</span
+                ><span class="event-label blink"
                   ><em></em><span id="blink-count"></span
                 ></span>
                 <span class="event-label muscle"
                   ><em></em><span id="muscle-count"></span
                 ></span>
+                <small id="overlay-note" hidden>色带沿用原始信号标记</small>
                 <span id="event-status" aria-live="polite"></span>
                 <div class="event-nav">
                   <button
@@ -315,6 +368,48 @@
                     <i data-icon="arrow-right"></i>
                   </button>
                 </div>
+              </div>
+              <div id="lead-tools" hidden>
+                <button id="lead-toggle" class="text-btn">单通道放大</button>
+                <span id="lead-count" aria-live="polite"></span>
+                <div id="lead-pages">
+                  <button
+                    id="lead-prev"
+                    class="frame-btn"
+                    aria-label="上一组通道"
+                  >
+                    ‹
+                  </button>
+                  <select id="lead-size" aria-label="每组通道数">
+                    <option value="4">4 路</option>
+                    <option value="8" selected>8 路</option>
+                    <option value="16">16 路</option>
+                  </select>
+                  <button
+                    id="lead-next"
+                    class="frame-btn"
+                    aria-label="下一组通道"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+              <div id="lead-panel" hidden>
+                <div class="lab-title">
+                  <span class="trace-label"><em></em>原始信号</span>
+                  <span class="trace-label clean-label" id="lead-clean"
+                    ><em></em>去噪信号</span
+                  >
+                  <select id="lead-source" aria-label="多通道波形内容">
+                    <option value="both">叠加对比</option>
+                    <option value="raw">仅原始</option>
+                    <option value="clean">仅去噪</option>
+                  </select>
+                </div>
+                <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
+                <small
+                  >每路自动居中、独立缩放，同路原始与去噪共用倍率。点击波形放大。</small
+                >
               </div>
               <div id="axis-hint" hidden></div>
               <div class="plots">
@@ -337,7 +432,6 @@
                     <span class="trace-label clean-label"
                       ><em></em>去噪信号</span
                     >
-                    <small id="overlay-note" hidden>色带沿用原始信号标记</small>
                     <span class="unit">μV</span>
                   </div>
                   <canvas id="clean-plot" aria-label="去噪 EEG 信号图"></canvas>
@@ -555,7 +649,8 @@
                 <details>
                   <summary>训练与留出测试 · NC-TF-2</summary>
                   <small
-                    >以下为公开数据基准，与当前窗口无关。两模型同结构、同初始化，各训练
+                    >以下为 2
+                    秒单次前向预测基准。研究结果页使用重叠分窗，数值有所不同。两模型同结构、同初始化，各训练
                     45 轮，按验证集时域误差选择权重。</small
                   >
                   <p>EEGdenoiseNet · 0 dB，每类 452 对</p>
@@ -640,6 +735,60 @@
               >
             </article>
           </div>
+        </div>
+      </section>
+      <section id="research-page" class="page" hidden>
+        <article class="card">
+          <div class="lab-title">
+            <h2>模型对照</h2>
+            <div class="lab-questions">
+              <select id="study-view" aria-label="评价维度">
+                <option value="wave">波形与频谱</option>
+                <option value="bands">五频带误差</option>
+                <option value="sleep">睡眠分期</option>
+              </select>
+              <select id="study-condition" aria-label="污染条件"></select>
+            </div>
+          </div>
+          <p id="study-note"></p>
+          <div
+            id="study-table"
+            class="lab-overflow"
+            tabindex="0"
+            role="region"
+            aria-label="模型测试结果"
+          ></div>
+          <p id="study-read" aria-live="polite"></p>
+          <details>
+            <summary>默认模型如何选择？</summary>
+            <p id="study-default"></p>
+          </details>
+        </article>
+        <div class="lab-pair">
+          <article class="card">
+            <div class="lab-title">
+              <h3>验证集损失 · MSE</h3>
+              <select id="study-curve" aria-label="训练曲线">
+                <option value="F">CNN-F</option>
+                <option value="T">CNN-T</option>
+                <option value="mlp">MLP</option>
+              </select>
+            </div>
+            <div id="study-lines"></div>
+            <p>
+              紫色为 EEGdenoiseNet
+              半合成训练，橙色为纯合成训练。各自使用同源验证集，曲线用于查看收敛过程。跨来源比较请看上方统一测试集。
+            </p>
+          </article>
+          <article class="card">
+            <h3>伪迹检测 · 窗口级</h3>
+            <div id="study-detectors"></div>
+            <p>
+              约 125 ms
+              一窗。标签按注入眼电或肌电的强度生成。真实眼动类型需结合眼电导联复核。
+            </p>
+            <p><strong>临床验证待完成</strong> · 未使用 TUH 人工标注。</p>
+          </article>
         </div>
       </section>
       <section id="history-page" class="page" hidden>

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { demo } from "../signal.js";
-import { detectArtifacts } from "../detector.js";
+import { detectArtifacts, sharedEvents } from "../detector.js";
 
 for (const id of ["blink", "muscle", "line", "spike", "drift", "ecg"]) {
   test(`detector distinguishes the first channel of the ${id} example`, () => {
@@ -55,4 +55,64 @@ test("low sampling rates allow blink detection without reporting muscle", () => 
   const events = detectArtifacts(raw, fs);
   assert.ok(events.some((e) => e.type === "blink"));
   assert.ok(!events.some((e) => e.type === "muscle"));
+});
+
+test("regional concurrence uses synchronous EEG support, not reference channels or successive leads", () => {
+  const e = (start, end, type = "blink") => ({ type, start, end });
+  const r = {
+    fs: 256,
+    channels: [new Float32Array(256)],
+    types: ["EEG", "EEG", "EEG", "EOG", "EEG"],
+    names: ["Fp1", "EEG Fp2-REF", "C3", "EOG", "F3"],
+  };
+  const rows = [
+    [e(0, 0.5)],
+    [e(0.25, 0.5)],
+    [e(0.375, 0.75)],
+    [e(0, 1)],
+    [e(0.5, 0.875, "muscle")],
+  ];
+  assert.deepEqual(sharedEvents(rows, r), [
+    {
+      start: 0.25,
+      end: 0.5,
+      peak: 0.375,
+      hits: 3,
+      area: "额区",
+      support: 2,
+      share: 2 / 3,
+      type: "blink",
+    },
+  ]);
+});
+
+test("a pair across unrelated regions or types cannot create a regional event", () => {
+  const record = {
+    fs: 100,
+    channels: [new Float32Array(200)],
+    types: ["EEG", "EEG", "EEG"],
+    names: ["Fp1", "Fp2", "O1"],
+  };
+  const eye = { type: "blink", start: 0, end: 0.13 };
+  const muscle = { ...eye, type: "muscle" };
+  assert.deepEqual(sharedEvents([[eye], [muscle], [eye]], record), []);
+});
+
+test("a small group can lead the review even if a larger group has more votes", () => {
+  const names = ["Fp1", "Fp2", "F3", "F4", "T7", "T8"];
+  const record = {
+    fs: 100,
+    channels: [new Float32Array(200)],
+    types: names.map(() => "EEG"),
+    names,
+  };
+  const hit = { type: "muscle", start: 1.95, end: 2 };
+  const [event] = sharedEvents(
+    names.map((n) => (n === "F4" ? [] : [hit])),
+    record,
+  );
+  assert.equal(event.area, "颞区");
+  assert.equal(event.share, 1);
+  assert.equal(event.hits, 5);
+  assert.equal(event.end, 2);
 });

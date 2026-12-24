@@ -120,6 +120,6 @@ for (const label of ["blink", "muscle"]) {
   );
 }
 writeFileSync(
-  new URL("./detector-weights.js", import.meta.url),
+  new URL("./synthetic-detector.js", import.meta.url),
   "export const weights = " + JSON.stringify(model, null, 2) + ";\n",
 );

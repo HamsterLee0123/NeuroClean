@@ -24,9 +24,9 @@ def log_powers(x):
     return powers.clamp_min(1e-6).log()
 
 
-def fit(kind, train, validation, weight):
+def fit(kind, train, validation, weight, factory=None):
     torch.manual_seed(SEED)
-    model = Denoiser(kind)
+    model = factory() if factory else Denoiser(kind)
     opt = torch.optim.Adam(model.parameters(), lr=.002)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, EPOCHS, eta_min=.00015)
     vx, vy = mix(validation)

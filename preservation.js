@@ -1,3 +1,5 @@
+import { fft } from "./signal.js";
+import { mask } from "./model/mask.js";
 import { weights } from "./model/deep-weights.js";
 import { models } from "./model/lab-weights.js";
 import { detectArtifacts } from "./detector.js";
@@ -79,12 +81,44 @@ export function filter(x, lo, hi) {
   return y.slice(15, -15);
 }
 
+// Same zero-padded 200-sample spectrum and 129 real gains as upgrade.Mask.
+function maskBlock(block) {
+  const re = new Float64Array(256),
+    im = new Float64Array(256);
+  re.set(block);
+  fft(re, im);
+  let input = Float64Array.from({ length: 129 }, (_, i) =>
+    Math.log1p(Math.hypot(re[i], im[i])),
+  );
+  for (const [layer, { w, b }] of mask.entries()) {
+    let j = 0;
+    input = Float64Array.from(b, (bias) => {
+      let v = bias;
+      for (const value of input) v += w[j++] * value;
+      return layer === mask.length - 1
+        ? 1 / (1 + Math.exp(-v))
+        : Math.max(0, v);
+    });
+  }
+  for (let i = 0; i < 256; i++) {
+    const gain = input[Math.min(i, 256 - i)];
+    re[i] *= gain;
+    im[i] *= gain;
+  }
+  fft(re, im, true);
+  return re;
+}
+
 // Conv1d cross-correlation with the exact channel and kernel layout of PyTorch.
 export function predict(x, kind) {
   const avg = mean(x),
     scale = norm(x.map((v) => v - avg)) / Math.sqrt(x.length);
   if (scale < 1e-9) return x.slice();
   let input = [x.map((v) => (v - avg) / scale)];
+  if (kind === "mlp") {
+    const y = maskBlock(input[0]);
+    return x.map((_, i) => avg + y[i] * scale);
+  }
   const skips = [];
   const layers = weights[kind] ?? models[kind].layers;
   for (const [layer, { w, b, d }] of layers.entries()) {

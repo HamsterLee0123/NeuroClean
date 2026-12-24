@@ -2,3 +2,6 @@
 standalone/NeuroClean-Offline.html linguist-generated=true
 model/*-weights.js linguist-generated=true
 model/spectral-mask.json linguist-generated=true
+model/mask.js linguist-generated=true
+model/study.js linguist-generated=true
+research/controls.json linguist-generated=true
