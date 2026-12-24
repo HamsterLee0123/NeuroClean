@@ -587,19 +587,24 @@ async function renderHistory() {
       '<div class="empty-state">此浏览器无法读取本地记录。</div>';
   }
 }
-function navigate(page) {
+function navigate(route) {
+  const example = route === "demo";
+  let page = example ? "lab" : route;
   if (!["workspace", "lab", "history", "guide"].includes(page))
     page = "workspace";
   pause();
   const titles = {
     workspace: [
       "<span>EEG</span> 智能去噪工作台",
-      "标记疑似伪迹，进入保真实验室对比去噪与节律保留。",
+      "标记疑似伪迹，检查去噪后还保留了哪些脑电节律。",
     ],
-    lab: ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
+    lab: example
+      ? ["眨眼去噪对照", "选中合成眨眼片段，查看移除分量和频带变化。"]
+      : ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
     history: ["处理记录", "查看本地记录，恢复去噪参数和处理结果。"],
     guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
   };
+  $("hero-actions").hidden = page !== "workspace";
   $("hero-title").innerHTML = titles[page][0];
   $("hero-description").textContent = titles[page][1];
   all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
@@ -608,8 +613,9 @@ function navigate(page) {
     if (el.dataset.page === page) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
-  if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
-  if (page === "lab") showLab(false);
+  const hash = example ? "#demo" : "#" + page;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+  if (page === "lab") showLab(example);
   if (page === "history") renderHistory();
   if (page === "workspace") draw();
 }
@@ -806,7 +812,7 @@ $("guides").innerHTML = [
   ],
   [
     "选择去噪方法与强度",
-    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
+    "自适应 AI 模型通过短时傅里叶变换提取频谱特征，用在合成 EEG 上训练的小型神经网络估计频率掩膜。1D-CNN 和 U-Net 使用 EEGdenoiseNet 混合片段训练，适用于至少 2 秒、采样率不低于 100 Hz 的记录。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
   ],
   [
     "检查信号与指标",
@@ -836,7 +842,7 @@ window.addEventListener("hashchange", () => navigate(location.hash.slice(1)));
 $("profile").onclick = () =>
   dialog(
     "本地工作空间",
-    `<p class="dialog-text">NeuroClean AI 在此浏览器内处理 EEG。导入的信号与处理记录保存在当前设备。</p><button class="outline-btn" id="profile-history">查看处理记录 ${icon("arrow-right")}</button>`,
+    `<p class="dialog-text">NeuroClean AI 在此浏览器内处理 EEG。手动运行去噪后，浏览器会在本机保存最近 8 条处理记录，包含信号。使用共享设备时，请在导出后清除站点数据。</p><button class="outline-btn" id="profile-history">查看处理记录 ${icon("arrow-right")}</button>`,
   );
 $("modal-body").addEventListener("click", (e) => {
   if (e.target.closest("#profile-history")) {
@@ -860,7 +866,8 @@ $("modal").addEventListener("click", (e) => {
 let blinkDemo;
 function showLab(example) {
   $("lab-demo").textContent = example ? "返回当前记录 ↗" : "试用眨眼示例 ↗";
-  $("lab-demo").onclick = () => showLab(!example);
+  $("lab-demo").onclick = () => navigate(example ? "lab" : "demo");
+
   if (example) blinkDemo ??= prepareRecord(demo("blink"));
   openLab(
     example ? blinkDemo : record,
@@ -869,6 +876,7 @@ function showLab(example) {
     { html, dialog, download },
   );
 }
+$("try-blink").onclick = () => navigate("demo");
 $("open-lab").onclick = () => navigate("lab");
 $("import").onclick = () => importFile();
 ["dragenter", "dragover"].forEach((n) =>

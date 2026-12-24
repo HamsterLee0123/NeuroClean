@@ -29,6 +29,27 @@ async function localPreprocess(body) {
   if (!r.ok) throw Error("本机服务不可用，请检查服务配置。");
   return r.json();
 }
+for (const [name, [low, high]] of Object.entries(bands))
+  el("band").add(new Option(`${name} · ${low}–${high} Hz`, name));
+
+function signedDb(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (Math.abs(value) < 0.005) return "0.00";
+  return (value > 0 ? "+" : "") + fmt(value);
+}
+function bandChart(stats) {
+  const band = el("band").value;
+  const values = stats.map((s) => s.db[band]);
+  const limit = Math.max(1, ...values.filter(Number.isFinite).map(Math.abs));
+  el("bars").innerHTML = stats
+    .map((s, i) => {
+      const db = values[i];
+      const width = Number.isFinite(db) ? (50 * Math.abs(db)) / limit : 0;
+      return `<div><b>${s.method}</b><span><i class="${db < 0 ? "loss" : "gain"}" style="width:${width}%"></i></span>
+      <output>${signedDb(db)}${Number.isFinite(db) ? " dB" : ""}</output></div>`;
+    })
+    .join("");
+}
 function matrix(stats) {
   const columns = [
     "方法",
@@ -64,8 +85,7 @@ function matrix(stats) {
                     ")"
                   : "") +
                 '">' +
-                (db && v > 0 ? "+" : "") +
-                fmt(v, db ? 2 : 3) +
+                (db ? signedDb(v) : fmt(v, 3)) +
                 "</td>"
               );
             })
@@ -288,6 +308,15 @@ export function openLab(record, channel, offset, { html, dialog, download }) {
           ? "图中已加入正向模拟眼电，虚线为注入前信号。"
           : "彩色区域为原始信号上的疑似伪迹。") + "各行共享相同振幅标尺。";
       el("base").textContent = "频带功率相对" + base + " · dB";
+      el("band-note").textContent =
+        "中线为 0 dB，左减右增。" +
+        (inject
+          ? "基准是注入前的记录，可能含有原生伪迹。"
+          : truth
+            ? "越接近中线，该频段的功率越接近合成参考。"
+            : "没有独立参考，只能比较变化，无法判断真实失真。");
+      el("band").onchange = () => bandChart(stats);
+      bandChart(stats);
       el("matrix").innerHTML = matrix(stats);
       el("plot").innerHTML = scatter(stats);
       el("methods").textContent = notes;

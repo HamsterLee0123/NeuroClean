@@ -65,7 +65,18 @@
       ></div>
       <div class="hero-content">
         <h1 id="hero-title"><span>EEG</span> 智能去噪工作台</h1>
-        <p id="hero-description">用 AI 标记伪迹，对比去噪前后的波形与频谱。</p>
+        <p id="hero-description">
+          标记疑似伪迹，检查去噪后还保留了哪些脑电节律。
+        </p>
+        <div id="hero-actions">
+          <button id="try-blink"><i data-icon="play"></i>试用眨眼示例</button>
+          <a
+            href="https://github.com/HamsterLee0123/NeuroClean"
+            target="_blank"
+            rel="noreferrer"
+            >GitHub ↗</a
+          >
+        </div>
       </div>
     </section>
     <main class="shell">
@@ -511,7 +522,20 @@
               <h3><i data-icon="spectrum"></i>神经节律保真度</h3>
               <span id="lab-base"></span>
             </div>
-            <div class="lab-overflow" id="lab-matrix"></div>
+            <div class="band-compare">
+              <div>
+                <select id="lab-band" aria-label="对照频段"></select>
+                <small id="lab-band-note"></small>
+              </div>
+              <div id="lab-bars" aria-live="polite"></div>
+            </div>
+            <div
+              class="lab-overflow"
+              id="lab-matrix"
+              tabindex="0"
+              role="region"
+              aria-label="各方法完整指标对照表"
+            ></div>
             <div class="lab-lower">
               <div>
                 <h4>原信号改动 C × 眼电响应 R</h4>

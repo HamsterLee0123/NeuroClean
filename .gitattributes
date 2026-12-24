@@ -1,0 +1,4 @@
+# Keep generated bundles and weights collapsed in GitHub reviews.
+standalone/NeuroClean-Offline.html linguist-generated=true
+model/*-weights.js linguist-generated=true
+model/spectral-mask.json linguist-generated=true

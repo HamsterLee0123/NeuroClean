@@ -257,6 +257,28 @@ class WorkerFallback(unittest.TestCase):
                         loc("#close-dialog").click()
                 self.assertEqual(errors, [])
 
+    def test_demo_link_and_band_comparison_on_mobile(self):
+        with self.browser.new_context(viewport={'width': 320, 'height': 760}) as ctx:
+            page = ctx.new_page()
+            page.goto(self.base)
+            loc = page.locator
+            loc('#try-blink').click()
+            expect(page).to_have_url(self.base + '#demo')
+            expect(loc('#lab-name')).to_have_text('eye_blinks.csv')
+            page.reload()
+            expect(loc('#lab-results')).to_be_visible()
+            expect(loc('#lab-name')).to_have_text('eye_blinks.csv')
+            for band in ['Delta', 'Theta', 'Alpha', 'Sigma', 'Beta']:
+                loc('#lab-band').select_option(band)
+                column = loc('#lab-matrix thead th').all_text_contents().index(band) + 1
+                cells = loc(f'#lab-matrix tbody td:nth-child({column})').all_text_contents()
+                self.assertEqual(len(cells), 4)
+                expect(loc('#lab-bars output')).to_have_text([db + ' dB' for db in cells])
+                self.assertTrue(page.evaluate('document.body.scrollWidth <= innerWidth'))
+            loc('#lab-demo').click()
+            expect(loc('#lab-name')).to_have_text('resting_state_01.csv')
+            expect(page).to_have_url(self.base + '#lab')
+
     def test_lab_offline_review_undo_and_no_external_api(self):
         with self.browser.new_context(offline=True) as ctx:
             page = ctx.new_page()
@@ -295,6 +317,7 @@ class WorkerFallback(unittest.TestCase):
             loc('#lab-mode').select_option('pulse')
             loc('#lab-run').click()
             expect(loc('#lab-base')).to_contain_text('注入前')
+            expect(loc('#lab-band-note')).to_contain_text('注入前')
             expect(loc('#lab-actions')).to_be_hidden()
             loc('[data-topic="compare"]').click()
             expect(loc('#lab-reply')).to_contain_text('RRMSE')
@@ -316,6 +339,7 @@ class WorkerFallback(unittest.TestCase):
             loc('#confirm-import').click()
             loc('[data-page="lab"]').click()
             expect(loc('#lab-summary')).to_contain_text('没有独立参考')
+            expect(loc('#lab-band-note')).to_contain_text('没有独立参考')
             expect(loc('#lab-matrix tbody tr').nth(2).locator('td').first).to_have_text('—')
             expect(loc('#lab-channel option')).to_have_count(2)
             loc('#lab-start').fill('3')
