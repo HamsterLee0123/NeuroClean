@@ -143,6 +143,21 @@ function quality(x, fs, rail) {
   }
   return { min, max, rms: Math.sqrt(sum / x.length), flags, lines };
 }
+// Port of PyLossless _threshold_volt_std (MIT, model/PyLossless-LICENSE.txt).
+// Keep per-window flags, not the pipeline's channel-level rejection policy.
+export function highVarianceWindows(x, fs) {
+  const width = Math.round(2 * fs), starts = [];
+  for (let i = 0; i + width <= x.length; i += width) {
+    let avg = 0, sum = 0;
+    for (let j = 0; j < width; j++) {
+      const delta = x[i + j] - avg;
+      avg += delta / (j + 1);
+      sum += delta * (x[i + j] - avg);
+    }
+    if (sum / width > 50 ** 2) starts.push(i / fs);
+  }
+  return starts;
+}
 export function inspect(d, options = {}) {
   const { names, channels, fs } = d;
   const n = channels[0]?.length;
@@ -212,6 +227,11 @@ export function inspect(d, options = {}) {
     }
     try {
       const q = quality(x, fs, d.rails?.[i]);
+      if (type === "EEG" && u) {
+        q.highSdStartsSec = highVarianceWindows(x, fs);
+        if (q.highSdStartsSec.length)
+          q.flags.push("标准差 >50 μV · " + q.highSdStartsSec.length + " 窗");
+      }
       if (type !== "EEG" || !u) {
         q.flags = [];
         q.lines = [];

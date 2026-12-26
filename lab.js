@@ -1,3 +1,5 @@
+import { setupSelective } from "./selective-view.js";
+import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
 import { sharedEvents, detectArtifacts } from "./detector.js";
 import { waveScale } from "./scale.js";
@@ -285,6 +287,8 @@ export function openLab(
         shared = { byLead, events: sharedEvents(byLead, record) };
       }
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
+      const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, common, waves, truth, inject,
+        base: inject ? "注入前记录" : truth ? "合成干净参考" : "原始输入"});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
       const overlaps = (local, group) =>
@@ -748,6 +752,9 @@ export function openLab(
           inject,
           baseline: base,
           refPower,
+          selective: selective.report,
+          channelQuality: record.qc?.[ch] ?? null,
+          references,
           bands,
           stats,
           notes,
@@ -770,12 +777,14 @@ export function openLab(
           "csv",
           [
             "time_s,input_uV,bandpass_uV,CNN_T_uV,CNN_F_uV" +
-              (inject ? ",before_injection_uV" : ",reviewed_uV"),
+              (inject ? ",before_injection_uV" : ",reviewed_uV") + ",selective_uV,gate_active" + (selective.paper ? ",paper_uV,paper_active" : ""),
             ...Array.from(x, (v, i) =>
               [
                 start + i / 100,
                 ...waves.map((w) => w[i]),
                 inject ? v : reviewed[i],
+                selective.output[i], selective.active[i],
+                ...(selective.paper ? [selective.paper.output[i], selective.paper.active[i]] : []),
               ].join(","),
             ),
           ].join("\n"),
@@ -832,9 +841,15 @@ export function openLab(
               )
               .join("") +
             log() +
+            "<h2>选择性去噪实验</h2><p>" + data.selective.method + " · 自训阈值 0.5 · " +
+            (data.selective.paper ? "论文 TCN 阈值 " + data.selective.paper.thresholdDb + " dB · " : "未开启论文对照 · ") + (data.selective.requireRegional ? "要求区域共同事件" : "单导联") +
+            " · " + document.getElementById("gate-duration").textContent + "</p>" +
+            document.getElementById("gate-windows").innerHTML.replaceAll("</small>", "</small> · ") + document.getElementById("gate-metrics").innerHTML +
+            "<p>" + document.getElementById("gate-sampling").textContent + document.getElementById("gate-note").textContent + "</p>" +
+            document.getElementById("gate-panel").querySelector("details").innerHTML +
             "<h2>参数与局限</h2><p>" +
             notes +
-            " 未审核区间保留。重叠时保留优先，拼接采用 4 点余弦渐变，仍可能引入边缘效应。各行指标针对整窗算法输出，不代表人工拼接结果。频带变化不能直接证明神经损伤。</p>",
+            " 未审核区间保留。重叠时保留优先，拼接采用 4 点余弦渐变，仍可能引入边缘效应。各行指标针对整窗算法输出，不代表人工拼接结果。频带变化不能直接证明神经损伤。</p><h2>参考文献</h2>" + referenceList(true),
           "text/html",
         );
       };

@@ -23,18 +23,17 @@ function reflect(i, n) {
   return i < 0 ? -i : i >= n ? 2 * n - 2 - i : i;
 }
 
-// Windowed sinc lowpass, with reflected endpoints. The working copy is
-// deliberately limited to 100 Hz so every method sees the same input.
-export function resample(x, fs, length = 800) {
-  if (fs === 100) return Float64Array.from(x);
+// Windowed sinc lowpass with reflected endpoints. CNNs use 100 Hz, TCN uses 125 Hz.
+export function resample(x, fs, length = 800, target = 100) {
+  if (fs === target) return Float64Array.from(x);
   const radius = Math.ceil(fs * 0.12);
   return Float64Array.from({ length }, (_, i) => {
-    const pos = (i * fs) / 100;
+    const pos = (i * fs) / target;
     let num = 0,
       den = 0;
     for (let k = Math.ceil(pos - radius); k <= pos + radius; k++) {
       const d = k - pos,
-        p = (Math.PI * 90 * d) / fs;
+        p = (Math.PI * (0.9 * Math.min(target, fs)) * d) / fs;
       const w = (p === 0 ? 1 : Math.sin(p) / p) * hann(d + radius, 2 * radius);
       num += x[reflect(k, x.length)] * w;
       den += w;
@@ -191,7 +190,7 @@ export function deepDenoise(raw, fs, { mode, strength }) {
 }
 
 // Welch, 4 s periodic Hann windows, 50% overlap. Integrate left-closed bins.
-export function powers(x) {
+export function spectrum(x) {
   const p = new Float64Array(120);
   for (const pos of [0, 200, 400]) {
     const avg = mean(x.subarray(pos, pos + 400));
@@ -207,6 +206,10 @@ export function powers(x) {
       p[k] += ((re * re + im * im) * 2 * 0.25) / (100 * 150 * 3);
     }
   }
+  return p;
+}
+export function powers(x) {
+  const p = spectrum(x);
   return Object.fromEntries(
     Object.entries(bands).map(([key, [l, h]]) => [
       key,

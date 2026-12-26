@@ -1,3 +1,5 @@
+import { pilot } from "./model/gate-study.js";
+import { referenceList, ris } from "./references.js";
 const el = (key) => document.getElementById("study-" + key);
 const names = {
   F: "CNN-F",
@@ -13,8 +15,11 @@ const names = {
 };
 const fmt = (v) => (Number.isFinite(v) ? v.toFixed(3) : "—");
 
-export function setupResearch(study) {
+export function setupResearch(study, download) {
+  el("sources").innerHTML = referenceList();
+  el("ris").onclick = () => download(new Blob([ris()], {type:"application/x-research-info-systems;charset=utf-8"}), "NeuroClean-References.ris");
   findings(study);
+  setupPilot();
   for (const key of Object.keys(study.models.F.metrics)) {
     const label =
       key === "clean"
@@ -111,6 +116,14 @@ function findings(study) {
     ).join("")}</div>`;
   const raw = study.raw;
   const experiments = {
+    control: {
+      question: "没有额外注入伪迹时，模型改动了多少？",
+      charts: [
+        chart("无注入 · 波形相对误差 ↓", methods.map(k => [names[k], study.models[k].metrics.clean.RRMSE])),
+        chart("无注入 · 频谱相对误差 ↓", methods.map(k => [names[k], study.models[k].metrics.clean.PSD_RRMSE])),
+      ],
+      note: "EEGdenoiseNet 的 " + study.n + " 个测试片段直接作为输入和参考。这里评价全窗处理对原波形的改变，未测试新增门控。无注入不保证天然无伪迹。睡眠分期来自另一组数据，两项指标需分开解读 [9, 10]。",
+    },
     sleep: {
       question: "波形误差更小，睡眠分期也更准吗？",
       charts: [
@@ -148,4 +161,24 @@ function findings(study) {
   }
   for (const b of buttons) b.onclick = () => show(b.dataset.study);
   show("sleep");
+}
+
+function setupPilot() {
+  const threshold = el("threshold"), model = el("denoiser");
+  for (const v of new Set(pilot.map(row => row[3]))) threshold.add(new Option("阈值 " + v + " dB", v));
+  threshold.value = "0";
+  function draw() {
+    const data = pilot.filter(r => r[2] === model.value && r[3] === Number(threshold.value));
+    el("gating").innerHTML =
+      "<table><thead><tr><th>输入条件</th><th>触发窗数</th><th>全窗 RRMSE ↓</th><th>选择性 RRMSE ↓</th></tr></thead><tbody>" +
+      data.map(([condition,n,,,active,full,gated]) => {
+        const label = condition === "clean" ? "无注入" : condition.replace("EOG","眼电").replace("EMG","肌电")+" dB";
+        return `<tr><th scope="row">${label}</th><td>${active} / ${n}</td><td>${fmt(full)}</td><td>${fmt(gated)}</td></tr>`;
+      }).join("") + "</tbody></table>";
+    const hits = key => data.find(r => r[0] === key)[4];
+    el("gate-note").textContent = "在当前阈值下，0 dB 眼电与肌电分别触发 " + hits("EOG 0") + " 和 " +
+      hits("EMG 0") + " 窗，无注入触发 " + hits("clean") + " 窗。触发数统计任一输出达标的窗口，不能作为分类型识别准确率。";
+  }
+  threshold.onchange = model.onchange = draw;
+  draw();
 }

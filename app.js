@@ -1061,7 +1061,7 @@ $("guides").innerHTML = [
       `<article class="card guide-card"><h3>${title}</h3><p>${body}</p></article>`,
   )
   .join("");
-setupResearch(study);
+setupResearch(study, download);
 $("open-research").onclick = () => navigate("research");
 icons();
 all("[data-page]").forEach((b) => (b.onclick = () => navigate(b.dataset.page)));

@@ -613,6 +613,32 @@
               </div>
             </article>
           </div>
+          <article class="card lab-scores" id="gate-panel">
+            <div class="lab-title">
+              <h3><i data-icon="spectrum"></i>选择性去噪实验</h3>
+              <span id="gate-duration" aria-live="polite"></span>
+            </div>
+            <p>默认只修复自训检测器标出的时段。开启论文对照后，同一导联、同一去噪模型会并排显示两种处理结果。</p>
+            <div class="gate-options">
+              <label>去噪模型<select id="gate-method"><option value="3">CNN-F</option><option value="2">CNN-T</option></select></label>
+              <label><input type="checkbox" id="gate-paper" autocomplete="off"> 加入论文 TCN 对照</label>
+              <label id="gate-threshold-wrap" hidden>论文阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
+              <label><input type="checkbox" id="gate-regional"> 仅处理同类区域共同事件的重叠时段</label>
+            </div>
+            <div id="gate-windows"></div>
+            <small id="gate-sampling"></small>
+            <small class="gate-caution" id="gate-caution" hidden>肌电漏检风险 · 在 100 Hz 重采样对照中，0 dB 肌电污染仅 2/452 窗达到 0 dB 阈值。请结合原波形检查保留片段。</small>
+            <div class="lab-overflow" id="gate-metrics"></div>
+            <small id="gate-note"></small>
+            <details>
+              <summary>两套参数的训练来源与判断规则</summary>
+              <p><b>NeuroClean 自训</b> · EEGdenoiseNet 半合成数据。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
+              <p><b>论文对照</b> · TCN 来自 Shaikh 等 [7] 的 MIT 开源权重，输入为 125 Hz、250 点标准化波形。噪信比单位为 dB，越大表示估计污染越强，不代表概率。模型训练范围为 −10 至 +10 dB，输出可能超出范围。默认 0 dB 为探索性设置，尚未做设备校准。任一头达到阈值即处理该 2 秒窗。</p>
+              <p>作者用 EEGdenoiseNet 配对混合信号。原始权重文件记录 Adam、两路 Huber 损失，眼电与肌电权重为 1.2 和 1.0。<a href="https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py" target="_blank" rel="noreferrer">作者训练脚本 ↗</a> 默认最多 60 轮、批量 256，按验证损失早停。第 9 次运行的实际轮数和样本划分尚未确认。</p>
+              <p>区域条件让两种方法都只处理当前导联命中且与同区至少两路共同标记重叠的时段 [4, 5]。无共同标记时保留原样。借鉴 [8]，在 100 Hz 对照波形上用 5 点余弦过渡。改动比例为相对当前输入的差值范数。此处的门控规则由 NeuroClean 实现。</p>
+              <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「研究结果」。</p>
+            </details>
+          </article>
           <article class="card lab-scores">
             <div class="lab-title">
               <h3><i data-icon="spectrum"></i>神经节律保真度</h3>
@@ -744,6 +770,7 @@
           <div class="lab-title">
             <h2 id="study-question"></h2>
             <div class="lab-questions" role="group" aria-label="选择实验">
+              <button data-study="control">无注入对照</button>
               <button data-study="sleep">去噪与分期</button>
               <button data-study="blink">眨眼实测</button>
               <button data-study="muscle">肌电实测</button>
@@ -804,6 +831,29 @@
             <p><strong>临床验证待完成</strong> · 未使用 TUH 人工标注。</p>
           </article>
         </div>
+        <article class="card" id="study-pilot">
+          <div class="lab-title">
+            <h2>论文 TCN 门控能保留多少原信号？</h2>
+            <div class="lab-questions">
+              <select id="study-denoiser" aria-label="门控实验模型"><option value="F">CNN-F</option><option value="T">CNN-T</option></select>
+              <select id="study-threshold" aria-label="门控实验阈值"></select>
+            </div>
+          </div>
+          <p>EEGdenoiseNet · 每组 452 个两秒片段。对照全窗 CNN 与论文 TCN 门控后的波形误差。此表未用自训检测器。未触发时保留输入，因此也可能留下污染。</p>
+          <div id="study-gating" class="lab-overflow"></div>
+          <p id="study-gate-note" aria-live="polite"></p>
+          <details><summary>数据划分、重采样与适用范围</summary>
+            <p>复用同一组单导联测试片段。每组的输入信噪比（SNR）与控制处理的估计噪信比（NSR）方向相反。100 Hz 输入上采样至 125 Hz 供 TCN 打分，高频信息有限。任一头达到阈值后采用 100 Hz CNN 输出，边缘 5 点渐变。每段独立评估，没有使用区域条件。8 秒实验室对连续达标窗口合并渐变，边界可能不同。</p>
+            <p>外部 TCN [7] 也使用过 EEGdenoiseNet，无法排除训练样本重合。阈值为探索性比较，没有在此验证临床检测率、睡眠分期或真实设备泛化能力。</p>
+          </details>
+        </article>
+        <article class="card" id="study-references">
+          <div class="lab-title"><h2>文献筛查与参考文献 · References</h2>
+            <button class="outline-btn" id="study-ris">下载引文 · RIS</button></div>
+          <p>先读 [10] 了解评估缺口，用 [6] 设计节律检查，再看 [7] 的可选权重。点击各篇查看证据、限制与采用范围。</p>
+          <p>筛查依据包括参照标准、独立数据或下游验证、代码可复核性和设备适配。高相关表示直接对应当前问题，中相关表示跨场景借鉴。此处为初筛，未对全文做统一的偏倚风险评价。</p>
+          <div id="study-sources"></div>
+        </article>
       </section>
       <section id="history-page" class="page" hidden>
         <div class="section-head">
