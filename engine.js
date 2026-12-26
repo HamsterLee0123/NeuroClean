@@ -50,6 +50,13 @@ export function tryWorker(createWorker, payload, signal, onProgress) {
       cleanup();
       resolve(null);
     }
+    function send(message) {
+      try {
+        worker.postMessage(message);
+      } catch {
+        unavailable();
+      }
+    }
     if (signal.aborted) return unavailable();
     try {
       worker = createWorker();
@@ -68,13 +75,9 @@ export function tryWorker(createWorker, payload, signal, onProgress) {
     worker.onmessage = ({ data }) => {
       if (data.ready) {
         clearTimeout(startupTimer);
-        try {
-          worker.postMessage(payload);
-        } catch {
-          unavailable();
-        }
+        send(payload);
       } else if (data.progress !== undefined) {
-        onProgress(data.progress);
+        onProgress(data.progress, send);
       } else {
         cleanup();
         if (data.error) reject(new Error(data.error));

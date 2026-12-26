@@ -72,8 +72,9 @@
           标记疑似伪迹，检查去噪后还保留了哪些脑电节律。
         </p>
         <div id="hero-actions">
+          <button id="hero-import"><i data-icon="upload"></i>导入 EEG 数据</button>
           <button id="try-blink"><i data-icon="play"></i>试用眨眼示例</button>
-          <a href="#research">看实验结果 ↗</a>
+          <a id="hero-study" href="#research">看实验结果 ↗</a>
           <a
             href="https://github.com/HamsterLee0123/NeuroClean"
             target="_blank"
@@ -100,7 +101,7 @@
                 <span class="upload-box"><i data-icon="upload"></i></span
                 ><span class="drop-copy"
                   ><strong>导入 EEG 数据</strong
-                  ><small>CSV · EDF · BDF · 更多格式</small></span
+                  ><small>BrainVision · EDF · BDF · CSV</small></span
                 ><i class="drop-plus" data-icon="plus"></i>
               </button>
               <div class="active-file">
@@ -274,6 +275,7 @@
                 <i data-icon="sparkles"></i><span>运行 AI 去噪</span
                 ><i data-icon="arrow-right"></i>
               </button>
+              <button class="outline-btn" id="cancel-run" hidden>取消处理</button>
             </section>
           </aside>
           <div class="analysis">
@@ -299,6 +301,8 @@
                   </select>
                 </div>
               </div>
+              <div id="progress-line" hidden><div></div></div>
+              <div id="last-run" hidden></div>
               <div class="view-tools">
                 <div class="segmented" aria-label="信号视图">
                   <button class="selected" data-view="wave" aria-pressed="true">
@@ -334,10 +338,28 @@
                     <button id="sync-next" class="text-btn">下一事件 →</button>
                   </div>
                 </div>
-                <div id="sync-map" class="montage" hidden></div>
+                <div class="sync-context">
+                  <div id="sync-map" class="montage" hidden></div>
+                  <div id="event-strip" hidden>
+                    <div class="strip-key"><strong>全段共同事件</strong><small>点击色条定位</small></div>
+                    <div class="lanes">
+                      <div data-lane="blink">
+                        <span>眼电 <b></b></span>
+                        <button aria-label="定位眼电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
+                      </div>
+                      <div data-lane="muscle">
+                        <span>肌电 <b></b></span>
+                        <button aria-label="定位肌电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
+                      </div>
+                      <div id="strip-position"></div>
+                    </div>
+                    <div class="strip-scale"><small>0 s</small><small id="strip-end"></small></div>
+                  </div>
+                </div>
                 <div class="sync-footer">
                   <small id="sync-names"></small>
-                  <button id="sync-save" class="text-btn">导出标记 JSON</button>
+                  <button id="sync-save" class="text-btn">导出标记</button>
+                  <button id="sync-lab" class="text-btn" hidden>复核此事件 ↗</button>
                 </div>
               </div>
               <div class="detections" id="detections" hidden>
@@ -560,7 +582,13 @@
         </div>
         <p id="lab-status" role="status"></p>
         <div id="lab-results" hidden>
-          <div class="lab-pair">
+          <div class="jump-links" role="group" aria-label="实验室分区">
+            <button data-jump="review-section">波形复核</button>
+            <button data-jump="gate-panel">自训与论文对照</button>
+            <button data-jump="rhythms">频带保真</button>
+            <button data-jump="lab-download">导出</button>
+          </div>
+          <div class="lab-pair" id="review-section">
             <article class="card lab-wave">
               <div class="lab-title">
                 <h3><i data-icon="pulse"></i>同步波形</h3>
@@ -625,6 +653,7 @@
               <label id="gate-threshold-wrap" hidden>论文阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
               <label><input type="checkbox" id="gate-regional"> 仅处理同类区域共同事件的重叠时段</label>
             </div>
+            <div id="gate-traces" tabindex="0" role="region" aria-label="选择性去噪波形对照"></div>
             <div id="gate-windows"></div>
             <small id="gate-sampling"></small>
             <small class="gate-caution" id="gate-caution" hidden>肌电漏检风险 · 在 100 Hz 重采样对照中，0 dB 肌电污染仅 2/452 窗达到 0 dB 阈值。请结合原波形检查保留片段。</small>
@@ -639,7 +668,7 @@
               <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「研究结果」。</p>
             </details>
           </article>
-          <article class="card lab-scores">
+          <article class="card lab-scores" id="rhythms">
             <div class="lab-title">
               <h3><i data-icon="spectrum"></i>神经节律保真度</h3>
               <span id="lab-base"></span>
@@ -748,7 +777,7 @@
                 </button>
               </details>
             </article>
-            <article class="card lab-export">
+            <article class="card lab-export" id="lab-download">
               <h3><i data-icon="download"></i>实验导出</h3>
               <button id="lab-report" class="outline-btn">
                 研究报告 · HTML
@@ -766,6 +795,12 @@
         </div>
       </section>
       <section id="research-page" class="page" hidden>
+        <div class="jump-links" role="group" aria-label="研究分区">
+          <button data-jump="study-findings">核心结果</button>
+          <button data-jump="model-table">模型对照</button>
+          <button data-jump="study-pilot">门控实验</button>
+          <button data-jump="study-references">参考文献</button>
+        </div>
         <article class="card" id="study-findings">
           <div class="lab-title">
             <h2 id="study-question"></h2>
@@ -779,7 +814,7 @@
           <div id="study-charts"></div>
           <p id="study-conclusion" aria-live="polite"></p>
         </article>
-        <article class="card">
+        <article class="card" id="model-table">
           <div class="lab-title">
             <h2>模型对照</h2>
             <div class="lab-questions">

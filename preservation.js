@@ -27,19 +27,39 @@ function reflect(i, n) {
 export function resample(x, fs, length = 800, target = 100) {
   if (fs === target) return Float64Array.from(x);
   const radius = Math.ceil(fs * 0.12);
-  return Float64Array.from({ length }, (_, i) => {
+  const out = new Float64Array(length);
+  // Reuse filters only for exactly matching offsets. Bound the number of
+  // retained kernels even when the recording has a non-integer sample rate.
+  const phases = new Map();
+  const cutoff = Math.PI * (0.9 * Math.min(target, fs));
+  for (let i = 0; i < length; i++) {
     const pos = (i * fs) / target;
-    let num = 0,
-      den = 0;
-    for (let k = Math.ceil(pos - radius); k <= pos + radius; k++) {
+    const first = Math.ceil(pos - radius),
+      last = Math.floor(pos + radius);
+    const phase = pos - Math.floor(pos);
+    const kernel = phases.get(phase);
+    let num = 0;
+    if (kernel && kernel.taps.length === last - first + 1) {
+      for (let k = first; k <= last; k++)
+        num += x[reflect(k, x.length)] * kernel.taps[k - first];
+      out[i] = num / kernel.den;
+      continue;
+    }
+    // Once capacity is reached, evaluate unseen phases without allocating.
+    const taps = phases.size < 256 ? new Float64Array(last - first + 1) : null;
+    let den = 0;
+    for (let k = first; k <= last; k++) {
       const d = k - pos,
-        p = (Math.PI * (0.9 * Math.min(target, fs)) * d) / fs;
+        p = (cutoff * d) / fs;
       const w = (p === 0 ? 1 : Math.sin(p) / p) * hann(d + radius, 2 * radius);
       num += x[reflect(k, x.length)] * w;
       den += w;
+      if (taps) taps[k - first] = w;
     }
-    return num / den;
-  });
+    if (taps) phases.set(phase, { taps, den });
+    out[i] = num / den;
+  }
+  return out;
 }
 
 // Two independent 2nd-order Butterworth sections. Odd extension and
@@ -109,7 +129,7 @@ function maskBlock(block) {
 }
 
 // Conv1d cross-correlation with the exact channel and kernel layout of PyTorch.
-export function predict(x, kind) {
+export function predict(x, kind, cache = []) {
   const avg = mean(x),
     scale = norm(x.map((v) => v - avg)) / Math.sqrt(x.length);
   if (scale < 1e-9) return x.slice();
@@ -138,17 +158,42 @@ export function predict(x, kind) {
         .concat(skips.pop());
     }
     const n = input[0].length;
-    const out = b.map((v) => new Float64Array(n).fill(v));
-    let j = 0;
-    for (const y of out)
-      for (const z of input)
-        for (let k = -4; k <= 4; k++) {
-          const offset = k * d,
-            gain = w[j++],
-            end = Math.min(n, n - offset);
-          for (let i = Math.max(0, -offset); i < end; i++)
-            y[i] += gain * z[i + offset];
-        }
+    // Reuse one output per layer across consecutive 2 s windows.
+    // Each kernel reads the same zero-padded channel for all output filters.
+    const { out, z } = (cache[layer] ??= {
+      out: b.map(() => new Float64Array(n)),
+      z: new Float64Array(n + 8 * d),
+    });
+    for (let i = 0; i < b.length; i++) out[i].fill(b[i]);
+    for (let c = 0; c < input.length; c++) {
+      z.set(input[c], 4 * d);
+      for (let f = 0; f < out.length; f++) {
+        const y = out[f],
+          j = 9 * (f * input.length + c);
+        // Accumulate all nine taps in training order, writing each sample once.
+        const a0 = w[j],
+          a1 = w[j + 1],
+          a2 = w[j + 2],
+          a3 = w[j + 3],
+          a4 = w[j + 4],
+          a5 = w[j + 5],
+          a6 = w[j + 6],
+          a7 = w[j + 7],
+          a8 = w[j + 8];
+        for (let i = 0; i < n; i++)
+          y[i] =
+            y[i] +
+            a0 * z[i] +
+            a1 * z[i + d] +
+            a2 * z[i + 2 * d] +
+            a3 * z[i + 3 * d] +
+            a4 * z[i + 4 * d] +
+            a5 * z[i + 5 * d] +
+            a6 * z[i + 6 * d] +
+            a7 * z[i + 7 * d] +
+            a8 * z[i + 8 * d];
+      }
+    }
     if (b.length > 1)
       for (const y of out)
         for (let i = 0; i < y.length; i++) y[i] = Math.max(0, y[i]);
@@ -158,12 +203,12 @@ export function predict(x, kind) {
 }
 export function cnn(x, kind) {
   const out = new Float64Array(x.length);
+  const cache = [],
+    block = new Float64Array(200);
   for (let start = -100; start < x.length; start += 100) {
-    const block = Float64Array.from(
-      { length: 200 },
-      (_, j) => x[reflect(start + j, x.length)],
-    );
-    const y = predict(block, kind);
+    for (let j = 0; j < block.length; j++)
+      block[j] = x[reflect(start + j, x.length)];
+    const y = predict(block, kind, cache);
     for (let j = 0; j < 200; j++) {
       const i = start + j;
       if (i >= 0 && i < x.length) out[i] += y[j] * hann(j, 200);
@@ -177,8 +222,8 @@ export function deepDenoise(raw, fs, { mode, strength }) {
   if (fs < 100 || raw.length < fs * 2)
     throw Error("深度模型需要至少 100 Hz、2 秒的记录。");
   const x = resample(raw, fs, Math.round((raw.length * 100) / fs));
-  const clean = cnn(x, mode);
-  const noise = x.map((v, i) => v - clean[i]);
+  const noise = cnn(x, mode);
+  for (let i = 0; i < x.length; i++) noise[i] = x[i] - noise[i];
   return raw.map((v, i) => {
     const t = Math.min(noise.length - 1, (i * 100) / fs);
     const j = Math.floor(t);

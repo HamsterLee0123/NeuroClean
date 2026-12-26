@@ -1,4 +1,4 @@
-import { electrodeLayout } from "./detector.js";
+import { electrodeLayout, firstEndingAfter } from "./detector.js";
 
 // Schematic locations only. Do not interpolate voltages or infer missing positions.
 const rows = [
@@ -9,11 +9,23 @@ const rows = [
   ["O1", "OZ", "O2"],
 ];
 
+// Per-lead predictions are immutable. Index each type once so exporting all
+// regional peaks does not rescan the full recording for every event.
+const lanes = new WeakMap();
 export function peakLeads(byLead, event) {
-  return byLead.flatMap((events, i) =>
-    events.some(e => e.type === event.type && e.start <= event.peak && event.peak < e.end)
-      ? [i] : [],
-  );
+  const hits = [];
+  byLead.forEach((events, i) => {
+    if (!lanes.has(events)) {
+      lanes.set(events, {
+        blink: events.filter(e => e.type === "blink"),
+        muscle: events.filter(e => e.type === "muscle"),
+      });
+    }
+    const lane = lanes.get(events)[event.type];
+    const hit = lane[firstEndingAfter(lane, event.peak)];
+    if (hit && hit.start <= event.peak) hits.push(i);
+  });
+  return hits;
 }
 
 export function showMontage(root, record, byLead, event, channel, select) {

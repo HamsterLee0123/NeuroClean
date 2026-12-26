@@ -211,7 +211,18 @@ async function ini(file) {
   if (!/Brain\s*Vision.*(?:Header|Marker).*File/i.test(text.split("\n")[0]))
     throw Error("无法识别 BrainVision 文件头。");
   const fields = Object.create(null);
-  for (const row of text.split(/\r?\n/)) {
+  // [Coordinates] reuses Ch1, Ch2, ... for spherical electrode positions.
+  // Also support older exports without section headings.
+  let relevant = true;
+  for (const row of text.split(/\r\n?|\n/)) {
+    const section = row.match(/^\s*\[([^\]]+)\]/);
+    if (section) {
+      relevant = /^(common|binary|channel|marker)\s*infos?$/i.test(
+        section[1].trim(),
+      );
+      continue;
+    }
+    if (!relevant) continue;
     const m = row.match(/^\s*([^;=\[][^=]*?)\s*=\s*(.*)$/);
     if (m) fields[m[1].trim().toLowerCase()] = m[2].trim();
   }
@@ -222,21 +233,24 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   const size = Number(h.numberofchannels),
     fs = 1e6 / Number(h.samplinginterval);
   const data = companion(files, h.datafile);
-  const [bytes, read] =
+  const [Vector, read] =
     {
-      INT_16: [2, "getInt16"],
-      UINT_16: [2, "getUint16"],
-      INT_32: [4, "getInt32"],
-      IEEE_FLOAT_32: [4, "getFloat32"],
+      INT_16: [Int16Array, "getInt16"],
+      UINT_16: [Uint16Array, "getUint16"],
+      INT_32: [Int32Array, "getInt32"],
+      IEEE_FLOAT_32: [Float32Array, "getFloat32"],
     }[h.binaryformat] || [];
   if (
     h.dataformat !== "BINARY" ||
-    !bytes ||
+    !Vector ||
     !["MULTIPLEXED", "VECTORIZED"].includes(h.dataorientation)
   )
     throw Error(
       "仅支持连续二进制 BrainVision INT_16 / UINT_16 / INT_32 / IEEE_FLOAT_32。",
     );
+  const bytes = Vector.BYTES_PER_ELEMENT;
+  const little = h.usebigendianorder?.toUpperCase() !== "YES";
+  const nativeLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const total = data.size / (size * bytes);
   if (!Number.isSafeInteger(total))
     throw Error("EEG 文件长度与通道数或采样格式不符，请检查配套文件是否完整。");
@@ -272,6 +286,7 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
     const markers = await ini(companion(files, h.markerfile));
     if (markers.datafile && companion(files, markers.datafile) !== data)
       throw Error("标记文件引用了不同的 EEG 数据文件。");
+    let clipped = 0;
     for (const [key, v] of Object.entries(markers)) {
       if (!/^mk\d+$/.test(key)) continue;
       const [type, text, at, length] = v.split(",");
@@ -280,15 +295,34 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
       const sample = Number(at) - 1;
       if (!Number.isSafeInteger(sample) || sample < 0)
         throw Error("BrainVision 标记位置无效。");
-      if (segment && (sample < start || sample >= end)) continue;
+      const span = Number(length || 0);
+      if (!Number.isSafeInteger(span) || span < 0)
+        throw Error("BrainVision 标记时长无效。");
+      // Keep overlapping intervals and assign boundary points to just one segment.
+      if (
+        segment &&
+        (sample >= end || (sample < start && sample + span <= start))
+      )
+        continue;
+      const first = Math.max(sample, start);
+      const last = segment ? Math.min(end, sample + span) : sample + span;
       addEvent(
         events,
-        (sample - start) / fs,
+        (first - start) / fs,
         (text || type).replace(/\\1/g, ","),
         type,
-        Number(length || 0) / fs,
+        (last - first) / fs,
       );
+      if (first !== sample || last !== sample + span) {
+        clipped++;
+        events.at(-1).sourceOnset = sample / fs;
+        events.at(-1).sourceDuration = span / fs;
+      }
     }
+    if (clipped)
+      notes.push(
+        clipped + " 个跨段事件仅显示本段内的部分，原始起点和时长见检查报告。",
+      );
   } else notes.push("头文件未声明标记文件。");
   const multiplexed = h.dataorientation === "MULTIPLEXED";
   const width = multiplexed ? size : 1;
@@ -299,12 +333,20 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
     for (let first = 0; first < n * width; first += chunk) {
       const stop = Math.min(first + chunk, n * width);
       const slice = data.slice((base + first) * bytes, (base + stop) * bytes);
-      const v = new DataView(await slice.arrayBuffer());
-      for (let j = first; j < stop; j++) {
-        const ch = multiplexed ? j % size : block;
-        channels[ch][Math.floor(j / width)] =
-          v[read]((j - first) * bytes, h.usebigendianorder !== "YES") *
-          gains[ch];
+      const buffer = await slice.arrayBuffer();
+      const values = new Vector(buffer);
+      if (values.length !== stop - first) throw Error("EEG 文件读取不完整。");
+      if (little !== nativeLittle) {
+        const view = new DataView(buffer);
+        for (let j = 0; j < values.length; j++)
+          values[j] = view[read](j * bytes, little);
+      }
+      for (let ch = 0; ch < width; ch++) {
+        const out = channels[block + ch],
+          gain = gains[block + ch];
+        let row = first / width;
+        for (let j = ch; j < values.length; j += width)
+          out[row++] = values[j] * gain;
       }
     }
   }

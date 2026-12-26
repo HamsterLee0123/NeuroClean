@@ -1,8 +1,62 @@
+import { waveScale } from "./scale.js";
 import { detectArtifacts } from "./detector.js";
 import { estimateWindows, gate, localGate, diagnostics } from "./selective.js";
 
 const el = (name) => document.getElementById("gate-" + name);
 const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+
+// One SVG unit per 100 Hz sample. Keep the same DC center and gain across
+// detector toggles: each blended output lies between input and full correction.
+function comparison(input, full, self, external, start, name, inject) {
+  const {
+    centers: [center],
+    radius,
+  } = waveScale([[...input, ...full]]);
+  const rows = [
+    [inject ? "模拟污染" : "原始输入", "#444362", { output: input }],
+    ["自训检测", "#6552b0", self],
+  ];
+  if (external) rows.push(["论文 TCN", "#00766b", external]);
+  const height = rows.length * 56;
+  const path = (signal) =>
+    Array.from(
+      signal,
+      (v, i) => i + "," + (((center - v) * 23) / radius).toFixed(2),
+    ).join(" ");
+  const original = path(input);
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 938 ${height + 26}"
+    role="img" aria-label="${name} 选择性去噪。对照${rows.map((r) => r[0]).join("、")}，色带为各行实际处理区间。"
+    font-family="sans-serif" font-size="13" fill="#625e7a">`;
+  for (let i = 0; i <= 8; i++) {
+    const x = 90 + 100 * i;
+    svg += `<path d="M${x} 0v${height}" stroke="${i % 2 ? "#eeeef6" : "#dbd7ea"}"/>
+      <text x="${x}" y="${height + 17}" text-anchor="middle">${Number((start + i).toFixed(3))}</text>`;
+  }
+  for (const [j, [label, color, { output, active }]] of rows.entries()) {
+    svg += `<g transform="translate(90 ${j * 56 + 28})">
+      <text x="-85" y="5" fill="${color}" font-weight="600">${label}</text>
+      <path d="M0 0H800" stroke="#e3e0ef"/>`;
+    if (active) {
+      for (let i = 0; i < active.length;) {
+        if (!active[i]) {
+          i++;
+          continue;
+        }
+        const first = i;
+        while (active[i]) i++;
+        svg += `<rect x="${first}" y="-25" width="${i - first}" height="50" fill="${color}" fill-opacity=".10"/>
+          <path d="M${first} -25h${i - first}" stroke="${color}" stroke-width="2"/>`;
+      }
+      svg += `<polyline points="${original}" fill="none" stroke="#9292ac" stroke-dasharray="3 3"/>`;
+    }
+    svg += `<polyline points="${active ? path(output) : original}" fill="none" stroke="${color}" stroke-width="1.3"/></g>`;
+  }
+  return (
+    svg +
+    `<text x="5" y="${height + 17}">时间 (s)</text></svg>
+    <small>${name} · 各行共用标尺 ${Number(center.toFixed(3))} ± ${Number(radius.toFixed(3))} μV。色带为实际处理区间，灰色虚线为输入。</small>`
+  );
+}
 
 export function setupSelective({
   raw,
@@ -38,6 +92,7 @@ export function setupSelective({
         " Hz 上采样到 125 Hz，高频信息有限，肌电估计需谨慎。"
       : "");
   const result = {};
+  const fullScores = new Map();
   function update() {
     const method = Number(el("method").value);
     const threshold = Number(el("threshold").value);
@@ -63,9 +118,20 @@ export function setupSelective({
     const duration = (mask, j = 0, n = 800) =>
       mask.subarray(j, j + n).reduce((s, v) => s + v, 0) / 100;
     const seconds = duration(self.active);
-    const all = diagnostics(full, input, truth),
+    if (!fullScores.has(method))
+      fullScores.set(method, diagnostics(full, input, truth));
+    const all = fullScores.get(method),
       gated = diagnostics(self.output, input, truth);
     const name = method === 2 ? "CNN-T" : "CNN-F";
+    el("traces").innerHTML = comparison(
+      input,
+      full,
+      self,
+      external,
+      start,
+      name,
+      inject,
+    );
     result.output = self.output;
     result.active = self.active;
     result.paper = external;
@@ -86,7 +152,6 @@ export function setupSelective({
           }
         : null,
       sourceRate,
-
       requireRegional: regional.checked,
       method: name,
       seconds,

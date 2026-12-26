@@ -1,3 +1,4 @@
+import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
 import { localICA, icaProblem, reviewICA } from "./ica.js";
 import { study } from "./model/study.js";
@@ -139,11 +140,10 @@ let eventIndex = -1;
 const eventCache = new WeakMap();
 let syncReview = null;
 async function scanLeads(source) {
-  if (syncReview?.record === source) return;
   const byLead = source.channels.map(() => []);
   const eeg = source.types.flatMap((t, i) => (t === "EEG" ? [i] : []));
   const state = (syncReview = {
-    record: source,
+    controller: new AbortController(),
     byLead,
     eeg,
     events: [],
@@ -154,27 +154,56 @@ async function scanLeads(source) {
     $("sync-save").disabled =
       true;
   $("sync-names").textContent = "";
-  $("sync-map").hidden = true;
-  for (const [j, i] of eeg.entries()) {
-    if (syncReview !== state) return;
-    const raw = source.channels[i];
-    if (!eventCache.has(raw)) {
-      $("sync-info").textContent =
-        "同步检查 EEG " + (j + 1) + " / " + eeg.length;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (syncReview !== state) return;
-      if (!eventCache.has(raw))
-        eventCache.set(raw, detectArtifacts(raw, source.fs));
+  $("sync-map").hidden = $("event-strip").hidden = $("sync-lab").hidden = true;
+  $("event-strip").querySelector("strong").textContent =
+    source.segment ? "本段共同事件" : "全段共同事件";
+  $("strip-end").textContent = nice(duration()) + " s";
+  let j = 0;
+  const next = () => {
+    $("sync-info").textContent = "同步检查 EEG " + (j + 1) + " / " + eeg.length;
+    return { raw: source.channels[eeg[j]], fs: source.fs, last: j === eeg.length - 1 };
+  };
+  const finishLead = (events) => {
+    const i = eeg[j++];
+    byLead[i] = events;
+    eventCache.set(source.channels[i], events);
+    if (channel === i && view === "detection") {
+      updateDetection();
+      draw();
     }
-    byLead[i] = eventCache.get(raw);
+  };
+  if (eeg.length && !source.sample) {
+    await tryWorker(
+      () => new Worker(new URL("./scan.js", import.meta.url), { type: "module" }),
+      next(),
+      state.controller.signal,
+      (events, send) => {
+        finishLead(events);
+        if (j < eeg.length) send(next());
+      },
+    );
   }
+  // Continue from the first unfinished channel if workers are unavailable.
+  while (j < eeg.length && syncReview === state) {
+    const { raw } = next();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (syncReview !== state) return;
+    finishLead(eventCache.get(raw) ?? detectArtifacts(raw, source.fs));
+  }
+  if (syncReview !== state) return;
   state.events = sharedEvents(byLead, source);
   $("sync-save").disabled = !byLead.some((list) => list.length);
   $("sync-prev").disabled = $("sync-next").disabled = !state.events.length;
+  drawOverview($("event-strip"), state.events, duration(), e => {
+    if (state !== syncReview) return;
+    syncEvent(0, e);
+    centerOnEvent(e);
+  });
+  $("sync-lab").hidden = !state.events.length || source.fs < 100 || duration() < 8;
   syncEvent(0);
   draw();
 }
-function syncEvent(step) {
+function syncEvent(step, target) {
   const state = syncReview;
   if (!state) return;
   const { events, eeg } = state;
@@ -185,17 +214,29 @@ function syncEvent(step) {
       `${assigned}/${eeg.length} 路 EEG 参与分区。未知或重复名称不计票，可在伪迹检测查看单路标记。`;
     return;
   }
-  const pos = events.findIndex((e) => e.end > offset);
-  const next = step
-    ? (state.index + step + events.length) % events.length
-    : pos < 0 ? events.length - 1 : pos;
-  if (!step && state.index === next) return;
+  let next;
+  if (target) next = events.indexOf(target);
+  else if (step) {
+    const current = events[state.index];
+    const resume = state.outside && (step > 0 ? current.start >= offset + windowSeconds : current.end <= offset);
+    next = resume ? state.index : (state.index + step + events.length) % events.length;
+  } else {
+    next = events.findIndex(e => e.end > offset);
+    if (next < 0) next = events.length - 1;
+  }
+  const e = events[next];
+  const outside = !step && !target && (e.end <= offset || e.start >= offset + windowSeconds);
+  if (!step && state.index === next && state.outside === outside) return;
+  state.outside = outside;
   state.index = next;
-  const e = events[state.index];
+  for (const lane of all("[data-lane]")) {
+    lane.classList.toggle("current", lane.dataset.lane === e.type);
+  }
+  $("event-strip").style.setProperty("--peak", 100 * e.peak / duration() + "%");
   $("sync-info").textContent =
-    `共同事件 ${state.index + 1}/${events.length} · 疑似${e.type === "blink" ? "眼电" : "肌电"} ${e.start.toFixed(3)}–${e.end.toFixed(3)} s`;
+    `${outside ? "窗外" : "共同事件"} ${state.index + 1}/${events.length} · 疑似${e.type === "blink" ? "眼电" : "肌电"} ${e.start.toFixed(3)}–${e.end.toFixed(3)} s`;
   $("sync-names").textContent =
-    `最强分组命中 ${Math.round(e.share * 100)}% · 浅色为共同时间，深色为本路命中。`;
+    `组内命中 ${Math.round(e.share * 100)}% · 浅色为共同事件，深色为本路命中`;
   syncMap();
   if (step) centerOnEvent(e);
 }
@@ -254,6 +295,15 @@ $("sync-save").onclick = () => {
     "NeuroClean-artifacts.json",
   );
 };
+$("sync-lab").onclick = () => {
+  const e = syncReview.events[syncReview.index];
+  if (!e) return;
+  if ($("viewer").classList.contains("expanded")) expand(false);
+  const leads = peakLeads(syncReview.byLead, e);
+  if (!leads.includes(channel) && leads.length) chooseLead(leads[0]);
+  centerOnEvent(e);
+  navigate("lab", e);
+};
 $("sync-prev").onclick = () => syncEvent(-1);
 $("sync-next").onclick = () => syncEvent(1);
 
@@ -275,9 +325,15 @@ function updateDetection() {
   if (!active) return;
   const raw = record.channels[channel];
   const isReference = record.types[channel] !== "EEG";
-  if (!eventCache.has(raw)) {
-    eventCache.set(raw, isReference ? [] : detectArtifacts(raw, record.fs));
+  if (!eventCache.has(raw) && syncReview && !isReference) {
+    channelEvents = [];
+    $("blink-count").textContent = $("muscle-count").textContent = "";
+    $("event-status").textContent = "正在检测本路…";
+    $("prev-event").disabled = $("next-event").disabled = true;
+    return;
   }
+  if (!eventCache.has(raw))
+    eventCache.set(raw, isReference ? [] : detectArtifacts(raw, record.fs));
   channelEvents = eventCache.get(raw);
   $("overlay-note").hidden = !channelEvents.length;
   const blinkCount = channelEvents.filter(
@@ -427,6 +483,13 @@ function redrawConfig() {
       applied?.mode === config.mode &&
       (ica || applied?.strength === config.strength) &&
       (ica || methodName(applied) === methodName(config));
+    const changed = !!clean && !matches;
+    $("last-run").hidden = !changed;
+    if (changed) {
+      const strength = applied.mode === "ica" ? "" : " · " + applied.strength + "%";
+      $("last-run").textContent = "当前显示与导出仍为上次结果（" + methodName(applied) + strength + "）。运行去噪后更新。";
+    }
+    $("viewer").dataset.status = clean && matches ? "ready" : "pending";
     setStatus(clean ? (matches ? "去噪完成" : "配置已修改") : "等待处理");
   }
 }
@@ -444,11 +507,13 @@ function timeline() {
     (max ? (100 * offset) / max : 0) + "%",
   );
   const common = syncReview?.events[syncReview.index];
-  if (
-    common &&
-    (common.end <= offset || common.start >= offset + windowSeconds)
-  )
-    syncEvent(0);
+  if (common) {
+    const outside = common.end <= offset || common.start >= offset + windowSeconds;
+    if (outside || syncReview.outside) syncEvent(0);
+  }
+  const strip = $("strip-position").style;
+  strip.width = 100 * windowSeconds / duration() + "%";
+  strip.left = 100 * offset / duration() + "%";
   const selected = channelEvents[eventIndex];
   if (
     view === "detection" &&
@@ -458,7 +523,8 @@ function timeline() {
     eventIndex = -1;
     $("event-status").textContent = "使用箭头定位";
   }
-  $("clock").textContent = clock(offset);
+  $("clock").textContent = windowSeconds < 2 ? nice(offset) + " s" : clock(offset);
+  $("timeline").setAttribute("aria-valuetext", nice(offset) + " 秒");
   $("total-clock").textContent = clock(duration());
   draw();
 }
@@ -505,8 +571,12 @@ function loadRecord(next, result = null) {
   activeJob?.abort();
   activeJob = null;
   busy = false;
+  $("cancel-run").hidden = $("progress-line").hidden = true;
   pause();
+  syncReview?.controller.abort();
   syncReview = null;
+  drawOverview($("event-strip"), []);
+  $("sync-map").replaceChildren();
   record = prepareRecord(next);
   stacked = true;
   $("lead-source").value = "both";
@@ -595,6 +665,12 @@ async function loadModel(signal) {
 }
 function setProcessing(value) {
   busy = value;
+  $("cancel-run").hidden = $("progress-line").hidden = !value;
+  if (value) {
+    $("viewer").dataset.status = "working";
+    $("last-run").hidden = true;
+    $("progress-line").firstElementChild.style.width = "0%";
+  }
   $("reset").disabled = $("mode").disabled = $("strength").disabled = value;
   $("export").disabled = value || !clean;
   redrawConfig();
@@ -618,7 +694,10 @@ async function run(save = true) {
   setStatus("正在处理…");
   const source = record;
   const progress = (value) => {
-    if (!signal.aborted) setStatus(`处理中 ${Math.round(value * 100)}%`);
+    if (signal.aborted) return;
+    const percent = Math.round(value * 100) + "%";
+    $("progress-line").firstElementChild.style.width = percent;
+    setStatus("处理中 " + percent);
   };
   let result;
   try {
@@ -671,6 +750,7 @@ async function run(save = true) {
     if (signal.aborted) return;
     activeJob = null;
     setProcessing(false);
+    $("viewer").dataset.status = "pending";
     setStatus("处理失败");
     notify(error.message || "处理失败，请重试。");
     return;
@@ -805,7 +885,7 @@ async function renderHistory() {
       '<div class="empty-state">此浏览器无法读取本地记录。</div>';
   }
 }
-function navigate(route) {
+function navigate(route, focus = null) {
   const example = route === "demo";
   let page = example ? "lab" : route;
   if (!["workspace", "lab", "research", "history", "guide"].includes(page))
@@ -824,7 +904,10 @@ function navigate(route) {
     guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
   };
   $("hero-actions").hidden = page !== "workspace" && !example;
-  $("try-blink").hidden = example;
+  $("try-blink").hidden = $("hero-import").hidden = example;
+  $("hero-study").hidden = !example;
+  document.body.dataset.route = page;
+  document.body.classList.toggle("demo", example);
   $("hero-title").innerHTML = titles[page][0];
   $("hero-description").textContent = titles[page][1];
   all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
@@ -835,8 +918,9 @@ function navigate(route) {
   });
   const hash = example ? "#demo" : "#" + page;
   if (location.hash !== hash) history.replaceState(null, "", hash);
-  if (page === "lab") showLab(example);
-  if (page === "research" || example) window.scrollTo(0, 0);
+  if (page === "lab") showLab(example, focus);
+  window.scrollTo(0, 0);
+  updateJumpLinks();
   if (page === "history") renderHistory();
   if (page === "workspace") draw();
 }
@@ -1037,7 +1121,7 @@ $("guides").innerHTML = [
   ],
   [
     "多通道与共同事件",
-    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。电极图只示意部分常用位置，颜色表示是否命中，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
+    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。电极图只示意部分常用位置，颜色表示是否命中，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
   ],
   [
     "本机 ICA 复核",
@@ -1049,7 +1133,7 @@ $("guides").innerHTML = [
   ],
   [
     "复核与保真实验",
-    "在工作台选择 EEG 通道与时间，再进入保真实验室。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。导出报告可保存当前窗口的图表和审核记录。",
+    "点击「复核此事件」进入保真实验室。优先保留当前命中导联，否则切换到首个命中导联。也可手动选择 EEG 通道与时间。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。在「自训与论文对照」勾选论文 TCN，可对照同一标尺下的波形与实际处理区间。导出报告可保存当前窗口的图表和审核记录。",
   ],
   [
     "保存与研究使用",
@@ -1095,7 +1179,7 @@ $("modal").addEventListener("click", (e) => {
   }
 });
 let blinkDemo;
-function showLab(example) {
+function showLab(example, focus) {
   $("lab-demo").textContent = example ? "返回当前记录 ↗" : "试用眨眼示例 ↗";
   $("lab-demo").onclick = () => navigate(example ? "lab" : "demo");
 
@@ -1103,13 +1187,33 @@ function showLab(example) {
   openLab(
     example ? blinkDemo : record,
     example ? 0 : channel,
-    example ? 0 : offset,
-    { html, dialog, download, shared: example ? null : syncReview },
+    example ? 0 : focus ? focus.peak - 4 : offset,
+    { html, dialog, download, focus, shared: example ? null : syncReview },
   );
 }
 $("try-blink").onclick = () => navigate("demo");
 $("open-lab").onclick = () => navigate("lab");
-$("import").onclick = () => importFile();
+$("hero-import").onclick = $("import").onclick = () => importFile();
+function updateJumpLinks() {
+  const links = all(".page:not([hidden]) [data-jump]");
+  if (!links.length) return;
+  const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+  const active = !scrollY ? links[0] : bottom ? links.at(-1) :
+    links.findLast(b => $(b.dataset.jump).getBoundingClientRect().top <= 70) ?? links[0];
+  for (const b of links) {
+    if (b === active) b.setAttribute("aria-current", "location");
+    else b.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("scroll", updateJumpLinks, {passive:true});
+for (const button of all("[data-jump]")) {
+  button.onclick = () => {
+    const target = $(button.dataset.jump);
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"start"});
+  };
+}
 ["dragenter", "dragover"].forEach((n) =>
   $("import").addEventListener(n, (e) => {
     e.preventDefault();
@@ -1147,6 +1251,13 @@ $("reset").onclick = () => {
   $("mains-hz").value = "50";
   redrawConfig();
   notify("已恢复默认去噪配置。");
+};
+$("cancel-run").onclick = () => {
+  if (!activeJob) return;
+  activeJob.abort();
+  activeJob = null;
+  setProcessing(false);
+  notify(clean ? "已取消，保留上次处理结果。" : "已取消，原始信号未改变。");
 };
 $("run").onclick = () => run(true);
 $("export").onclick = exportSignals;

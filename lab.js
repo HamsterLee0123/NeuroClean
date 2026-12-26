@@ -154,7 +154,7 @@ export function openLab(
   record,
   channel,
   offset,
-  { html, dialog, download, shared },
+  { html, dialog, download, shared, focus: initialFocus },
 ) {
   const key = (session = {}),
     fs = record.fs,
@@ -319,7 +319,7 @@ export function openLab(
         spectralWeight +
         "）。" +
         version +
-        " 使用 EEGdenoiseNet 的眼电、肌电混合片段和无注入片段训练。训练时用 1 秒谱窗。本页用 Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。所有标记来自未注入的原信号。检测分数未校准，不能视为概率。无有效分母时显示 —。";
+        " 使用 EEGdenoiseNet 的眼电、肌电混合片段和无注入片段训练。训练时用 1 秒谱窗。本页用 Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。人工复核标记来自未注入的原信号。注入实验中的选择性去噪会重新检测模拟输入。检测分数未校准，不能视为概率。无有效分母时显示 —。";
       el("prev").disabled = first === 0;
       el("next").disabled = first + n >= record.channels[0].length;
       el("slider").value = start;
@@ -844,6 +844,8 @@ export function openLab(
             "<h2>选择性去噪实验</h2><p>" + data.selective.method + " · 自训阈值 0.5 · " +
             (data.selective.paper ? "论文 TCN 阈值 " + data.selective.paper.thresholdDb + " dB · " : "未开启论文对照 · ") + (data.selective.requireRegional ? "要求区域共同事件" : "单导联") +
             " · " + document.getElementById("gate-duration").textContent + "</p>" +
+            document.getElementById("gate-traces").innerHTML +
+            (data.selective.paper ? "<p>" + html(document.getElementById("gate-caution").textContent) + "</p>" : "") +
             document.getElementById("gate-windows").innerHTML.replaceAll("</small>", "</small> · ") + document.getElementById("gate-metrics").innerHTML +
             "<p>" + document.getElementById("gate-sampling").textContent + document.getElementById("gate-note").textContent + "</p>" +
             document.getElementById("gate-panel").querySelector("details").innerHTML +
@@ -864,5 +866,5 @@ export function openLab(
       if (key === session && id === runId) el("run").disabled = false;
     }
   }
-  run();
+  run(initialFocus);
 }

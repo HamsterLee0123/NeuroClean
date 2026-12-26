@@ -22,6 +22,17 @@ export function detectArtifacts(raw, fs) {
   return events.sort((a, b) => a.start - b.start);
 }
 
+// Both local and regional events of a single type are sorted and disjoint.
+export function firstEndingAfter(events, t) {
+  let lo = 0, hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (events[mid].end <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 // Common 10–20 sensor groups, not anatomical source localization.
 const regions = {
   FP: "额区", AF: "额区", F: "额区", FC: "额中央",
