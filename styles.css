@@ -3176,10 +3176,6 @@ dialog:has(#ica-review) {
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
-#sync-review .text-btn {
-  font-size: 12px;
-  margin-right: 8px;
-}
 #sync-review small {
   font-size: 11px;
   color: var(--muted);
@@ -3187,4 +3183,126 @@ dialog:has(#ica-review) {
 #sync-names {
   max-height: 48px;
   overflow: auto;
+}
+
+/* Synchronous electrode evidence */
+#sync-review .lab-title > div, .sync-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.sync-footer {
+  justify-content: space-between;
+}
+.montage {
+  --hit: #a8420d;
+  --tint: #ffe8d3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+.montage[data-type="muscle"] {
+  --hit: #6945ae;
+  --tint: #eee6ff;
+}
+.sensor-head {
+  position: relative;
+  flex: 0 0 118px;
+  aspect-ratio: 1;
+}
+.sensor-head svg {
+  display: block;
+  width: 100%;
+}
+.sensor-head button {
+  position: absolute;
+  translate: -50% -50%;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #e6e4f1;
+  color: #484661;
+  font: 600 10px var(--sans);
+}
+.sensor-head .hit {
+  color: white;
+  background: var(--hit);
+}
+.montage button:is(:hover, [aria-pressed="true"]) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.sensor-info {
+  min-width: 0;
+  line-height: 1.5;
+}
+.sensor-info strong {color: var(--ink)}
+.sensor-names {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 6px;
+  margin: 2px 0 2px -4px;
+  max-height: 64px;
+  overflow-y: auto;
+}
+.sensor-names button {
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: var(--tint);
+  color: var(--hit);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#lab-map {
+  margin-top: 10px;
+  background: #f6f4fd;
+  border-radius: 9px;
+  padding: 6px;
+  gap: 8px;
+}
+#lab-map small {font-size: 11px}
+@media (max-width: 500px) {
+  #sync-review {margin-inline: 9px}
+  .montage {gap: 6px}
+}
+
+#study-findings {margin-bottom: 16px}
+#study-findings .lab-questions {margin: 0; gap: 6px}
+#study-conclusion a {color: var(--primary); text-decoration: underline}
+#study-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 18px 0 12px;
+  font-size: 13px;
+}
+#study-charts > div {
+  padding: 14px 18px;
+  background: #f7f6fd;
+  border-radius: 10px;
+}
+.study-bar {
+  display: grid;
+  grid-template-columns: 70px 1fr 66px;
+  align-items: center;
+  margin-top: 9px;
+}
+.study-bar b {text-align: right; font-family: var(--mono)}
+.study-bar span, .study-bar i {
+  display: block;
+  height: 9px;
+  border-radius: 3px;
+  background: #e5e2f1;
+}
+.study-bar i {background: #84839f}
+.study-bar:nth-of-type(2) i {background: #ce7650}
+.study-bar:last-child i {background: var(--primary)}
+@media(max-width: 720px) {
+  #study-charts {grid-template-columns: 1fr;gap: 8px}
+  #study-findings button {font-size: 12px;padding-inline: 8px}
+  #study-charts > div {padding: 10px}
 }

@@ -14,6 +14,7 @@ const names = {
 const fmt = (v) => (Number.isFinite(v) ? v.toFixed(3) : "—");
 
 export function setupResearch(study) {
+  findings(study);
   for (const key of Object.keys(study.models.F.metrics)) {
     const label =
       key === "clean"
@@ -98,4 +99,53 @@ export function setupResearch(study) {
   }
   el("curve").onchange = curves;
   curves();
+}
+
+// BLINK and BREAD are fixed offline comparisons, separate from the current record.
+function findings(study) {
+  const link = (url, text) => `<a target="_blank" rel="noreferrer" href="${url}">${text} ↗</a>`;
+  const methods = ["bandpass", "T", "F"];
+  const chart = (title, rows, format = fmt) =>
+    `<div><strong>${title}</strong>${rows.map(([label, value]) =>
+      `<div class="study-bar">${label}<span><i style="width:${100 * value}%"></i></span><b>${format(value)}</b></div>`
+    ).join("")}</div>`;
+  const raw = study.raw;
+  const experiments = {
+    sleep: {
+      question: "波形误差更小，睡眠分期也更准吗？",
+      charts: [
+        chart("眼电 0 dB · 波形误差 RRMSE ↓", methods.map(k => [names[k], study.models[k].metrics["EOG 0"].RRMSE])),
+        chart("重训分期器 · Macro-F1 ↑", methods.map(k => [names[k], study.models[k].matched])),
+      ],
+      note: `与带通相比，两种 CNN 的波形误差更低，但分期得分均低于原始 EEG（${fmt(raw)}）。波形测试用 EEGdenoiseNet 的 ${study.n} 个测试片段，分期用 Sleep-EDF 的 10 人、9,913 个片段。两组数据不同，不能由此推断因果。`,
+    },
+    blink: {
+      question: "两路同时命中，减少了多少误报？",
+      charts: [
+        chart("报警中有多少匹配人工标记 · 精确率", [["Fp1",1871/2815],["Fp2",1777/2962],["共同",1758/2448]], percent),
+        chart("人工标记中有多少被找到 · 召回率", [["Fp1",1871/2025],["Fp2",1777/2025],["共同",1758/2025]], percent),
+      ],
+      note: `${link("https://gnan.ece.gatech.edu/eeg-eyeblinks/", "BLINK")} 的 46 段记录含 2,025 次视频人工标记。按中心时刻 ±250 ms 一对一匹配，共同检测命中 1,758 次、误报 690 次、漏报 267 次。与 Fp1 相比减少 254 次误报，也多漏掉 113 次。`,
+    },
+    muscle: {
+      question: "识别共同参考后，静息报警减少了吗？",
+      charts: [
+        chart("下颌动作 · 报警片段", [["旧分组",1],["按电极分区",1]], count),
+        chart("睁眼静息 · 报警片段", [["旧分组",74/140],["按电极分区",59/140]], count),
+      ],
+      note: `${link("https://doi.org/10.12751/g-node.44jhbz", "BREAD")} 的 7 人、24 路 EEG，每段取中央 4 秒。识别共同参考 Cz 后，静息报警减少 15 段。数据按实验动作标记，静息时也可能有肌肉活动，无法据此计算逐事件误报率。`,
+    },
+  };
+  function percent(v) { return (100 * v).toFixed(1) + "%"; }
+  function count(v) { return Math.round(v * 140) + "/140"; }
+  const buttons = document.querySelectorAll("[data-study]");
+  function show(key) {
+    const { question, charts, note } = experiments[key];
+    el("question").textContent = question;
+    el("charts").innerHTML = charts.join("");
+    el("conclusion").innerHTML = note;
+    for (const b of buttons) b.setAttribute("aria-pressed", b.dataset.study === key);
+  }
+  for (const b of buttons) b.onclick = () => show(b.dataset.study);
+  show("sleep");
 }

@@ -1,3 +1,4 @@
+import { showMontage } from "./montage.js";
 import { sharedEvents, detectArtifacts } from "./detector.js";
 import { waveScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
@@ -220,8 +221,8 @@ export function openLab(
       setStart(Number(el("start").value) + step);
       run();
     };
-  el("run").onclick = run;
-  async function run() {
+  el("run").onclick = () => run();
+  async function run(focus = null) {
     const id = ++runId;
     answerId++;
     el("results").hidden = true;
@@ -277,21 +278,26 @@ export function openLab(
         throw Error("中心两秒无有效能量，无法指定注入强度。请更换时间窗。");
       if (shared) await shared.ready;
       if (session !== key || id !== runId) return;
-      const common = (
-        shared?.events ??
-        sharedEvents(
-          record.channels.map((x, i) =>
-            record.types[i] === "EEG" ? detectArtifacts(x, fs) : [],
-          ),
-          record,
-        )
-      ).filter((e) => e.end > start && e.start < start + 8);
-      const events = markers(raw, fs);
+      if (!shared) {
+        const byLead = record.channels.map((x, i) =>
+          record.types[i] === "EEG" ? detectArtifacts(x, fs) : [],
+        );
+        shared = { byLead, events: sharedEvents(byLead, record) };
+      }
+      const common = shared.events.filter(e => e.end > start && e.start < start + 8);
+      const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
+      const events = markers(raw, fs, shared.byLead[ch], start);
+      const overlaps = (local, group) =>
+        local.type === (group.type === "blink" ? "疑似眼电" : "疑似肌电") &&
+        Math.round((start + local.start) * fs) <= Math.round(group.peak * fs) &&
+        Math.round((start + local.end) * fs) > Math.round(group.peak * fs);
       const history = cache.get(windowKey) || [];
       cache.set(windowKey, history);
       const decisions = events.map(() => null);
       for (const h of history) decisions[h.index] = h.to;
-      let selected = 0,
+      let selected = focus
+        ? events.findIndex(e => overlaps(e, focus))
+        : Math.max(0, events.findIndex(e => inWindow.some(g => overlaps(e, g)))),
         topic = "delta",
         reviewed,
         summary;
@@ -320,6 +326,11 @@ export function openLab(
       el("scale").textContent =
         title + " · " + fmt(start) + "–" + fmt(start + 8) + " s";
       let difference = false;
+      let showTruth = Boolean(truth);
+      el("truth").onclick = () => {
+        showTruth = !showTruth;
+        traces();
+      };
       const sourceNote =
         (inject
           ? "图中已加入正向模拟眼电，虚线为注入前信号。"
@@ -405,8 +416,12 @@ export function openLab(
         el("source").textContent = difference
           ? "首行为输入，其余各行为输入减去对应输出（μV）。"
           : sourceNote;
+        el("truth").hidden = !truth || inject || difference;
+        el("truth").textContent = showTruth ? "隐藏干净参考" : "叠加干净参考";
+        if (!difference && showTruth && !inject)
+          el("source").textContent += " 灰色虚线是合成干净参考。";
         const { centers, radius: peak } = waveScale(
-          inject && !difference ? [...ys, x] : ys,
+          truth && !difference ? [...ys, truth] : ys,
           !inject || difference,
         );
         if (centers.some(Boolean))
@@ -435,19 +450,7 @@ export function openLab(
           svg += `<rect pointer-events="none" x="${81 + 97 * left}" y="3" width="${97 * (right - left)}" height="${height - 34}" fill="${e.type === "blink" ? "#df741d" : "#8450ca"}" fill-opacity=".12"/>`;
         }
         if (common.length)
-          el("source").textContent +=
-            " 全局色带 · " +
-            common
-              .map(
-                (e) =>
-                  (e.type === "blink" ? "眼电" : "肌电") +
-                  " " +
-                  e.area +
-                  "（" +
-                  e.hits +
-                  " 路）",
-              )
-              .join("、");
+          el("source").textContent += ` 浅色带标出 ${common.length} 个区域共同事件，描边表示本路选区。`;
         ys.forEach((y, j) => {
           const mid = 35 + j * 70;
           const path = (a, center) =>
@@ -472,10 +475,10 @@ export function openLab(
                 ? "模拟污染"
                 : methods[j]) +
             "</text>";
-          if (inject && !difference)
+          if (showTruth && !difference)
             svg +=
               '<polyline points="' +
-              path(x, 0) +
+              path(truth, centers.at(-1)) +
               '" fill="none" stroke="#9490ac" stroke-dasharray="3 3"/>';
           svg +=
             '<polyline points="' +
@@ -583,6 +586,13 @@ export function openLab(
             )
             .join("") || "<p>此窗未检测到可疑区间。可切换导联或时间窗。</p>";
         const e = events[selected];
+        const group = e
+          ? (focus && overlaps(e, focus) ? focus : inWindow.find(g => overlaps(e, g)))
+          : focus || inWindow[0];
+        showMontage(el("map"), record, shared.byLead, group, ch, i => {
+          el("channel").value = i;
+          run(group);
+        });
         el("evidence").textContent = inject
           ? "受控实验只读。切换到原记录后可审核标记。"
           : e
@@ -595,7 +605,7 @@ export function openLab(
                   " · 逻辑回归分数 " +
                   fmt(e.score, 3) +
                   "（阈值 0.5）")
-            : "";
+            : group ? "此时本路未命中，可切换到着色电极复核。" : "";
         el("actions").hidden = inject || !e;
         const removed = reviewed.reduce(
           (s, v, i) => s + (v - waves[0][i]) ** 2,

@@ -1,9 +1,10 @@
+import { showMontage, peakLeads } from "./montage.js";
 import { localICA, icaProblem, reviewICA } from "./ica.js";
 import { study } from "./model/study.js";
 import { setupResearch } from "./research-view.js";
 import { openLab } from "./lab.js";
 import { exportEDF } from "./edf-export.js";
-import { detectArtifacts, sharedEvents } from "./detector.js";
+import { detectArtifacts, sharedEvents, electrodeLayout } from "./detector.js";
 import { processRecord, tryWorker, windowModels } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
 import { demo, samples } from "./signal.js";
@@ -153,6 +154,7 @@ async function scanLeads(source) {
     $("sync-save").disabled =
       true;
   $("sync-names").textContent = "";
+  $("sync-map").hidden = true;
   for (const [j, i] of eeg.entries()) {
     if (syncReview !== state) return;
     const raw = source.channels[i];
@@ -175,55 +177,58 @@ async function scanLeads(source) {
 function syncEvent(step) {
   const state = syncReview;
   if (!state) return;
-  const { events, byLead, eeg } = state;
+  const { events, eeg } = state;
   if (!events.length) {
-    $("sync-info").textContent =
-      eeg.length + " 路 EEG 未发现共同事件，可切换伪迹检测查看单路标记";
+    const assigned = electrodeLayout(record).filter(Boolean).length;
+    $("sync-info").textContent = "未发现区域共同事件";
+    $("sync-names").textContent =
+      `${assigned}/${eeg.length} 路 EEG 参与分区。未知或重复名称不计票，可在伪迹检测查看单路标记。`;
     return;
   }
   const pos = events.findIndex((e) => e.end > offset);
-  if (step === 0 && state.index >= 0 && state.index === pos) return;
-  state.index = step
+  const next = step
     ? (state.index + step + events.length) % events.length
-    : Math.max(0, pos);
+    : pos < 0 ? events.length - 1 : pos;
+  if (!step && state.index === next) return;
+  state.index = next;
   const e = events[state.index];
-  const names = eeg
-    .filter((i) =>
-      byLead[i].some(
-        (v) => v.type === e.type && v.start <= e.peak && v.end > e.peak,
-      ),
-    )
-    .map((i) => record.names[i]);
   $("sync-info").textContent =
     `共同事件 ${state.index + 1}/${events.length} · 疑似${e.type === "blink" ? "眼电" : "肌电"} ${e.start.toFixed(3)}–${e.end.toFixed(3)} s`;
   $("sync-names").textContent =
-    `${e.peak.toFixed(3)} s · ${e.area}${e.support ? " " + e.support + " 路（组内 " + Math.round(e.share * 100) + "%）" : ""} · ${e.hits}/${eeg.length} 路 EEG · ${names.join("、")}`;
-  if (step) {
-    pause();
-    offset = e.peak - windowSeconds / 2;
-    if (view === "detection" && record.types[channel] === "EEG") {
-      const local = channelEvents.findIndex(
-        (v) => v.type === e.type && v.start <= e.peak && e.peak < v.end,
-      );
-      if (local >= 0) highlightEvent(local);
-      else {
-        eventIndex = -1;
-        $("event-status").textContent = "该共同事件在本路未命中";
-      }
+    `最强分组命中 ${Math.round(e.share * 100)}% · 浅色为共同时间，深色为本路命中。`;
+  syncMap();
+  if (step) centerOnEvent(e);
+}
+function centerOnEvent(e) {
+  pause();
+  offset = e.peak - windowSeconds / 2;
+  if (view === "detection" && record.types[channel] === "EEG") {
+    const local = channelEvents.findIndex(
+      v => v.type === e.type && v.start <= e.peak && e.peak < v.end,
+    );
+    if (local >= 0) highlightEvent(local);
+    else {
+      eventIndex = -1;
+      $("event-status").textContent = "该共同事件在本路未命中";
     }
-    timeline();
   }
+  timeline();
+}
+function syncMap() {
+  const event = syncReview?.events[syncReview.index];
+  if (!event) return;
+  showMontage($("sync-map"), record, syncReview.byLead, event, channel, (i) => {
+    chooseLead(i);
+    centerOnEvent(event);
+  });
 }
 $("sync-save").onclick = () => {
   const { byLead, events } = syncReview;
+  const layout = electrodeLayout(record);
   const regional = events.map((e) => ({
     ...e,
     sourceOnset: (record.origin || 0) + e.start,
-    peakLeads: record.names.filter((_, i) =>
-      byLead[i].some(
-        (v) => v.type === e.type && v.start <= e.peak && v.end > e.peak,
-      ),
-    ),
+    peakLeads: peakLeads(byLead, e).map(i => record.names[i]),
   }));
   download(
     new Blob(
@@ -236,6 +241,7 @@ $("sync-save").onclick = () => {
             channels: record.names.map((name, i) => ({
               name,
               type: record.types[i],
+              region: layout[i]?.area ?? null,
               events: byLead[i],
             })),
           },
@@ -811,13 +817,14 @@ function navigate(route) {
       "标记疑似伪迹，检查去噪后还保留了哪些脑电节律。",
     ],
     lab: example
-      ? ["眨眼去噪对照", "选中合成眨眼片段，查看移除分量和频带变化。"]
+      ? ["眨眼去噪对照", "点击额区和枕区电极，对比同一次合成眨眼。"]
       : ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
     research: ["研究结果", "比较训练数据、去噪误差与睡眠分期表现。"],
     history: ["处理记录", "查看本地记录，恢复去噪参数和处理结果。"],
     guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
   };
-  $("hero-actions").hidden = page !== "workspace";
+  $("hero-actions").hidden = page !== "workspace" && !example;
+  $("try-blink").hidden = example;
   $("hero-title").innerHTML = titles[page][0];
   $("hero-description").textContent = titles[page][1];
   all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
@@ -829,7 +836,7 @@ function navigate(route) {
   const hash = example ? "#demo" : "#" + page;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   if (page === "lab") showLab(example);
-  if (page === "research") window.scrollTo(0, 0);
+  if (page === "research" || example) window.scrollTo(0, 0);
   if (page === "history") renderHistory();
   if (page === "workspace") draw();
 }
@@ -1030,7 +1037,7 @@ $("guides").innerHTML = [
   ],
   [
     "多通道与共同事件",
-    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。按组内命中比例标出支持最强的传感器区域。未知名称合为未定位组。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
+    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。电极图只示意部分常用位置，颜色表示是否命中，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
   ],
   [
     "本机 ICA 复核",
@@ -1169,6 +1176,7 @@ $("lead-plot").onclick = (e) => {
 };
 $("channel").onchange = () => {
   channel = Number($("channel").value);
+  syncMap();
   updateDetection();
   draw();
 };

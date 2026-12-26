@@ -224,13 +224,20 @@ function correlation(a, b) {
     norm(x) * norm(y),
   );
 }
-export function markers(raw, fs) {
-  const events = detectArtifacts(raw, fs).map((e) => ({
-    start: e.start,
-    end: e.end,
-    type: e.type === "blink" ? "疑似眼电" : "疑似肌电",
-    score: e.confidence,
-  }));
+export function markers(raw, fs, detections = detectArtifacts(raw, fs), start = 0) {
+  // Clip whole-record detections on the sample grid without re-estimating the window baseline.
+  const first = Math.round(start * fs);
+  const events = [];
+  for (const e of detections) {
+    const a = Math.max(0, Math.round(e.start * fs) - first);
+    const b = Math.min(raw.length, Math.round(e.end * fs) - first);
+    if (a < b) events.push({
+      start: a / fs,
+      end: b / fs,
+      type: e.type === "blink" ? "疑似眼电" : "疑似肌电",
+      score: e.confidence,
+    });
+  }
   const width = Math.round(fs * 0.5);
   for (let i = 0; i < raw.length; i += width) {
     const a = raw.slice(i, i + width);

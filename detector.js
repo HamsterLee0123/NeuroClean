@@ -23,41 +23,41 @@ export function detectArtifacts(raw, fs) {
 }
 
 // Common 10–20 sensor groups, not anatomical source localization.
-function region(name) {
-  const m = name
-    .toUpperCase()
-    .replace(/^EEG[ _:-]*/, "")
-    .match(
-      /^(FP|AF|FT|FC|CT|TP|CP|PO|F|T|C|P|O)(?:Z|\d+)(?:[-_ ](?:REF|LE|AVG|A1|A2|M1|M2))?$/,
-    );
-  if (!m) return "未定位";
-  return {
-    FP: "额区",
-    AF: "额区",
-    F: "额区",
-    FC: "额中央",
-    FT: "颞区",
-    T: "颞区",
-    CT: "颞区",
-    TP: "颞区",
-    C: "中央区",
-    CP: "中央顶区",
-    P: "顶区",
-    PO: "枕区",
-    O: "枕区",
-  }[m[1]];
+const regions = {
+  FP: "额区", AF: "额区", F: "额区", FC: "额中央",
+  FT: "颞区", T: "颞区", CT: "颞区", TP: "颞区",
+  C: "中央区", CP: "中央顶区", P: "顶区", PO: "枕区", O: "枕区",
+};
+
+export function electrodeLayout({ names, types }) {
+  const labels = names.map((name, i) => types[i] === "EEG"
+    ? name.trim().toUpperCase().replace(/^EEG[ _:-]*/, "").replace(/\s*[-_]\s*/g, "-")
+    : null);
+  // Only interpret Cz as the common reference for a consistent montage.
+  const commonCz = labels.every(s => s === null || s.endsWith("-CZ"));
+  const seen = new Set();
+  return labels.map(label => {
+    if (!label) return null;
+    const id = (commonCz ? label.slice(0, -3) : label)
+      .replace(/[- ](?:REF|LE|AVG|A1|A2|M1|M2)$/, "");
+    const match = id.match(/^([A-Z]+)(Z|[1-9]\d?)$/);
+    const area = match && regions[match[1]];
+    if (!area || seen.has(id)) return null;
+    seen.add(id);
+    return { id, area };
+  });
 }
 
 export function sharedEvents(byLead, record) {
-  const { fs, names, types, channels } = record;
+  const { fs, channels } = record;
   const length = channels[0].length,
     step = Math.round(fs / 8),
     count = Math.ceil(length / step),
     events = [];
   const groups = new Map();
-  types.forEach((type, i) => {
-    if (type !== "EEG") return;
-    const area = region(names[i]);
+  electrodeLayout(record).forEach((sensor, i) => {
+    if (!sensor) return;
+    const { area } = sensor;
     if (!groups.has(area)) groups.set(area, []);
     groups.get(area).push(i);
   });

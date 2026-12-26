@@ -73,6 +73,7 @@
         </p>
         <div id="hero-actions">
           <button id="try-blink"><i data-icon="play"></i>试用眨眼示例</button>
+          <a href="#research">看实验结果 ↗</a>
           <a
             href="https://github.com/HamsterLee0123/NeuroClean"
             target="_blank"
@@ -333,12 +334,11 @@
                     <button id="sync-next" class="text-btn">下一事件 →</button>
                   </div>
                 </div>
-                <div id="sync-names"></div>
-                <button id="sync-save" class="text-btn">导出标记 JSON</button>
-                <small
-                  >同组至少两路 EEG
-                  同窗命中，浅色标记所有通道，深色标记单路。区域按组内命中占比排序。色带来自原始记录。</small
-                >
+                <div id="sync-map" class="montage" hidden></div>
+                <div class="sync-footer">
+                  <small id="sync-names"></small>
+                  <button id="sync-save" class="text-btn">导出标记 JSON</button>
+                </div>
               </div>
               <div class="detections" id="detections" hidden>
                 <span>所选导联</span
@@ -564,6 +564,7 @@
             <article class="card lab-wave">
               <div class="lab-title">
                 <h3><i data-icon="pulse"></i>同步波形</h3>
+                <button class="text-btn" id="lab-truth" hidden>叠加干净参考</button>
                 <span id="lab-scale"></span>
               </div>
               <div id="lab-traces"></div>
@@ -587,6 +588,7 @@
                 <h3><i data-icon="scan"></i>伪迹审核</h3>
                 <span id="lab-counter"></span>
               </div>
+              <div id="lab-map" class="montage" hidden></div>
               <div id="lab-list"></div>
               <div id="lab-evidence"></div>
               <div id="lab-actions">
@@ -738,6 +740,18 @@
         </div>
       </section>
       <section id="research-page" class="page" hidden>
+        <article class="card" id="study-findings">
+          <div class="lab-title">
+            <h2 id="study-question"></h2>
+            <div class="lab-questions" role="group" aria-label="选择实验">
+              <button data-study="sleep">去噪与分期</button>
+              <button data-study="blink">眨眼实测</button>
+              <button data-study="muscle">肌电实测</button>
+            </div>
+          </div>
+          <div id="study-charts"></div>
+          <p id="study-conclusion" aria-live="polite"></p>
+        </article>
         <article class="card">
           <div class="lab-title">
             <h2>模型对照</h2>
