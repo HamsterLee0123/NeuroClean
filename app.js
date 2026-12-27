@@ -8,7 +8,7 @@ import { exportEDF } from "./edf-export.js";
 import { detectArtifacts, sharedEvents, electrodeLayout } from "./detector.js";
 import { processRecord, tryWorker, windowModels } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
-import { demo, samples } from "./signal.js";
+import { demo, samples, conflictDemo } from "./signal.js";
 import { readRecording } from "./formats.js";
 import { showInspector, countFlags } from "./inspector.js";
 import { inspect } from "./quality.js";
@@ -886,7 +886,7 @@ async function renderHistory() {
   }
 }
 function navigate(route, focus = null) {
-  const example = route === "demo";
+  const example = route === "demo" || route === "conflict";
   let page = example ? "lab" : route;
   if (!["workspace", "lab", "research", "history", "guide"].includes(page))
     page = "workspace";
@@ -896,7 +896,7 @@ function navigate(route, focus = null) {
       "<span>EEG</span> 智能去噪工作台",
       "标记疑似伪迹，检查去噪后还保留了哪些脑电节律。",
     ],
-    lab: example
+    lab: route === "conflict" ? ["慢波与眨眼", "合成示例 · 打开「节律保护」，检查第 4 秒附近的重叠区间。"] : example
       ? ["眨眼去噪对照", "点击额区和枕区电极，对比同一次合成眨眼。"]
       : ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
     research: ["研究结果", "比较训练数据、去噪误差与睡眠分期表现。"],
@@ -916,9 +916,9 @@ function navigate(route, focus = null) {
     if (el.dataset.page === page) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
-  const hash = example ? "#demo" : "#" + page;
+  const hash = "#" + (example ? route : page);
   if (location.hash !== hash) history.replaceState(null, "", hash);
-  if (page === "lab") showLab(example, focus);
+  if (page === "lab") showLab(example, focus, route);
   window.scrollTo(0, 0);
   updateJumpLinks();
   if (page === "history") renderHistory();
@@ -1133,7 +1133,7 @@ $("guides").innerHTML = [
   ],
   [
     "复核与保真实验",
-    "点击「复核此事件」进入保真实验室。优先保留当前命中导联，否则切换到首个命中导联。也可手动选择 EEG 通道与时间。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。在「自训与论文对照」勾选论文 TCN，可对照同一标尺下的波形与实际处理区间。导出报告可保存当前窗口的图表和审核记录。",
+    "点击「慢波冲突示例」查看合成眼电与慢周期重叠的情况。点击「复核此事件」进入保真实验室。优先保留当前命中导联，否则切换到首个命中导联。也可手动选择 EEG 通道与时间。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。在「模型对照」勾选论文 TCN，可对照同一标尺下的波形与实际处理区间。导出报告可保存当前窗口的图表和审核记录。",
   ],
   [
     "保存与研究使用",
@@ -1178,24 +1178,31 @@ $("modal").addEventListener("click", (e) => {
       $("modal").close();
   }
 });
-let blinkDemo;
-function showLab(example, focus) {
+let blinkDemo, conflictRecord;
+function showLab(example, focus, route) {
+  $("lab-conflict").hidden = route === "conflict";
+
+  if (route === "conflict") conflictRecord ??= prepareRecord(conflictDemo());
   $("lab-demo").textContent = example ? "返回当前记录 ↗" : "试用眨眼示例 ↗";
   $("lab-demo").onclick = () => navigate(example ? "lab" : "demo");
 
-  if (example) blinkDemo ??= prepareRecord(demo("blink"));
+  if (route === "demo") blinkDemo ??= prepareRecord(demo("blink"));
   openLab(
-    example ? blinkDemo : record,
+    route === "conflict" ? conflictRecord : example ? blinkDemo : record,
     example ? 0 : channel,
     example ? 0 : focus ? focus.peak - 4 : offset,
     { html, dialog, download, focus, shared: example ? null : syncReview },
   );
 }
+$("try-conflict").onclick = $("lab-conflict").onclick = () => {
+  navigate("conflict");
+  document.querySelector('[data-jump="guard-panel"]').click();
+};
 $("try-blink").onclick = () => navigate("demo");
 $("open-lab").onclick = () => navigate("lab");
 $("hero-import").onclick = $("import").onclick = () => importFile();
 function updateJumpLinks() {
-  const links = all(".page:not([hidden]) [data-jump]");
+  const links = all(".page:not([hidden]) [data-jump]:not([hidden])");
   if (!links.length) return;
   const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
   const active = !scrollY ? links[0] : bottom ? links.at(-1) :

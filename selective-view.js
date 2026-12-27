@@ -1,3 +1,5 @@
+import { stft, rhythms, protect } from "./rhythm.js";
+import { showGuard } from "./guard-view.js";
 import { waveScale } from "./scale.js";
 import { detectArtifacts } from "./detector.js";
 import { estimateWindows, gate, localGate, diagnostics } from "./selective.js";
@@ -63,7 +65,7 @@ export function setupSelective({
   flags,
   fs,
   start,
-  common,
+  evidence,
   waves,
   truth,
   inject,
@@ -78,6 +80,11 @@ export function setupSelective({
         end: e.end + start,
       }))
     : flags.filter((e) => e.end > start && e.start < start + 8);
+  const common = evidence.filter(e=>e.others.length);
+  const frames = inject ? [] : stft(input);
+  const candidates = inject ? [] : rhythms(input, frames);
+  document.getElementById("guard-panel").hidden = inject;
+  document.querySelector('[data-jump="guard-panel"]').hidden = inject;
   const paper = el("paper");
   let estimates;
   const baseline = diagnostics(input, input, truth);
@@ -85,7 +92,7 @@ export function setupSelective({
   regional.disabled = inject;
   if (inject) regional.checked = false;
   const warning =
-    (inject ? "注入实验仅评估模拟输入，关闭区域条件。" : "") +
+    (inject ? "注入实验仅评估模拟输入，关闭区域条件和节律保护。" : "") +
     (sourceRate < 125
       ? "已从 " +
         sourceRate +
@@ -101,7 +108,7 @@ export function setupSelective({
     el("sampling").textContent = paper.checked
       ? warning
       : inject
-        ? "注入实验重新检测模拟信号，关闭区域条件。"
+        ? "注入实验重新检测模拟信号，关闭区域条件和节律保护。"
         : "";
     if (paper.checked && !estimates)
       estimates = estimateWindows(
@@ -163,6 +170,17 @@ export function setupSelective({
       outputRate: 100,
       alphaPeakMinDb: 6,
     };
+    if (!inject) {
+      result.guard = protect(input,full,start,evidence,candidates);
+      const g = result.guard;
+      result.report.protection = {
+        version:"NC-guard-1", evidence, candidates, start, sampleRate:100,
+        intervalUnits:"a,b are relative sample offsets [a,b); evidence uses recording seconds",
+        activeSeconds:duration(g.active), conflictSeconds:duration(g.conflict),
+        reviewSeconds:duration(g.review), gated:diagnostics(g.output,input,truth),
+      };
+      showGuard(result,input,full,local,evidence,candidates,frames,start,name);
+    }
     el("duration").textContent =
       "自训 " +
       fmt(seconds, 2) +
@@ -194,6 +212,7 @@ export function setupSelective({
       ["全窗 " + name, all],
       ["自训检测 + " + name, gated],
     ];
+    if (result.guard) rows.push(["节律保护 + " + name, result.report.protection.gated]);
     if (external) rows.push(["论文 TCN + " + name, result.report.paper.gated]);
     el("metrics").innerHTML =
       `<table><thead><tr><th>处理方式</th><th>改动比例 C</th>${truth ? "<th>RRMSE ↓</th>" : ""}<th>Alpha 功率 (μV²)</th><th>Alpha 局部峰</th></tr></thead><tbody>` +

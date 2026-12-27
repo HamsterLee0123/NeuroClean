@@ -130,6 +130,9 @@
                 <i data-icon="sparkles"></i>保真实验室<span>对照 CNN-T / F</span
                 ><i data-icon="arrow-right"></i>
               </button>
+              <button id="try-conflict" class="qc-link">
+                <i data-icon="pulse"></i>慢波冲突示例<span>节律保护</span><i data-icon="arrow-right"></i>
+              </button>
               <button id="switch-segment" class="qc-link" hidden>
                 切换片段<i data-icon="arrow-right"></i>
               </button>
@@ -548,6 +551,7 @@
           <div class="lab-record">
             <b id="lab-name"></b><small id="lab-meta"></small
             ><button class="text-btn" id="lab-demo">试用眨眼示例 ↗</button>
+            <button class="text-btn" id="lab-conflict">慢波冲突示例 ↗</button>
           </div>
           <label>EEG 导联<select id="lab-channel"></select></label>
           <label
@@ -584,7 +588,8 @@
         <div id="lab-results" hidden>
           <div class="jump-links" role="group" aria-label="实验室分区">
             <button data-jump="review-section">波形复核</button>
-            <button data-jump="gate-panel">自训与论文对照</button>
+            <button data-jump="gate-panel">模型对照</button>
+            <button data-jump="guard-panel">节律保护</button>
             <button data-jump="rhythms">频带保真</button>
             <button data-jump="lab-download">导出</button>
           </div>
@@ -646,12 +651,12 @@
               <h3><i data-icon="spectrum"></i>选择性去噪实验</h3>
               <span id="gate-duration" aria-live="polite"></span>
             </div>
-            <p>默认只修复自训检测器标出的时段。开启论文对照后，同一导联、同一去噪模型会并排显示两种处理结果。</p>
+            <p>自训门控仅处理本路标记时段。开启论文对照可并排比较两组波形。下方「节律保护」另用空间与生理证据筛选时段，保留冲突样本。</p>
             <div class="gate-options">
               <label>去噪模型<select id="gate-method"><option value="3">CNN-F</option><option value="2">CNN-T</option></select></label>
               <label><input type="checkbox" id="gate-paper" autocomplete="off"> 加入论文 TCN 对照</label>
               <label id="gate-threshold-wrap" hidden>论文阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
-              <label><input type="checkbox" id="gate-regional"> 仅处理同类区域共同事件的重叠时段</label>
+              <label><input type="checkbox" id="gate-regional"> 仅处理本路与同区其他 EEG 同类命中的重叠时段</label>
             </div>
             <div id="gate-traces" tabindex="0" role="region" aria-label="选择性去噪波形对照"></div>
             <div id="gate-windows"></div>
@@ -667,6 +672,35 @@
               <p>区域条件让两种方法都只处理当前导联命中且与同区至少两路共同标记重叠的时段 [4, 5]。无共同标记时保留原样。借鉴 [8]，在 100 Hz 对照波形上用 5 点余弦过渡。改动比例为相对当前输入的差值范数。此处的门控规则由 NeuroClean 实现。</p>
               <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「研究结果」。</p>
             </details>
+          </article>
+          <article class="card lab-scores" id="guard-panel">
+            <div class="lab-title">
+              <h3><i data-icon="pulse"></i>节律保护 · 实验对照</h3>
+              <span id="guard-summary"></span>
+            </div>
+            <small id="guard-demo" hidden>合成示例 · 约 4.15 秒的眨眼与 0.83 Hz 慢周期重叠，另有约 5.9 秒的 14 Hz 模拟纺锤样爆发。可在右侧切换全窗与保护输出，比较移除分量。</small>
+            <p id="guard-warning" role="status"></p>
+            <div class="lab-title">
+              <h4 id="guard-title"></h4>
+              <select id="guard-source" aria-label="时频图输出"></select>
+            </div>
+            <div id="guard-content">
+              <p class="guard-key"><b>● 冲突复核</b><b>● 证据不足</b><b>● 选择性去噪</b>　灰色保留。决策轨固定显示保护分支，切换输出仅改变下方时频图与指标。</p>
+              <div id="guard-figure" tabindex="0" role="region" aria-label="同步节律与时频图"></div>
+              <small>三图共用输入峰值标尺，超过上限同色显示。1 秒 Hann 窗，步长 0.1 秒，按窗中心定位。两端无完整窗，留白。移除分量为输入减输出，可能包含真实节律。</small>
+              <p id="guard-events"></p>
+              <div class="lab-overflow" id="guard-changes"></div>
+              <small>同一套规则复测，仅描述候选变化。数量相同也可能对应不同事件。8 秒窗不足以判定睡眠阶段。</small>
+              <h4>本路证据与决策</h4>
+              <div class="lab-overflow" id="guard-evidence"></div>
+              <details><summary>查看规则、时间尺度与局限</summary>
+                <p>先检查本路眼电和肌电。相同时间、分区和类型的其他 EEG 与本路比较，区间两端各扩 0.25 秒，限当前窗。眼电用 5 Hz 低通，肌电用 25 Hz 以上残差的平滑绝对值。表中分数为整次单路事件最高分，未经校准。</p>
+                <p>同区 Pearson r 中位数 ≥ 0.65，或首个同类参考达到 0.65，进入处理候选。眼电参考取绝对值。有效参考 |r| &lt; 0.25 时暂停处理。至少需要同区命中或同类参考，均缺失时全部留待复核。缺失参考不能排除污染，共同参考也可能提高相关性。</p>
+                <p>Alpha 候选要求 8 秒 Welch 峰和连续至少 6 帧的局部峰相差不超过 1 Hz，8–13 Hz 占 4–30 Hz 功率超过 45%。慢周期在 0.3–2 Hz 内取 0.8–2 秒完整双相周期，峰峰值至少 75 μV，正负幅度各至少 20 μV。</p>
+                <p>纺锤样候选要求 11–16 Hz、0.5–2 秒完整爆发，约 0.2 秒 RMS 高于 3 μV 和窗内中位数两倍，峰值位于中间 70% 且达到阈值的 1.5 倍。频率由正向过零估计。Alpha 和纺锤样候选允许重叠。眨眼也会触发慢周期规则。</p>
+                <p>任何伪迹与上述候选重叠或证据不足时，保护分支逐点保留。阈值为探索性设置。该分支独立使用所选 CNN，忽略论文阈值和区域勾选，不影响工作台、人工审核及其余基线。临床及专家睡眠事件验证待完成。</p>
+              </details>
+            </div>
           </article>
           <article class="card lab-scores" id="rhythms">
             <div class="lab-title">
@@ -811,12 +845,19 @@
             <div class="lab-questions" role="group" aria-label="选择实验">
               <button data-study="control">无注入对照</button>
               <button data-study="sleep">去噪与分期</button>
+              <button data-study="guard">节律保护</button>
               <button data-study="blink">眨眼实测</button>
               <button data-study="muscle">肌电实测</button>
             </div>
           </div>
           <div id="study-charts"></div>
           <p id="study-conclusion" aria-live="polite"></p>
+          <details id="study-guard" hidden>
+            <summary>分阶段对照与受试者配对区间</summary>
+            <div id="study-guard-table" class="lab-overflow"></div>
+            <p>Sleep-EDF 的 10 人每人每阶段等距抽取 10 个 30 秒片段，各取中央 8 秒，共 200 窗。每窗独立检测，Fpz-Cz 对照水平 EOG，无同区 EEG。无注入时以输入为参照。受控实验在两路同步加入标准差 0.13 秒的高斯脉冲，峰值分别为 ±100 和 ±150 μV，两种极性等权。以注入前 EEG 为参照，天然伪迹仍可能存在。</p>
+            <p>先在个人内取平均，再等权汇总。差值为加入节律保护减去仅用参考证据的结果，括号内为按人配对重采样 10,000 次的 95% 百分位区间。未做多重比较校正。模拟参考同步偏强，结果仅供探索。未使用专家纺锤波或慢波标签。</p>
+          </details>
         </article>
         <article class="card" id="model-table">
           <div class="lab-title">

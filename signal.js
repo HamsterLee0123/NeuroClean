@@ -354,3 +354,21 @@ export function calculateMetrics(data, clean) {
     attenuation: 100 * (1 - Math.sqrt(after / Math.max(before, 1e-20))),
   };
 }
+
+// Counterfactual pair with identical slow cycles and a spindle-like burst.
+export function conflictDemo() {
+  const d = demo("blink");
+  d.name = "慢波与眨眼 · 合成对照";
+  d.sample = "conflict";
+  for (let ch=0;ch<8;ch++) {
+    for(let i=0;i<8*d.fs;i++) {
+      const t=i/d.fs;
+      const slow = t>=2.05 && t<5.65 ? -78*Math.sin(tau*(t-3.25)/1.2) : 0;
+      const spindle = 36*Math.exp(-.5*((t-5.9)/.24)**2)*Math.sin(tau*14*t);
+      const extra = slow + spindle;
+      d.reference[ch][i] += extra;
+      d.channels[ch][i] += extra;
+    }
+  }
+  return d;
+}

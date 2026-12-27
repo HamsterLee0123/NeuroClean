@@ -57,7 +57,13 @@ export function showMontage(root, record, byLead, event, channel, select) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
-    b.title = record.names[i] + (hits.includes(i) ? " · 命中" : " · 未命中");
+    const lane = lanes.get(byLead[i])[event.type];
+    const score = hits.includes(i) ? lane[firstEndingAfter(lane,event.peak)].confidence : null;
+    b.title = record.names[i] + (score == null ? " · 未命中" : " · 命中事件最高分 " + score.toFixed(3));
+    if (score != null) {
+      b.style.background = "color-mix(in srgb,var(--hit) " + (20+80*(score-.5)*2) + "%,var(--tint))";
+      b.style.color = score >= .84 ? "white" : "#19142f";
+    }
     b.setAttribute("aria-label", "查看 " + b.title);
     b.setAttribute("aria-pressed", i === channel);
     b.classList.toggle("hit", hits.includes(i));
@@ -77,7 +83,7 @@ export function showMontage(root, record, byLead, event, channel, select) {
   const caption = document.createElement("small");
   const unmapped = count - layout.filter(Boolean).length;
   caption.textContent = event.peak.toFixed(3) + " s · " +
-    (head.childElementCount > 1 ? "点选电极示意图" : "点名称切换导联") +
+    (head.childElementCount > 1 ? "深浅为单路事件最高分，非概率" : "点名称切换导联") +
     (unmapped ? " · " + unmapped + " 路未参与分区" : "");
   info.append(title, names, caption);
   if (head.childElementCount > 1) root.append(head);

@@ -1,3 +1,4 @@
+import { sleepAudit } from "./model/protection-study.js";
 import { pilot } from "./model/gate-study.js";
 import { referenceList, ris } from "./references.js";
 const el = (key) => document.getElementById("study-" + key);
@@ -112,10 +113,20 @@ function findings(study) {
   const methods = ["bandpass", "T", "F"];
   const chart = (title, rows, format = fmt) =>
     `<div><strong>${title}</strong>${rows.map(([label, value]) =>
-      `<div class="study-bar">${label}<span><i style="width:${100 * value}%"></i></span><b>${format(value)}</b></div>`
+      `<div class="study-bar">${label}<span><i style="width:${100 * value / Math.max(1,...rows.map(r=>r[1]))}%"></i></span><b>${format(value)}</b></div>`
     ).join("")}</div>`;
   const raw = study.raw;
+  const modes = ["输入","全窗","本路","参考","保护"];
+  const rows = Object.entries(sleepAudit).flatMap(([stage,trials])=>trials.map(({means,paired},i)=>
+    `<tr><th>${stage} · ${i?"注入":"无注入"}</th>${means.map(v=>"<td>"+fmt(v)+"</td>").join("")}<td>${paired[0].toFixed(5)} (${paired[1].toFixed(5)}, ${paired[2].toFixed(5)})</td></tr>`));
+  el("guard-table").innerHTML="<table><thead><tr><th>相对误差</th>"+modes.map(m=>"<th>"+m+"</th>").join("")+"<th>保护 − 参考 (95% CI)</th></tr></thead><tbody>"+rows.join("")+"</tbody></table>";
   const experiments = {
+    guard: {
+      question:"减少对睡眠脑电的改动，会留下更多眼电吗？",
+      charts:["N3 无注入 · 相对改动 C","N3 模拟眼电 · 重建误差 RRMSE"].map((title,i)=>
+        chart(title,modes.map((name,j)=>[name,sleepAudit.N3[i].means[j]]))),
+      note:"Sleep-EDF · 10 人，固定 CNN-F。依次比较输入、全窗重建、本路门控、再要求参考支持、再保护候选节律。N3 加入保护后无注入改动下降，但模拟眼电下重建误差增大。改动小不能单独证明保留了神经活动。此项未测试分期。",
+    },
     control: {
       question: "没有额外注入伪迹时，模型改动了多少？",
       charts: [
@@ -135,10 +146,10 @@ function findings(study) {
     blink: {
       question: "两路同时命中，减少了多少误报？",
       charts: [
-        chart("报警中有多少匹配人工标记 · 精确率", [["Fp1",1871/2815],["Fp2",1777/2962],["共同",1758/2448]], percent),
-        chart("人工标记中有多少被找到 · 召回率", [["Fp1",1871/2025],["Fp2",1777/2025],["共同",1758/2025]], percent),
+        chart("报警中有多少匹配人工标记 · 精确率", [["Fp1",1871/2815],["Fp2",1777/2962],["共同",1758/2448],["联合",1732/2403]], percent),
+        chart("人工标记中有多少被找到 · 召回率", [["Fp1",1871/2025],["Fp2",1777/2025],["共同",1758/2025],["联合",1732/2025]], percent),
       ],
-      note: `${link("https://gnan.ece.gatech.edu/eeg-eyeblinks/", "BLINK")} 的 46 段记录含 2,025 次视频人工标记。按中心时刻 ±250 ms 一对一匹配，共同检测命中 1,758 次、误报 690 次、漏报 267 次。与 Fp1 相比减少 254 次误报，也多漏掉 113 次。`,
+      note: `${link("https://gnan.ece.gatech.edu/eeg-eyeblinks/", "BLINK")} 的 46 段记录含 2,025 次视频人工标记。按中心时刻 ±250 ms 一对一匹配，共同检测命中 1,758 次、误报 690 次、漏报 267 次。与 Fp1 相比减少 254 次误报，也多漏掉 113 次。联合规则额外要求两路 5 Hz 低通波形 r ≥ 0.65。命中 1,732、误报 671、漏报 293，误报从每分钟 5.94 降至 5.78，F1 从 0.786 降至 0.782。统计范围为有效 116.17 分钟。仅评估眨眼检测，未评估节律保护。`,
     },
     muscle: {
       question: "识别共同参考后，静息报警减少了吗？",
@@ -154,6 +165,7 @@ function findings(study) {
   const buttons = document.querySelectorAll("[data-study]");
   function show(key) {
     const { question, charts, note } = experiments[key];
+    el("guard").hidden = key !== "guard";
     el("question").textContent = question;
     el("charts").innerHTML = charts.join("");
     el("conclusion").innerHTML = note;

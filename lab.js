@@ -1,3 +1,4 @@
+import { jointEvidence } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
@@ -184,6 +185,7 @@ export function openLab(
     )
     .join("");
   el("name").textContent = record.name;
+  document.getElementById("guard-demo").hidden = record.sample !== "conflict";
   el("meta").textContent =
     record.format + " · " + fs + " Hz · " + record.names.length + " 路";
   el("channel").innerHTML = eeg;
@@ -303,7 +305,8 @@ export function openLab(
         shared = { byLead, events: sharedEvents(byLead, record) };
       }
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
-      const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, common, waves, truth, inject,
+      const evidence = inject ? [] : jointEvidence(record,shared.byLead,ch,start,start+8);
+      const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, evidence, waves, truth, inject,
         base: inject ? "注入前记录" : truth ? "合成干净参考" : "原始输入"});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
@@ -628,6 +631,8 @@ export function openLab(
                   fmt(e.score, 3) +
                   "（阈值 0.5）")
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
+        if (e && selective.guard?.conflict.subarray(Math.round(e.start*100), Math.round(e.end*100)).some(Boolean))
+          el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
         el("actions").hidden = inject || !e;
         const removed = reviewed.reduce(
           (s, v, i) => s + (v - waves[0][i]) ** 2,
@@ -796,7 +801,8 @@ export function openLab(
           "csv",
           [
             "time_s,input_uV,bandpass_uV,CNN_T_uV,CNN_F_uV" +
-              (inject ? ",before_injection_uV" : ",reviewed_uV") + ",selective_uV,gate_active" + (selective.paper ? ",paper_uV,paper_active" : ""),
+              (inject ? ",before_injection_uV" : ",reviewed_uV") + ",selective_uV,gate_active" + (selective.paper ? ",paper_uV,paper_active" : "") +
+              (selective.guard ? ",protected_uV,protected_active,rhythm_candidate,conflict,review_required" : ""),
             ...Array.from(x, (v, i) =>
               [
                 start + i / 100,
@@ -804,6 +810,7 @@ export function openLab(
                 inject ? v : reviewed[i],
                 selective.output[i], selective.active[i],
                 ...(selective.paper ? [selective.paper.output[i], selective.paper.active[i]] : []),
+                ...(selective.guard ? [selective.guard.output[i],selective.guard.active[i],selective.guard.rhythm[i],selective.guard.conflict[i],selective.guard.review[i]] : []),
               ].join(","),
             ),
           ].join("\n"),
@@ -869,6 +876,10 @@ export function openLab(
             document.getElementById("gate-windows").innerHTML.replaceAll("</small>", "</small> · ") + document.getElementById("gate-metrics").innerHTML +
             "<p>" + document.getElementById("gate-sampling").textContent + document.getElementById("gate-note").textContent + "</p>" +
             document.getElementById("gate-panel").querySelector("details").innerHTML +
+            (selective.guard ? "<h2>节律保护 · " + html(document.getElementById("guard-title").textContent) +
+              "</h2><p>" + html(document.getElementById("guard-summary").textContent) + "</p><p>" +
+              html(document.getElementById("guard-warning").textContent) + "</p>" +
+              document.getElementById("guard-content").innerHTML + "<style>.guard-key b:first-child{color:#c23d62}.guard-key b:nth-child(2){color:#b07019}.guard-key b:last-child{color:#13766c}details>*{display:block}</style>" : "") +
             "<h2>参数与局限</h2><p>" +
             notes +
             " 未审核区间保留。重叠时保留优先，拼接采用 4 点余弦渐变，仍可能引入边缘效应。各行指标针对整窗算法输出，不代表人工拼接结果。频带变化不能直接证明神经损伤。</p><h2>参考文献</h2>" + referenceList(true),

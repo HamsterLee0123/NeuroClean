@@ -3484,3 +3484,22 @@ button:disabled {cursor:not-allowed}
 #lab-peaks td {font-variant-numeric:tabular-nums}
 #lab-peaks tbody tr:hover {background:var(--accent-bg)}
 #lab-peak-note {font-size:13px;color:var(--muted);line-height:1.75}
+
+#lab-conflict {font-size:12px;margin-top:4px}
+#guard-panel #guard-source {width:auto;margin:0}
+#guard-panel h4 {margin:14px 0}
+#guard-warning {border-left:3px solid #248579;background:#eff9f7;padding:10px 14px}
+#guard-warning.conflict {border-color:#bd4165;background:#fff2f6;color:#8b2847}
+#guard-figure {overflow-x:auto}
+#guard-figure svg {display:block;min-width:690px}
+.guard-key {display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
+.guard-key b:first-child {color:#bc345a}
+.guard-key b:nth-child(2) {color:#996313}
+.guard-key b:last-child {color:#13766c}
+#guard-events {font:13px/1.8 var(--mono);background:var(--subtle);padding:10px;border-radius:6px}
+#guard-evidence {max-height:285px}
+#guard-evidence td:first-child {text-align:left}
+@media(max-width:570px) {
+  #lab-results .jump-links {display:grid;grid-template-columns:repeat(5,1fr)}
+  #lab-results .jump-links button {padding:5px 0;font-size:11px}
+}

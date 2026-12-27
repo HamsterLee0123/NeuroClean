@@ -60,7 +60,7 @@ export function localGate(input, estimate, events, common, start, regional) {
   return blend(input, estimate, active);
 }
 
-function blend(input, estimate, active) {
+export function blend(input, estimate, active) {
   const output = input.slice();
   for (let i = 0; i < active.length;) {
     if (!active[i]) {
