@@ -1,3 +1,4 @@
+import { prepareECG } from "./cardiac.js";
 import { limits, inspect } from "./quality.js";
 import { readText } from "./text-eeg.js";
 import { readEDF, readBrainVision } from "./biomedical.js";
@@ -78,7 +79,7 @@ export async function readRecording(files, options = {}) {
     data.name = data.segment
       ? file.name.replace(/(\.[^.]+)$/, "_part" + data.segment.number + "$1")
       : file.name;
-    return inspect(data, options);
+    return prepareECG(inspect(data, options), options.ecgName);
   } catch (e) {
     if (e instanceof RangeError || e instanceof TypeError)
       throw Error("文件内容、长度或编码与所选格式不符，请检查文件是否完整。");

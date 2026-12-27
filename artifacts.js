@@ -44,6 +44,8 @@ export function targetProblem(config, record) {
   if (!targets?.length) return "请至少选择一种伪迹。";
   if (targets.some((id) => !artifactTypes.some((type) => type.id === id)))
     return "伪迹类型无效，请重新选择。";
+  if (targets.includes("ecg") && record.cardiac?.changed)
+    return "导入时已校正心电。请取消心电选项，或重新导入原始数据。";
   if (targets.includes("mains")) {
     if (![50, 60].includes(mainsHz)) return "请选择 50 或 60 Hz 的工频。";
     if (record.fs / 2 <= mainsHz)
@@ -190,6 +192,18 @@ function removeMuscleBursts(input, fs) {
   );
 }
 
+export function centerForECG(x, fs) {
+  const baseline = zeroPhase(x, fs, 0.7);
+  let mean = 0;
+  for (let i = 0; i < x.length; i++) {
+    baseline[i] = x[i] - baseline[i];
+    mean += baseline[i];
+  }
+  mean /= x.length;
+  for (let i = 0; i < x.length; i++) baseline[i] -= mean;
+  return baseline;
+}
+
 export function makeArtifactProcessor(record, config) {
   const problem = targetProblem(config, record);
   if (problem) throw Error(problem);
@@ -202,13 +216,8 @@ export function makeArtifactProcessor(record, config) {
     referenceEnergy = 0;
   if (refIndex >= 0 && config.strength > 0) {
     const lead = record.channels[refIndex];
-    const baseline = zeroPhase(lead, fs, 0.7);
-    reference = Float64Array.from(lead, (x, i) => x - baseline[i]);
-    const mean = reference.reduce((sum, x) => sum + x, 0) / lead.length;
-    for (let i = 0; i < lead.length; i++) {
-      reference[i] -= mean;
-      referenceEnergy += reference[i] ** 2;
-    }
+    reference = centerForECG(lead, fs);
+    referenceEnergy = reference.reduce((sum, v) => sum + v * v, 0);
     if (referenceEnergy / lead.length < 1e-10)
       throw Error("所选 ECG 参考近似恒定，请选择有效的同步心电导联。");
   }

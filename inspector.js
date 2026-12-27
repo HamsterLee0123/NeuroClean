@@ -8,13 +8,14 @@ function example() {
     const t = i / 256;
     const sine = (hz) => Math.sin(2 * Math.PI * hz * t);
     const eye = 130 * Math.exp(-0.5 * (((t % 3) - 1.4) / 0.09) ** 2);
+    const ecg = 650 * Math.exp(-0.5 * (((t % 0.91) - 0.24) / 0.02) ** 2);
     lines.push(
       [
         1000 * t,
         10 * sine(10) + eye + 9 * sine(50),
-        8 * sine(11) + 10 * sine(50),
+        8 * sine(11) + 10 * sine(50) - 0.06 * ecg,
         eye,
-        0.65 * Math.exp(-0.5 * (((t % 1) - 0.24) / 0.02) ** 2),
+        ecg / 1000,
         i === 256 ? 1 : i === 1280 ? 2 : 0,
       ].join(","),
     );
@@ -28,7 +29,7 @@ export function countFlags(d) {
 }
 
 export function reportData(d) {
-  const { channels, reference, ...info } = d;
+  const { channels, reference, beforeECG, ...info } = d;
   return {
     ...info,
     samples: channels[0].length,
@@ -111,6 +112,33 @@ export function showInspector({
       scan();
     };
   }
+  function showCardiac(d) {
+    const box = $("cardiac-check");
+    if (!d.cardiacChecks) return;
+    box.hidden = false;
+    const active = d.cardiac;
+    const valid = d.cardiacChecks.some(c => !c.reason);
+    const choice = $("ecg-before");
+    choice.hidden = !editing || !valid;
+    for (const c of d.cardiacChecks) {
+      if (!c.reason) choice.add(new Option("用 " + c.name + " 校正 EEG", c.name));
+    }
+    choice.value = active?.name ?? "";
+    choice.onchange = () => {
+      ecgName = choice.value;
+      scan();
+    };
+    $("cardiac-evidence").textContent = d.cardiacChecks.map(c =>
+      c.name + " · " + (c.reason ?? (c.beats + " 个候选心搏，约 " + c.bpm + " 次/分"))
+    ).join(" ｜ ");
+    $("cardiac-note").textContent = active
+      ? active.changed
+        ? "已用 " + active.name + " 校正 " + active.changed + "/" + active.leads.length + " 路 EEG。下表显示校正后数据，心电参考保留。"
+        : "未发现前后半段均稳定的串扰，全部导联保持原样。"
+      : valid ? "保留原始 EEG。仅在确认是同步心电电压时选择校正。"
+        : "心电筛查未通过，保留全部通道。";
+    $("cardiac-risk").hidden = !valid;
+  }
   function render() {
     const d = result,
       issues = countFlags(d),
@@ -150,6 +178,10 @@ export function showInspector({
       '<div class="qc-types">' +
       counts.map(([k, c]) => "<span>" + k + " × " + c + "</span>").join("") +
       "<small>仅 EEG 参与去噪</small></div>" +
+      '<section id="cardiac-check" hidden><strong>导入前心电校正</strong>' +
+      '<select id="ecg-before" aria-label="导入前心电校正"><option value="">保留原始 EEG</option></select>' +
+      '<span id="cardiac-evidence"></span><span id="cardiac-note"></span>' +
+      '<span id="cardiac-risk">线性回归可能削弱心搏相关脑活动。研究此类信号时请保留原始 EEG。</span></section>' +
       (d.blockers.length
         ? '<p class="dialog-error">' + d.blockers.map(html).join(" ") + "</p>"
         : "") +
@@ -175,6 +207,7 @@ export function showInspector({
         ? "不足 1 秒，未检查工频。"
         : "工频检查最多抽取 16 个 1 秒窗口。") +
       "</p></details>";
+    showCardiac(d);
     for (const b of form.querySelectorAll("[data-table]"))
       b.onclick = () => {
         tab = b.dataset.table;
@@ -199,6 +232,9 @@ export function showInspector({
         const q = d.qc[i],
           kind = d.types[i];
         const flags = [...q.flags, ...q.lines.map((f) => f + " Hz")];
+        const needsReview = flags.length > 0;
+        if (d.cardiac?.leads.some(l => l.name === d.names[i] && l.gain))
+          flags.push("已校正心电");
         const unit = d.units[i],
           from = d.sourceUnits[i];
         rows +=
@@ -228,7 +264,7 @@ export function showInspector({
           "</td><td>" +
           fmt(q.max - q.min) +
           '</td><td class="' +
-          (flags.length ? "qc-alert" : "") +
+          (needsReview ? "qc-alert" : "") +
           '">' +
           (flags.join(" · ") ||
             (kind !== "EEG" ? "保留" : unit === "μV" ? "未见异常" : "待确认")) +
@@ -307,7 +343,7 @@ export function showInspector({
       $("time-wrap").hidden = !d.timeSelectable;
     }
   }
-  let roles, part;
+  let roles, part, ecgName;
   async function scan() {
     controller?.abort();
     const task = new AbortController();
@@ -334,11 +370,13 @@ export function showInspector({
           unit: $("input-unit").value,
           time: $("time-unit").value,
           types: roles,
+          ecgName,
           part,
         },
         signal,
       );
       if (signal.aborted || !form.isConnected) return;
+      if (!d.cardiac) ecgName = undefined;
       result = d;
       showSegments(d);
       render();
@@ -363,6 +401,7 @@ export function showInspector({
     function choose(items, settings = {}) {
       files = Array.from(items);
       roles = settings.types;
+      ecgName = settings.ecgName;
       part = settings.part ?? 1;
       $("segment-panel").hidden = true;
       page = 0;

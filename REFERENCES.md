@@ -112,3 +112,8 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 - [2] Huberty 等，[pipeline.py](https://github.com/lina-usc/pylossless/blob/main/pylossless/pipeline.py) 的 Git blob 为 `f15367a11a1e9ef3556021d99e4d03dda58842d9`。本项目在 [quality.js](quality.js) 实现了其中 `_threshold_volt_std` 的时间维度标准差和上限判断，将伏特换算为微伏并保留相对记录的窗口起点。[MIT 许可](model/PyLossless-LICENSE.txt)。
 - 网站直接读取已转换参数。需要重新转换时，在单独的 Python 环境中安装 Keras 3.11.1、h5py、NumPy 及兼容后端，运行 `python tools/export_tcn.py /path/to/best_tcn_run9.keras`。脚本只接受上面的文件哈希。
 - 移植对照使用 3 个构造波形和 24 个固定随机窗口（每窗 250 点），Keras 3.11.1 的 PyTorch 后端与 JavaScript 输出最大绝对差小于 0.000004 dB。该检查只涉及数值一致性。原研究的 ERP 保留率、分类准确率等均未在本项目中复现。
+
+## 心电参考与验证数据
+
+- [MNE-Python · find_ecg_events](https://mne.tools/stable/generated/mne.preprocessing.find_ecg_events.html) 和 [EOGRegression](https://mne.tools/stable/generated/mne.preprocessing.EOGRegression.html) 分别提供心搏检测和参考通道线性回归的方法背景。NeuroClean 自行实现了 QRS 候选筛查与 ECG 回归，未调用这两个函数。后者主要用于眼电，不能为本项目的心电筛查阈值提供验证。
+- Moody GB, Mark RG. [The impact of the MIT-BIH Arrhythmia Database](https://doi.org/10.1109/51.932724). IEEE Engineering in Medicine and Biology Magazine, 2001, 20(3), 45–50. [MIT-BIH Arrhythmia Database v1.0.0](https://doi.org/10.13026/C2F305) 来自 PhysioNet，按 Open Data Commons Attribution License v1.0 提供。仅使用 100–105 号的首导联和心搏标注进行开发复测，未在仓库分发原始记录。

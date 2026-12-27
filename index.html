@@ -306,6 +306,10 @@
               </div>
               <div id="progress-line" hidden><div></div></div>
               <div id="last-run" hidden></div>
+              <div id="cardiac-state" hidden>
+                <span id="cardiac-status"></span>
+                <label><input id="compare-ecg" type="checkbox" /> 对比心电校正前后</label>
+              </div>
               <div class="view-tools">
                 <div class="segmented" aria-label="信号视图">
                   <button class="selected" data-view="wave" aria-pressed="true">
@@ -421,9 +425,9 @@
               </div>
               <div id="lead-panel" hidden>
                 <div class="lab-title">
-                  <span class="trace-label"><em></em>原始信号</span>
+                  <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
                   <span class="trace-label clean-label" id="lead-clean"
-                    ><em></em>去噪信号</span
+                    ><em></em><span class="output-title">去噪信号</span></span
                   >
                   <select id="lead-source" aria-label="多通道波形内容">
                     <option value="both">叠加对比</option>
@@ -433,14 +437,14 @@
                 </div>
                 <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
                 <small
-                  >每路自动居中、独立缩放，同路原始与去噪共用倍率。点击波形放大。</small
+                  >每路自动居中、独立缩放，同路两条波形共用倍率。点击波形放大。</small
                 >
               </div>
               <div id="axis-hint" hidden></div>
               <div class="plots">
                 <div class="plot-block">
                   <div class="plot-caption">
-                    <span class="trace-label"><em></em>原始信号</span>
+                    <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
                     <select
                       id="wave-axis"
                       aria-label="波形纵轴"
@@ -455,7 +459,7 @@
                 <div class="plot-block">
                   <div class="plot-caption">
                     <span class="trace-label clean-label"
-                      ><em></em>去噪信号</span
+                      ><em></em><span class="output-title">去噪信号</span></span
                     >
                     <span class="unit">μV</span>
                   </div>

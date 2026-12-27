@@ -186,8 +186,9 @@ export function openLab(
     .join("");
   el("name").textContent = record.name;
   document.getElementById("guard-demo").hidden = record.sample !== "conflict";
+  const inputLabel = record.beforeECG ? "心电校正后输入" : "原始输入";
   el("meta").textContent =
-    record.format + " · " + fs + " Hz · " + record.names.length + " 路";
+    record.format + " · " + fs + " Hz · " + record.names.length + " 路 · " + inputLabel;
   el("channel").innerHTML = eeg;
   el("channel").value =
     record.types[channel] === "EEG" ? channel : record.types.indexOf("EEG");
@@ -307,7 +308,7 @@ export function openLab(
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
       const evidence = inject ? [] : jointEvidence(record,shared.byLead,ch,start,start+8);
       const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, evidence, waves, truth, inject,
-        base: inject ? "注入前记录" : truth ? "合成干净参考" : "原始输入"});
+        base: inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
       const overlaps = (local, group) =>
@@ -324,7 +325,7 @@ export function openLab(
         topic = "delta",
         reviewed,
         summary;
-      const base = inject ? "注入前记录" : truth ? "合成干净参考" : "原始输入";
+      const base = inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel;
       const notes =
         "统一到 100 Hz，" +
         (py
@@ -357,7 +358,7 @@ export function openLab(
       const sourceNote =
         (inject
           ? "图中已加入正向模拟眼电，虚线为注入前信号。"
-          : "彩色区域为原始信号上的疑似伪迹。") + "各行共享相同振幅标尺。";
+          : "彩色区域为输入信号上的疑似伪迹。") + "各行共享相同振幅标尺。";
       el("base").textContent = "频带功率相对" + base + " · dB";
       el("band-note").textContent =
         "中线为 0 dB，左减右增。" +
@@ -761,6 +762,7 @@ export function openLab(
       function report() {
         return {
           file: record.name,
+          cardiac: record.cardiac,
           format: record.format,
           fs,
           segment: record.segment,
@@ -831,7 +833,7 @@ export function openLab(
             " · 原始起点 " +
             fmt(record.origin, 4) +
             " s · " +
-            (inject ? "正向眼电注入" : "原记录") +
+            inputLabel + (inject ? " · 正向眼电注入" : "") +
             "</p><h2>同步波形</h2><p>" +
             html(el("source").textContent) +
             "</p>" +

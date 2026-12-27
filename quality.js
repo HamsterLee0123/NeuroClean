@@ -20,10 +20,11 @@ export function inferType(label) {
   )
     return "STIM";
   if (/EOG|^EYE/.test(n)) return "EOG";
-  if (/ECG|EKG/.test(n)) return "ECG";
+  if (/PPG|PULSE|BPM|HEART[ _-]*(?:RATE|BEAT)|^HEART$|(?:^|[ _-])HR(?:$|[ _0-9-])|心率|脉搏|心跳/.test(n)) return "AUX";
+  if (/ECG|EKG|心电/.test(n)) return "ECG";
   if (/EMG/.test(n)) return "EMG";
   if (
-    /^(AUX|EXG|ACC|GYRO|GSR|RESP|TEMP|SPO2|PULSE|PPG|BIP|MISC|SYNC|PHOTO|DC\d|EDA|IBI|BATTERY|SAMPLE INDEX|COUNTER|REF|GND)/.test(
+    /^(AUX|EXG|ACC|GYRO|GSR|RESP|TEMP|SPO2|BIP|MISC|SYNC|PHOTO|DC\d|EDA|IBI|BATTERY|SAMPLE INDEX|COUNTER|REF|GND)/.test(
       n,
     )
   )
@@ -158,6 +159,13 @@ export function highVarianceWindows(x, fs) {
   }
   return starts;
 }
+export function eegQuality(x, fs, rail) {
+  const q = quality(x, fs, rail);
+  q.highSdStartsSec = highVarianceWindows(x, fs);
+  if (q.highSdStartsSec.length)
+    q.flags.push("标准差 >50 μV · " + q.highSdStartsSec.length + " 窗");
+  return q;
+}
 export function inspect(d, options = {}) {
   const { names, channels, fs } = d;
   const n = channels[0]?.length;
@@ -226,16 +234,10 @@ export function inspect(d, options = {}) {
       }
     }
     try {
+      if (type === "EEG" && u) return eegQuality(x, fs, d.rails?.[i]);
       const q = quality(x, fs, d.rails?.[i]);
-      if (type === "EEG" && u) {
-        q.highSdStartsSec = highVarianceWindows(x, fs);
-        if (q.highSdStartsSec.length)
-          q.flags.push("标准差 >50 μV · " + q.highSdStartsSec.length + " 窗");
-      }
-      if (type !== "EEG" || !u) {
-        q.flags = [];
-        q.lines = [];
-      }
+      q.flags = [];
+      q.lines = [];
       return q;
     } catch (e) {
       throw Error(names[i] + " · " + e.message);

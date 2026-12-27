@@ -93,6 +93,29 @@ function notify(text) {
   toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3200);
 }
 let stacked = true;
+function outputSignals() {
+  return clean ?? (record.beforeECG ? record.channels : null);
+}
+function setComparison() {
+  const compare = $("compare-ecg").checked;
+  const input = compare ? "校正前" : record.beforeECG ? "心电校正后" : "原始信号";
+  const output = compare ? "心电校正后" : "去噪信号";
+  all(".input-title").forEach(el => el.textContent = input);
+  all(".output-title").forEach(el => el.textContent = output);
+  const source = $("lead-source");
+  source.value = "both";
+  source.options[1].text = compare ? "仅校正前" : record.beforeECG ? "仅输入" : "仅原始";
+  source.options[2].text = compare ? "仅校正后" : "仅去噪";
+  $("cardiac-state").hidden = !record.beforeECG;
+  $("overlay-note").textContent = record.beforeECG ? "色带基于心电校正后的输入" : "色带沿用原始信号标记";
+  if (record.beforeECG) {
+    const c = record.cardiac;
+    $("cardiac-status").textContent = c.name + " · 已校正 " + c.changed + "/" + c.leads.length +
+      " 路 EEG · " + (compare ? "仅切换显示，分析与导出不变" : "后续分析使用校正后输入");
+  }
+  draw();
+}
+$("compare-ecg").onchange = setComparison;
 function draw() {
   if (!frame)
     frame = requestAnimationFrame(() => {
@@ -105,11 +128,13 @@ function draw() {
       $("lead-pages").hidden = !multi;
       $("lead-panel").hidden = !multi;
       document.querySelector(".plots").hidden = multi;
+      const signals = $("compare-ecg").checked
+        ? { record: { ...record, channels: record.beforeECG }, clean: record.channels }
+        : { record, clean };
       if (multi) {
         $("axis-hint").hidden = true;
         drawLeads({
-          record,
-          clean,
+          ...signals,
           channel,
           offset,
           span: windowSeconds,
@@ -122,8 +147,7 @@ function draw() {
       $("lead-count").textContent =
         "第 " + (channel + 1) + " / " + record.names.length + " 路";
       drawCharts({
-        record,
-        clean,
+        ...signals,
         channel,
         view,
         offset,
@@ -278,6 +302,7 @@ $("sync-save").onclick = () => {
           {
             fs: record.fs,
             origin: record.origin || 0,
+            cardiac: record.cardiac,
             regional,
             channels: record.names.map((name, i) => ({
               name,
@@ -489,8 +514,8 @@ function redrawConfig() {
       const strength = applied.mode === "ica" ? "" : " · " + applied.strength + "%";
       $("last-run").textContent = "当前显示与导出仍为上次结果（" + methodName(applied) + strength + "）。运行去噪后更新。";
     }
-    $("viewer").dataset.status = clean && matches ? "ready" : "pending";
-    setStatus(clean ? (matches ? "去噪完成" : "配置已修改") : "等待处理");
+    $("viewer").dataset.status = (clean ? matches : record.beforeECG) ? "ready" : "pending";
+    setStatus(clean ? (matches ? "去噪完成" : "配置已修改") : record.beforeECG ? "心电已校正" : "等待处理");
   }
 }
 function timeline() {
@@ -544,7 +569,7 @@ function updateMetrics() {
     "aria-label",
     isDemo
       ? "相对于已知干净信号，计算 EEG 通道处理前后的信噪比差值。"
-      : "仅计算 EEG 通道原始信号与处理结果之差的均方根值。",
+      : "仅计算 EEG 通道输入与处理结果之差的均方根值。",
   );
   $("metric-snr").textContent = m
     ? isDemo
@@ -579,7 +604,8 @@ function loadRecord(next, result = null) {
   $("sync-map").replaceChildren();
   record = prepareRecord(next);
   stacked = true;
-  $("lead-source").value = "both";
+  $("compare-ecg").checked = false;
+  setComparison();
 
   const count = countFlags(record);
   $("qc-summary").textContent =
@@ -636,7 +662,7 @@ function loadRecord(next, result = null) {
   $("sample-rate").innerHTML = nice(record.fs) + " <small>Hz</small>";
   $("channel-count").innerHTML = record.names.length + " <small>ch</small>";
   $("duration").innerHTML = nice(duration()) + " <small>s</small>";
-  $("export").disabled = !clean;
+  $("export").disabled = !outputSignals();
   $("run").disabled = false;
   $("mode").disabled = false;
   $("strength").disabled = false;
@@ -672,7 +698,7 @@ function setProcessing(value) {
     $("progress-line").firstElementChild.style.width = "0%";
   }
   $("reset").disabled = $("mode").disabled = $("strength").disabled = value;
-  $("export").disabled = value || !clean;
+  $("export").disabled = value || !outputSignals();
   redrawConfig();
 }
 async function run(save = true) {
@@ -713,7 +739,7 @@ async function run(save = true) {
       const model = config.mode === "neural" ? await loadModel(signal) : null;
       if (signal.aborted) return;
       const payload = {
-        record: { ...source, events: undefined },
+        record: { ...source, events: undefined, beforeECG: undefined },
         config,
         model,
       };
@@ -744,6 +770,10 @@ async function run(save = true) {
       if (signal.aborted) return;
     }
     clean = result.clean;
+    if ($("compare-ecg").checked) {
+      $("compare-ecg").checked = false;
+      setComparison();
+    }
     metrics = result.metrics;
     applied = config;
   } catch (error) {
@@ -976,9 +1006,10 @@ function csvCell(s) {
   );
 }
 async function exportSignals() {
-  if (!clean || busy) return;
-  const data = record,
-    output = clean;
+  const output = outputSignals();
+  if (!output || busy) return;
+  const data = record;
+  const suffix = clean ? "_clean" : "_ecg";
   const tsv = $("export-type").value === "TSV";
   const sep = tsv ? "\t" : ",";
   const parts = [
@@ -989,8 +1020,8 @@ async function exportSignals() {
   try {
     if ($("export-type").value === "EDF+") {
       const blob = await exportEDF(data, output);
-      if (record !== data || clean !== output) return;
-      download(blob, data.name.replace(/\.[^.]+$/, "") + "_clean.edf");
+      if (record !== data || outputSignals() !== output) return;
+      download(blob, data.name.replace(/\.[^.]+$/, "") + suffix + ".edf");
       notify("已导出 16 位 EDF+，记录时间为导出时间。");
       return;
     }
@@ -1013,14 +1044,14 @@ async function exportSignals() {
       parts.push(new Blob(rows));
       if (at + step < output[0].length) {
         await new Promise((r) => setTimeout(r, 0));
-        if (data !== record || clean !== output) return;
+        if (data !== record || outputSignals() !== output) return;
       }
     }
     download(
       new Blob(parts, {
         type: tsv ? "text/tab-separated-values" : "text/csv;charset=utf-8",
       }),
-      data.name.replace(/\.[^.]+$/, "") + "_clean." + (tsv ? "tsv" : "csv"),
+      data.name.replace(/\.[^.]+$/, "") + suffix + "." + (tsv ? "tsv" : "csv"),
     );
     notify(
       data.events.length
@@ -1030,7 +1061,7 @@ async function exportSignals() {
   } catch (error) {
     notify(error.message || "导出失败，请重试。");
   } finally {
-    $("export").disabled = busy || !clean;
+    $("export").disabled = busy || !outputSignals();
   }
 }
 async function readFiles(files, options, signal) {
@@ -1063,6 +1094,7 @@ function importFile(files = [], current = null, initial = {}) {
         const settings = {
           part: Math.min(number + 1, count),
           types: d.types,
+          ecgName: d.cardiac?.name,
           unit,
         };
         $("switch-segment").hidden = false;
@@ -1113,11 +1145,11 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
     "选择去噪方法与强度",
-    "CNN-T 侧重波形重建，CNN-F 加入五频带约束。新版 MLP 学习频谱掩码，旧版 MLP 仅作纯合成基线。新版 MLP 与四种卷积模型均使用 EEGdenoiseNet 实测片段混合训练，适用于至少 2 秒、采样率不低于 100 Hz 的记录。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与原始信号的混合比例。",
+    "CNN-T 侧重波形重建，CNN-F 加入五频带约束。新版 MLP 学习频谱掩码，旧版 MLP 仅作纯合成基线。新版 MLP 与四种卷积模型均使用 EEGdenoiseNet 实测片段混合训练，适用于至少 2 秒、采样率不低于 100 Hz 的记录。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与当前输入的混合比例。",
   ],
   [
     "多通道与共同事件",
