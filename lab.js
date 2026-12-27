@@ -36,7 +36,7 @@ async function localPreprocess(body) {
 for (const [name, [low, high]] of Object.entries(bands))
   el("band").add(new Option(`${name} · ${low}–${high} Hz`, name));
 
-function signedDb(value) {
+function signedValue(value) {
   if (!Number.isFinite(value)) return "—";
   if (Math.abs(value) < 0.005) return "0.00";
   return (value > 0 ? "+" : "") + fmt(value);
@@ -50,10 +50,26 @@ function bandChart(stats) {
       const db = values[i];
       const width = Number.isFinite(db) ? (50 * Math.abs(db)) / limit : 0;
       return `<div><b>${s.method}</b><span><i class="${db < 0 ? "loss" : "gain"}" style="width:${width}%"></i></span>
-      <output>${signedDb(db)}${Number.isFinite(db) ? " dB" : ""}</output></div>`;
+      <output>${signedValue(db)}${Number.isFinite(db) ? " dB" : ""}</output></div>`;
     })
     .join("");
 }
+const peakNote = "括号内为相对当前输入的峰频差。— 表示未检出明显峰。8 秒数据采用 4 秒 Hann 窗，频点间隔 0.25 Hz。取比相距 1–2 Hz 的可用正频率邻带均值高至少 6 dB 的最突出局部峰。不同峰可能交替占优，频差不一定代表同一节律移动。Delta 可提示慢波活动，Alpha 和 Sigma 在 11–13 Hz 重叠，同一峰可能列入两行。确认睡眠纺锤波还要检查时长、波形和导联分布，单个谱峰不能判定睡眠阶段。";
+
+function peakTable(stats) {
+  const rows = Object.entries(bands).map(([name, [low, high]]) => {
+    const cells = stats.map(({ peaks }) => {
+      const peak = peaks[name];
+      if (!peak) return "<td>—</td>";
+      const shift = peak.shiftHz;
+      const change = shift === null ? "" : " (" + signedValue(shift) + ")";
+      return "<td>" + fmt(peak.hz) + change + "</td>";
+    });
+    return `<tr><th scope="row">${name} · ${low}–${high}</th>${cells.join("")}</tr>`;
+  });
+  return `<table><thead><tr><th>频带 · Hz</th>${stats.map(s => "<th>" + s.method + "</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+
 function matrix(stats) {
   const columns = [
     "方法",
@@ -89,7 +105,7 @@ function matrix(stats) {
                     ")"
                   : "") +
                 '">' +
-                (db ? signedDb(v) : fmt(v, 3)) +
+                (db ? signedValue(v) : fmt(v, 3)) +
                 "</td>"
               );
             })
@@ -349,6 +365,8 @@ export function openLab(
             : "没有独立参考，只能比较变化，无法判断真实失真。");
       el("band").onchange = () => bandChart(stats);
       bandChart(stats);
+      el("peaks").innerHTML = peakTable(stats);
+      el("peak-note").textContent = peakNote;
       el("matrix").innerHTML = matrix(stats);
       el("plot").innerHTML = scatter(stats);
       el("methods").textContent = notes;
@@ -752,6 +770,7 @@ export function openLab(
           inject,
           baseline: base,
           refPower,
+          peakNote,
           selective: selective.report,
           channelQuality: record.qc?.[ch] ?? null,
           references,
@@ -814,6 +833,7 @@ export function openLab(
             base +
             "的频带功率变化（dB）</h2>" +
             matrix(stats) +
+            "<h2>候选峰频 · Hz</h2>" + peakTable(stats) + "<p>" + peakNote + "</p>" +
             '<div style="max-width:500px">' +
             scatter(stats) +
             "</div><p>" +

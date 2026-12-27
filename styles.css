@@ -3478,3 +3478,9 @@ button:disabled {cursor:not-allowed}
   #hero-import svg {display:none}
   #gate-traces small {font-size:11px}
 }
+
+#rhythms h4 {margin:20px 0 8px}
+#lab-peaks {margin:8px 0}
+#lab-peaks td {font-variant-numeric:tabular-nums}
+#lab-peaks tbody tr:hover {background:var(--accent-bg)}
+#lab-peak-note {font-size:13px;color:var(--muted);line-height:1.75}

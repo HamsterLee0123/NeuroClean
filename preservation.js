@@ -236,11 +236,11 @@ export function deepDenoise(raw, fs, { mode, strength }) {
 
 // Welch, 4 s periodic Hann windows, 50% overlap. Integrate left-closed bins.
 export function spectrum(x) {
-  const p = new Float64Array(120);
+  const p = new Float64Array(128);
   for (const pos of [0, 200, 400]) {
     const avg = mean(x.subarray(pos, pos + 400));
     const y = x.slice(pos, pos + 400).map((v, i) => (v - avg) * hann(i, 400));
-    for (let k = 4; k < 120; k++) {
+    for (let k = 1; k < p.length; k++) {
       let re = 0,
         im = 0;
       for (let j = 0; j < 400; j++) {
@@ -253,8 +253,31 @@ export function spectrum(x) {
   }
   return p;
 }
+// Same prominence rule as the original Alpha screen. Near DC, omit
+// unavailable bins rather than counting them as zero background.
+export function bandPeak(p, [low, high]) {
+  let best = null;
+  for (let k = low * 4; k < high * 4; k++) {
+    if (p[k] <= 1e-12 || p[k] <= p[k - 1] || p[k] < p[k + 1]) continue;
+    let sum = 0, count = 0;
+    for (let j = 4; j <= 8; j++) {
+      sum += p[k + j];
+      count++;
+      if (k > j) {
+        sum += p[k - j];
+        count++;
+      }
+    }
+    const db = 10 * Math.log10(p[k] / Math.max(1e-12, sum / count));
+    if (db >= 6 && (!best || db > best.db)) best = { hz: k / 4, db };
+  }
+  return best;
+}
+
 export function powers(x) {
-  const p = spectrum(x);
+  return bandPowers(spectrum(x));
+}
+function bandPowers(p) {
   return Object.fromEntries(
     Object.entries(bands).map(([key, [l, h]]) => [
       key,
@@ -338,7 +361,17 @@ export function experiment(x, reference, lo, hi, inject, pythonFilter) {
           : cnn(t, m === 2 ? "T" : "F"),
     );
     const output = inject ? pos : clean,
-      p = powers(output);
+      bins = spectrum(output),
+      p = bandPowers(bins);
+    const peaks = {};
+    for (const [name, range] of Object.entries(bands)) {
+      const peak = bandPeak(bins, range);
+      const input = stats[0]?.peaks[name];
+      peaks[name] = peak && {
+        ...peak,
+        shiftHz: input ? peak.hz - input.hz : null,
+      };
+    }
     waves.push(output);
     const db = Object.fromEntries(
       Object.keys(bands).map((k) => [
@@ -351,6 +384,7 @@ export function experiment(x, reference, lo, hi, inject, pythonFilter) {
     stats.push({
       method: methods[m],
       power: p,
+      peaks,
       db,
       rrmse: truth ? ratio(norm(diff(output, truth)), norm(truth)) : null,
       correlation: truth ? correlation(output, truth) : null,

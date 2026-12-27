@@ -1,5 +1,5 @@
 import { noiseEstimate } from "./noise-tcn.js";
-import { resample, spectrum, powers } from "./preservation.js";
+import { resample, spectrum, powers, bandPeak, bands } from "./preservation.js";
 
 // The trained TCN expects 250 samples, while the lab CNNs operate at 100 Hz.
 export function estimateWindows(raw, fs, start, common) {
@@ -81,16 +81,7 @@ function blend(input, estimate, active) {
 // Compare a local maximum with the mean power in flanks 1–2 Hz away.
 // This is a screening criterion, not a test of the neural origin of a peak.
 export function alphaPeak(x) {
-  const p = spectrum(x);
-  let best = null;
-  for (let k = 32; k < 52; k++) {
-    if (p[k] <= 1e-12 || p[k] <= p[k - 1] || p[k] < p[k + 1]) continue;
-    let side = 0;
-    for (let j = 4; j <= 8; j++) side += (p[k - j] + p[k + j]) / 10;
-    const db = 10 * Math.log10(p[k] / Math.max(1e-12, side));
-    if (db >= 6 && (!best || db > best.db)) best = { hz: k / 4, db };
-  }
-  return best;
+  return bandPeak(spectrum(x), bands.Alpha);
 }
 
 export function diagnostics(signal, input, truth) {
