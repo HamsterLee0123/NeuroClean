@@ -3093,11 +3093,17 @@ dialog:has(#ica-review) {
   height: 26px;
   font-size: 19px;
 }
+#lead-scroll {
+  overflow-y: auto;
+  margin: 6px 0;
+  scroll-behavior: auto;
+}
 #lead-plot {
+  position: sticky;
+  top: 0;
   display: block;
   width: 100%;
   cursor: zoom-in;
-  margin: 6px 0;
 }
 #lead-panel small {
   font-size: 11px;

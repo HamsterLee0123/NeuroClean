@@ -368,6 +368,7 @@
                     <option value="4">4 路</option>
                     <option value="8" selected>8 路</option>
                     <option value="16">16 路</option>
+                    <option value="all" id="lead-all">全部通道</option>
                   </select>
                   <button
                     id="lead-next"
@@ -390,7 +391,11 @@
                     <option value="clean">仅去噪</option>
                   </select>
                 </div>
-                <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
+                <div id="lead-scroll" tabindex="-1" role="region" aria-label="多通道波形">
+                  <div id="lead-track">
+                    <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
+                  </div>
+                </div>
                 <small
                   >每路自动居中、独立缩放，同路两条波形共用倍率。点击波形放大。</small
                 >

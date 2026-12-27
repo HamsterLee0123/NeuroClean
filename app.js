@@ -574,6 +574,9 @@ function loadRecord(next, result = null) {
   drawOverview($("event-strip"), []);
   $("sync-map").replaceChildren();
   record = prepareRecord(next);
+  $("lead-all").textContent = "全部 " + record.names.length + " 路";
+  $("lead-scroll").scrollTop = 0;
+  delete $("lead-plot").dataset.selected;
   stacked = true;
   $("compare-ecg").checked = false;
   setComparison();
@@ -1133,7 +1136,7 @@ $("guides").innerHTML = [
   ],
   [
     "多通道与共同事件",
-    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。密集电极图显示高分导联，点击「全部电极」可按名称、区域或命中状态查找。位置按常见电极名示意，无定位导联保留在列表。颜色表示事件分数，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
+    "时域默认叠放 8 路。选择「全部」可上下滚动浏览所有通道，点击波形放大单路。切换显示数量不影响导入、处理或导出。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。密集电极图显示高分导联，点击「全部电极」可按名称、区域或命中状态查找。位置按常见电极名示意，无定位导联保留在列表。颜色表示事件分数，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
   ],
   [
     "本机 ICA 复核",
@@ -1300,6 +1303,7 @@ $("lead-toggle").onclick = () => {
   hover = null;
   draw();
 };
+$("lead-scroll").onscroll = draw;
 $("lead-size").onchange = $("lead-source").onchange = draw;
 function chooseLead(i) {
   $("channel").value = String(i);
@@ -1308,6 +1312,7 @@ function chooseLead(i) {
 for (const step of [-1, 1]) {
   $(step < 0 ? "lead-prev" : "lead-next").onclick = () => {
     const n = Number($("lead-size").value);
+    if (!n) return;
     chooseLead((Math.floor(channel / n) + step) * n);
   };
 }

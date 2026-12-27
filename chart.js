@@ -244,29 +244,49 @@ export function drawLeads({
   detection,
 }) {
   const el = (id) => document.getElementById("lead-" + id);
-  const size = Number(el("size").value),
-    start = Math.floor(channel / size) * size;
-  const total = record.names.length,
-    end = Math.min(total, start + size),
-    leads = Array.from({ length: end - start }, (_, i) => start + i);
-  if (detection)
+  const total = record.names.length;
+  const all = el("size").value === "all";
+  const size = all ? total : Number(el("size").value);
+  const pitch = size > 8 ? 36 : Math.max(52, Math.floor(400 / size));
+  const canvas = el("plot"), scroll = el("scroll");
+
+  // Keep a single viewport-sized canvas even at 256 channels and high DPI.
+  const visible = all && total > 16
+    ? Math.min(total, Math.max(6, Math.floor(window.innerHeight * 0.55 / pitch)))
+    : size;
+  const scrolling = all && total > visible;
+  scroll.tabIndex = scrolling ? 0 : -1;
+  scroll.style.maxHeight = scrolling ? (visible * pitch + 26) + "px" : "";
+  el("track").style.height = scrolling ? (total * pitch + 26) + "px" : "";
+  let start = Math.floor(channel / size) * size;
+  if (scrolling) {
+    start = Math.max(0, Math.min(total - visible, Math.round(scroll.scrollTop / pitch)));
+    const outside = channel < start || channel >= start + visible;
+    if (outside && canvas.dataset.selected !== String(channel)) {
+      start = Math.min(total - visible, Math.max(0, channel - Math.floor(visible / 2)));
+      scroll.scrollTop = start * pitch;
+    }
+    canvas.dataset.selected = channel;
+  } else {
+    delete canvas.dataset.selected;
+  }
+  const end = Math.min(total, start + visible);
+  const leads = Array.from({ length: end - start }, (_, i) => start + i);
+  if (detection && !all)
     for (const type of ["EOG", "ECG"]) {
       const i = record.types.indexOf(type);
       if (i >= 0 && !leads.includes(i)) leads.push(i);
     }
   const rows = leads.length;
   const eeg = record.types.filter((t) => t === "EEG").length;
-  el("count").textContent = `${start + 1}–${end} / ${total} 路 · ${eeg} EEG`;
-  el("prev").disabled = start === 0;
-  el("next").disabled = end === total;
+  el("count").textContent = (scrolling ? "上下滚动 · " : "") + `${start + 1}–${end} / ${total} 路 · ${eeg} EEG`;
+  el("prev").disabled = all || start === 0;
+  el("next").disabled = all || end === total;
   el("source").hidden = !clean;
   const source = clean ? el("source").value : "raw";
   el("clean").hidden = source === "raw";
   el("panel").querySelector(".trace-label").hidden = source === "clean";
-  const canvas = el("plot"),
-    width = canvas.clientWidth;
-  const pitch = size === 16 ? 36 : Math.max(52, Math.floor(400 / size)),
-    height = pitch * rows + 26;
+  const width = canvas.clientWidth, height = pitch * rows + 26;
   const left = width < 450 ? 65 : 96,
     w = width - left - 8,
     ratio = Math.min(devicePixelRatio || 1, 2);
