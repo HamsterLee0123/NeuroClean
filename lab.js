@@ -14,6 +14,9 @@ import {
   experiment,
   markers,
   review,
+  reviewedPatch,
+  cnn,
+  powers,
 } from "./preservation.js";
 
 const el = (id) => document.getElementById("lab-" + id);
@@ -171,7 +174,7 @@ export function openLab(
   record,
   channel,
   offset,
-  { html, dialog, download, shared, focus: initialFocus },
+  { html, dialog, download, shared, onConfirm, focus: initialFocus },
 ) {
   const key = (session = {}),
     fs = record.fs,
@@ -196,6 +199,7 @@ export function openLab(
 
   el("engine").value = "browser";
   el("mode").value = "native";
+  el("repair").value = "3";
   el("send").disabled = true;
   el("run").disabled = false;
   el("status").textContent = "";
@@ -311,6 +315,17 @@ export function openLab(
         base: inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
+      const outputs = [...waves.slice(1), ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
+      const names = [...methods.slice(1), "MLP", "1D-CNN", "U-Net"];
+      const keys = Object.keys(bands);
+      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>" +
+        keys.join("</th><th>") + "</th></tr></thead><tbody>" + outputs.map((y, i) => {
+          const power = powers(y);
+          return "<tr><th>" + names[i] + "</th>" + keys.map(k => {
+            const base = stats[0].power[k];
+            return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
+          }).join("") + "</tr>";
+        }).join("") + "</tbody></table>";
       const overlaps = (local, group) =>
         local.type === (group.type === "blink" ? "疑似眼电" : "疑似肌电") &&
         Math.round((start + local.start) * fs) <= Math.round(group.peak * fs) &&
@@ -339,7 +354,7 @@ export function openLab(
         spectralWeight +
         "）。" +
         version +
-        " 使用 EEGdenoiseNet 的眼电、肌电混合片段和无注入片段训练。训练时用 1 秒谱窗。本页用 Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。人工复核标记来自未注入的原信号。注入实验中的选择性去噪会重新检测模拟输入。检测分数未校准，不能视为概率。无有效分母时显示 —。";
+        " 使用 BLINK、BREAD 实录，传统方法估计目标，缺少独立干净真值。训练时用 1 秒谱窗。本页用 Welch 4 秒 Hann 窗、50% 重叠。Delta / Theta / Alpha / Sigma / Beta 分别为 1–4 / 4–8 / 8–13 / 11–16 / 13–30 Hz。C = ‖D(x)−x‖/‖x‖，R = ‖D(x+a)−D(x−a)‖/(2‖a‖)。a 为第 3–5 秒局部 0 dB 模拟眼电脉冲。人工复核标记来自未注入的原信号。注入实验中的选择性去噪会重新检测模拟输入。检测分数未校准，不能视为概率。无有效分母时显示 —。";
       el("prev").disabled = first === 0;
       el("next").disabled = first + n >= record.channels[0].length;
       el("slider").value = start;
@@ -613,8 +628,8 @@ export function openLab(
             .join("") || "<p>此窗未检测到可疑区间。可切换导联或时间窗。</p>";
         const e = events[selected];
         const group = e
-          ? (focus && overlaps(e, focus) ? focus : inWindow.find(g => overlaps(e, g)))
-          : focus || inWindow[0];
+          ? (focus && !focus.local && overlaps(e, focus) ? focus : inWindow.find(g => overlaps(e, g)))
+          : (focus?.local ? null : focus) || inWindow[0];
         showMontage(el("map"), record, shared.byLead, group, ch, i => {
           el("channel").value = i;
           run(group);
@@ -634,7 +649,42 @@ export function openLab(
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
         if (e && selective.guard?.conflict.subarray(Math.round(e.start*100), Math.round(e.end*100)).some(Boolean))
           el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
+        const warning = shared.warnings?.find(w => w.channel === ch);
+        if (warning && !inject)
+          el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
+            "%，已暂停肌电定位。请核查持续高频来源。";
         el("actions").hidden = inject || !e;
+        el("write").hidden = !onConfirm || inject || e?.score == null;
+        if (!el("write").hidden) {
+          const a = Math.round(e.start * 100), b = Math.round(e.end * 100);
+          const guard = selective.guard;
+          const conflict = guard.conflict.subarray(a, b).some(Boolean);
+          const supported = evidence.filter(row =>
+            row.type === (e.type === "疑似眼电" ? "blink" : "muscle") &&
+            row.start < start + e.end && row.end > start + e.start);
+          const weak = !supported.length || supported.some(row => !row.supported);
+          const risk = weak || conflict;
+          const overlap = events.some((other, i) => i !== selected && decisions[i] != null &&
+            other.start < e.end && other.end > e.start);
+          el("range").textContent = title + " · " + stamp(e) + " · 仅写入此段";
+          el("caution").textContent = (weak ? "部分时段缺少空间或参考支持。" : "有同区或独立参考支持。") +
+            (conflict ? "与候选节律重叠，建议保留。" : "") +
+            (overlap ? "请先撤销重叠的复核决定。" : "仅 CNN-F 预览可写入。");
+          el("check").hidden = !risk;
+          el("override").checked = false;
+          function syncConfirm() {
+            el("confirm").disabled = overlap || decisions[selected] !== 3 ||
+              el("repair").value !== "3" || (risk && !el("override").checked);
+          }
+          el("repair").onchange = el("override").onchange = syncConfirm;
+          syncConfirm();
+          el("confirm").onclick = () => {
+            if (session !== key || id !== runId || el("confirm").disabled) return;
+            const { from, to, samples } = reviewedPatch(raw, fs, waves, e);
+            onConfirm(record, { ch, from: first + from, to: first + to,
+              type: e.type === "疑似眼电" ? "blink" : "muscle", conflict, weak }, samples);
+          };
+        }
         const removed = reviewed.reduce(
           (s, v, i) => s + (v - waves[0][i]) ** 2,
           0,
@@ -785,7 +835,7 @@ export function openLab(
           stats,
           notes,
           detectors:
-            "眼电与肌电使用 EEGdenoiseNet 半合成数据训练的逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
+            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
           regionalEvents: common,
           events: events.map((e, i) => ({
             ...e,

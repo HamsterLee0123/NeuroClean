@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { detectArtifacts } from "../detector.js";
 import { jointEvidence } from "../joint.js";
-import { cnn } from "../preservation.js";
+import { cnn, powers } from "../preservation.js";
 import { localGate } from "../selective.js";
 import { rhythms, protect } from "../rhythm.js";
 
@@ -25,9 +25,11 @@ function trial([eeg, eog], sign) {
   const guarded = protect(x, full, 0, evidence, rhythms(x)).output;
   const energy = eeg.reduce((s, v) => s + v * v, 0);
   if (!energy) throw Error("No baseline energy");
-  return [x, full, local, joint, guarded].map((y) =>
+  const baseline = powers(Float64Array.from(eeg)).Delta;
+  return [x, full, local, joint, guarded].map((y) => [
     Math.sqrt(y.reduce((s, v, i) => s + (v - eeg[i]) ** 2, 0) / energy),
-  );
+    10 * Math.log10(powers(y).Delta / baseline),
+  ]);
 }
 console.log(
   JSON.stringify(

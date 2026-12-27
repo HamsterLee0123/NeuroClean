@@ -31,9 +31,6 @@
               alt=""
             />保真实验室
           </button>
-          <button class="nav-item" data-page="research">
-            <i data-icon="spectrum"></i>研究结果
-          </button>
           <button class="nav-item" data-page="history">
             <img
               src="./assets/folder.png"
@@ -155,41 +152,31 @@
                   <i data-icon="reset"></i>
                 </button>
               </div>
-              <div class="mode-families" role="group" aria-label="去噪方式">
-                <button type="button" data-family="general" aria-pressed="true">
-                  通用去噪
-                </button>
-                <button
-                  type="button"
-                  data-family="targeted"
-                  aria-pressed="false"
-                >
-                  按伪迹处理
-                </button>
+              <div class="mode-families" role="group" aria-label="处理方式">
+                <button data-method="review">推荐处理</button>
+                <button data-method="bandpass" id="basic">基础预处理</button>
               </div>
-              <label class="field-label general-method" for="mode"
-                >处理模型</label
-              >
-              <div class="select-wrap general-method">
-                <i data-icon="cpu"></i
-                ><select id="mode">
-                  <optgroup label="NeuroClean 研究模型">
-                    <option value="F">CNN-F · 频谱约束</option>
-                    <option value="T">CNN-T · 时域重建</option>
-                    <option value="mlp">MLP · 频谱掩码</option>
-                  </optgroup>
-                  <optgroup label="多通道成分分离">
-                    <option value="ica">ICA · 本机 MNE</option>
-                  </optgroup>
-                  <optgroup label="对照方法">
-                    <option value="cnn">1D-CNN · 实验</option>
-                    <option value="unet">1D U-Net · 实验</option>
-                    <option value="bandpass">基础带通滤波</option>
-                    <option value="neural">旧版 MLP · 纯合成</option>
-                  </optgroup>
-                  <option value="targeted" hidden>按伪迹处理</option></select
-                ><i data-icon="chevron"></i>
+              <div id="review-card">
+                <strong id="review-note" role="status"></strong>
+                <p id="review-warning" hidden></p>
+                <p>先看伪迹证据与节律冲突，再预览 CNN-F。确认后只改当前导联的选中片段。</p>
+                <button class="text-btn" id="open-research">查看模型对照 ↗</button>
               </div>
+              <div id="basic-tools" hidden>
+                <div class="mode-families">
+                  <button data-method="bandpass">带通滤波</button>
+                  <button data-method="targeted">工频与伪迹</button>
+                </div>
+                <p id="basic-note"></p>
+                <button id="check-leads" class="text-btn">检查坏导联 ↗</button>
+              </div>
+              <details id="expert-tools">
+                <summary>专家处理</summary>
+                <div class="mode-families">
+                  <button data-method="ica">ICA 复核</button>
+                  <button data-method="ecg">ECG 回归</button>
+                </div>
+              </details>
               <div id="ica-guide" hidden>
                 <p>
                   从当前时间起取最多 120 秒、300 万点（靠近末尾会前移），在 1 Hz
@@ -209,40 +196,8 @@
                   打开 http://127.0.0.1:3000/
                 </details>
               </div>
-              <div id="deep-guide" hidden>
-                <strong id="model-origin"></strong>
-                <p id="model-detail"></p>
-                <p id="deep-limit" role="status"></p>
-                <details>
-                  <summary>查看模型测试结果</summary>
-                  <p>
-                    配对测试 · 0 dB 输入，满强度，每类
-                    <span id="deep-count"></span> 对。按片段划分。
-                  </p>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>伪迹</th>
-                        <th>RRMSE</th>
-                        <th>CC</th>
-                        <th>ΔSNR</th>
-                        <th>PSD 误差</th>
-                      </tr>
-                    </thead>
-                    <tbody id="deep-scores"></tbody>
-                  </table>
-                  <p>
-                    ΔSNR 单位为 dB，PSD
-                    误差为功率谱相对均方根误差。表中为离线基准，与你导入的数据无关。
-                  </p>
-                  <p id="deep-sleep"></p>
-                  <button id="open-research" class="text-btn">
-                    比较全部模型 ↗
-                  </button>
-                </details>
-              </div>
               <fieldset id="target-options" hidden>
-                <legend>选择伪迹，可多选</legend>
+                <legend id="target-legend">选择伪迹，可多选</legend>
                 <div id="target-list" class="target-list"></div>
                 <label id="mains-option" class="target-parameter" hidden
                   >电网基频
@@ -275,7 +230,7 @@
               />
               <div class="range-ends"><span>轻度</span><span>强力</span></div>
               <button class="primary-btn" id="run">
-                <i data-icon="sparkles"></i><span>运行 AI 去噪</span
+                <i data-icon="sparkles"></i><span>复核候选片段</span
                 ><i data-icon="arrow-right"></i>
               </button>
               <button class="outline-btn" id="cancel-run" hidden>取消处理</button>
@@ -592,7 +547,9 @@
         <div id="lab-results" hidden>
           <div class="jump-links" role="group" aria-label="实验室分区">
             <button data-jump="review-section">波形复核</button>
-            <button data-jump="gate-panel">模型对照</button>
+            <button data-jump="lab-models">模型对比</button>
+            <button data-jump="gate-panel">门控研究</button>
+            <button id="downstream">下游验证 ↗</button>
             <button data-jump="guard-panel">节律保护</button>
             <button data-jump="rhythms">频带保真</button>
             <button data-jump="lab-download">导出</button>
@@ -633,15 +590,21 @@
                   >修复方法<select id="lab-repair">
                     <option value="1">带通</option>
                     <option value="2">CNN-T</option>
-                    <option value="3">CNN-F</option>
+                    <option value="3" selected>CNN-F</option>
                   </select></label
                 >
                 <div>
                   <button class="outline-btn" id="lab-keep">保留原样</button
                   ><button class="primary-btn" id="lab-apply">
-                    仅修复此段
+                    预览此段
                   </button>
                 </div>
+              </div>
+              <div id="lab-write" hidden>
+                <strong id="lab-range"></strong>
+                <p id="lab-caution"></p>
+                <label id="lab-check"><input type="checkbox" id="lab-override"> 已复核风险，仍处理此段</label>
+                <button class="primary-btn" id="lab-confirm">确认写入工作台</button>
               </div>
               <small id="lab-impact"></small>
               <div class="lab-title">
@@ -650,6 +613,12 @@
               </div>
             </article>
           </div>
+          <article class="card lab-scores" id="lab-models">
+            <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
+            <p>相对本窗输入的功率变化（dB）。负值表示功率下降。改动小不代表去噪好。</p>
+            <div class="lab-overflow" id="lab-comparison"></div>
+            <small>CNN-T 与 CNN-F 使用相同的一维残差卷积结构。T 优化波形均方误差，F 另加 0.05 × 五频带对数功率误差。下方的逻辑回归与论文 TCN 负责判断污染，去噪由 CNN 完成。</small>
+          </article>
           <article class="card lab-scores" id="gate-panel">
             <div class="lab-title">
               <h3><i data-icon="spectrum"></i>选择性去噪实验</h3>
@@ -657,7 +626,7 @@
             </div>
             <p>自训门控仅处理本路标记时段。开启论文对照可并排比较两组波形。下方「节律保护」另用空间与生理证据筛选时段，保留冲突样本。</p>
             <div class="gate-options">
-              <label>去噪模型<select id="gate-method"><option value="3">CNN-F</option><option value="2">CNN-T</option></select></label>
+              <label>去噪模型<select id="gate-method"><option value="3" selected>CNN-F</option><option value="2">CNN-T</option></select></label>
               <label><input type="checkbox" id="gate-paper" autocomplete="off"> 加入论文 TCN 对照</label>
               <label id="gate-threshold-wrap" hidden>论文阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
               <label><input type="checkbox" id="gate-regional"> 仅处理本路与同区其他 EEG 同类命中的重叠时段</label>
@@ -670,11 +639,11 @@
             <small id="gate-note"></small>
             <details>
               <summary>两套参数的训练来源与判断规则</summary>
-              <p><b>NeuroClean 自训</b> · EEGdenoiseNet 半合成数据。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
+              <p><b>NeuroClean 自训</b> · BLINK 与 BREAD 实录。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
               <p><b>论文对照</b> · TCN 来自 Shaikh 等 [7] 的 MIT 开源权重，输入为 125 Hz、250 点标准化波形。噪信比单位为 dB，越大表示估计污染越强，不代表概率。模型训练范围为 −10 至 +10 dB，输出可能超出范围。默认 0 dB 为探索性设置，尚未做设备校准。任一头达到阈值即处理该 2 秒窗。</p>
               <p>作者用 EEGdenoiseNet 配对混合信号。原始权重文件记录 Adam、两路 Huber 损失，眼电与肌电权重为 1.2 和 1.0。<a href="https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py" target="_blank" rel="noreferrer">作者训练脚本 ↗</a> 默认最多 60 轮、批量 256，按验证损失早停。第 9 次运行的实际轮数和样本划分尚未确认。</p>
               <p>区域条件让两种方法都只处理当前导联命中且与同区至少两路共同标记重叠的时段 [4, 5]。无共同标记时保留原样。借鉴 [8]，在 100 Hz 对照波形上用 5 点余弦过渡。改动比例为相对当前输入的差值范数。此处的门控规则由 NeuroClean 实现。</p>
-              <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「研究结果」。</p>
+              <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「使用指南」。</p>
             </details>
           </article>
           <article class="card lab-scores" id="guard-panel">
@@ -746,29 +715,6 @@
                   <p id="lab-methods"></p>
                 </details>
                 <details>
-                  <summary>训练与留出测试 · NC-TF-2</summary>
-                  <small
-                    >以下为 2
-                    秒单次前向预测基准。研究结果页使用重叠分窗，数值有所不同。两模型同结构、同初始化，各训练
-                    45 轮，按验证集时域误差选择权重。</small
-                  >
-                  <p>EEGdenoiseNet · 0 dB，每类 452 对</p>
-                  <small
-                    >眼电 RRMSE（CNN-T / CNN-F）为 0.371 / 0.376，Delta
-                    功率绝对误差为 2.365 / 2.082 dB。</small
-                  >
-                  <small
-                    >肌电 RRMSE 为 0.582 / 0.584，Delta 功率绝对误差为 3.023 /
-                    2.535 dB。</small
-                  >
-                  <p>Sleep-EDF · 10 人跨受试者五折</p>
-                  <small
-                    >原始信号分期 Macro-F1 为 0.675。固定分期器得到 0.362 /
-                    0.359，分别用去噪后的训练集重训分期器得到 0.643 /
-                    0.636。频带误差降低未带来更高的分期分数。</small
-                  >
-                </details>
-                <details>
                   <summary>相关研究</summary>
                   <p>
                     <a
@@ -836,101 +782,83 @@
           </div>
         </div>
       </section>
-      <section id="research-page" class="page" hidden>
-        <div class="jump-links" role="group" aria-label="研究分区">
-          <button data-jump="study-findings">核心结果</button>
-          <button data-jump="model-table">模型对照</button>
-          <button data-jump="study-pilot">门控实验</button>
-          <button data-jump="study-references">参考文献</button>
-        </div>
-        <article class="card" id="study-findings">
-          <div class="lab-title">
-            <h2 id="study-question"></h2>
-            <div class="lab-questions" role="group" aria-label="选择实验">
-              <button data-study="control">无注入对照</button>
-              <button data-study="sleep">去噪与分期</button>
-              <button data-study="guard">节律保护</button>
-              <button data-study="blink">眨眼实测</button>
-              <button data-study="muscle">肌电实测</button>
-            </div>
+      <section id="guide-page" class="page" hidden>
+        <div class="guides" id="guides"></div>
+        <details id="research-page" class="card guide-card">
+          <summary>机器学习方法与研究结果 <span>NC-Real-1</span></summary>
+          <div class="jump-links" role="group" aria-label="研究分区">
+            <button data-jump="study-methods">算法与公式</button>
+            <button data-jump="model-table">留出测试</button>
+            <button data-jump="study-findings">睡眠验证</button>
+            <button data-jump="study-references">参考文献</button>
           </div>
-          <div id="study-charts"></div>
-          <p id="study-conclusion" aria-live="polite"></p>
-          <details id="study-guard" hidden>
-            <summary>分阶段对照与受试者配对区间</summary>
+          <article id="study-methods" class="card">
+            <h2>哪些片段值得处理？</h2>
+            <p>自训模型只用实录。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
+            <div class="method-grid">
+              <section><h3>01　逻辑回归 · 标记疑似伪迹</h3>
+                <code>s = 1 / (1 + exp(−b − wᵀf))</code>
+                <p>两个分类器每约 125 ms 各算一次，分数 ≥ 0.5 时标记，可同时命中。眼电按距人工标注中心 ±150 ms 赋标签。肌电沿用 4 秒任务标签，不能确定每次肌电的起止时间。</p>
+                <details><summary>8 个特征与实际权重</summary>
+                  <p>依次为慢波相对两端连线的平均偏差、中心较小侧落差、两端差、高频绝对均值、RMS、峰值、65% 分位数。前七项取 ln(1+x)，第八项为第四项减去其全段 30% 分位数。慢波取 5 Hz 低通，高频取输入减 25 Hz 低通。</p>
+                  <div id="study-weights"></div>
+                  <p>L2 正则，C = 1，最多 500 次迭代。肌电按类别频数反向加权。输出未经概率校准。至少 8 秒且肌电命中覆盖 ≥80% 时，该导联暂停肌电定位，眼电仍独立判断。此探索性规则源于 BLINK 跨设备检查，可能漏掉持续肌电，未独立验证。</p>
+                </details>
+              </section>
+              <section><h3>02　CNN-F · 预测要移除的成分</h3>
+                <code>ŷ = x − CNN(x)<br>L<sub>T</sub> = mean((ŷ − y)²)<br>L<sub>F</sub> = L<sub>T</sub> + 0.05 × mean<sub>b</sub> |ln P<sub>b</sub>(ŷ) − ln P<sub>b</sub>(y)|</code>
+                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。y 是传统方法估计的参考，无法当作同一时刻的无噪真值。</p>
+                <details><summary>卷积参数与频带</summary>
+                  <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。训练功率用 1 秒 Hann 窗，步长 0.5 秒，功率下限 10⁻⁶。</p>
+                  <p>Delta 1–4、Theta 4–8、Alpha 8–13、Sigma 11–16、Beta 13–30 Hz，左闭右开。Alpha 与 Sigma 有重叠。</p>
+                </details>
+              </section>
+              <section><h3>03　对照模型 · 比较重建方法</h3>
+                <code>m = sigmoid(MLP(ln(1 + |X|)))<br>ŷ = IFFT(m ⊙ X)</code>
+                <p>MLP 给每个频点预测保留比例，256 点 FFT，网络宽度 129→32→16→129。轻量 1D-CNN 与 U-Net 都估计残差，前者用膨胀卷积，后者经两次降采样与跳跃连接恢复时间细节。</p>
+                <details><summary>卷积与外部 TCN 参数</summary>
+                  <p>轻量 CNN 和 U-Net 各 5 层，隐藏通道 6，核长 9。CNN 膨胀率为 1、2、4、2、1，U-Net 用两倍平均池化和最近邻上采样。二者及 MLP 优化波形 MSE。</p>
+                  <p>论文 TCN [7] 仅作可选外部检测对照。作者使用 EEGdenoiseNet 混合信号，未用于自训或确认写入。输入 125 Hz × 2 秒，6 个 32 通道残差块，核长 5，膨胀率 1 至 32 逐层翻倍。眼电或肌电估计噪信比达到阈值才开门，默认 0 dB。</p>
+                </details>
+              </section>
+              <section><h3>04　空间证据与节律保护</h3>
+                <code>G = A × S × (1 − R)<br>y<sub>gate</sub> = x + fade(G) × (ŷ − x)</code>
+                <p>实验门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。工作台由人决定，确认后只写入该导联该段的 CNN-F 残差，边界余弦渐变。</p>
+                <details><summary>相关阈值、ICA 与心电回归</summary>
+                  <p>同区同步导联相关中位数 ≥ 0.65 且无低相关参考（|r| &lt; 0.25），或独立参考相关 ≥ 0.65（眼电取绝对值）。检查 Alpha、慢周期和纺锤样候选。共同事件需同区至少两路同时命中，不能推断所有电极都受污染。</p>
+                  <p>专家工具可在本机用 MNE FastICA 分离 S = WX，最多 12 个成分。复核后扣除所选成分的投影。同步心电回归用 y = x − βr，β 为 EEG 对心电参考 r 的投影系数。</p>
+                </details>
+              </section>
+            </div>
+          </article>
+          <article class="card" id="model-table">
+            <h2>实录训练与留出测试</h2>
+            <p>按人划分训练、验证、测试。BLINK 分为 14 / 2 / 4 人，BREAD 分为 4 / 1 / 2 人。下表是两组独立的窗口级检测结果。下颌任务标签较粗，不能和眨眼中心标注直接比较。窗口指标未使用持续高频保护规则。</p>
+            <div id="study-detectors" class="lab-overflow"></div>
+            <details><summary>实录眨眼事件 · 双路同时命中更好吗？</summary>
+              <p>BLINK 留出的 4 人共 106 次眨眼。排除损坏时段，以中心时间 ±250 ms 一对一匹配。Fp1 命中 100 次，误报 3 次，漏报 6 次。要求 Fp1 和 Fp2 同时命中后，命中 94 次，误报 1 次，漏报 12 次。减少了两次误报，也多漏掉六次眨眼。这里按事件计数，与上表按窗口计数不同。</p>
+            </details>
+            <h3>五种重建模型 · 相对弱监督参考的 MSE</h3>
+            <p id="study-counts"></p>
+            <div id="study-table" class="lab-overflow"></div>
+            <p>眨眼参考用同一记录内其他眨眼的中位模板估计并扣除。下颌动作参考按同一受试者、同一电极的静息水平衰减 25 Hz 以上的过量能量。静息目标为输入本身。误差越小只说明越接近该目标。</p>
+            <p>CNN-F 是工作台的频带保护候选。请同时对比 CNN-T，额外的频谱约束可能增加波形误差。未完成独立临床验证。</p>
+          </article>
+          <article class="card" id="study-findings">
+            <h2>睡眠分期能否保留？</h2>
+            <p>Sleep-EDF · 10 人、9,913 个 30 秒片段，按人分五折。左图沿用原始 EEG 训练的分期器，右图在每折用相应处理后的 EEG 重新训练。下方实验用全窗去噪，与工作台人工选段的效果分开解读。</p>
+            <div id="study-charts"></div>
+            <p id="study-conclusion"></p>
+            <details><summary>随机森林参数与五分类指标</summary>
+              <p>Fpz-Cz 的 9 段对数功率及相对对数功率，共 18 个特征。频带边界为 0.5、2、4、8、11、13、16、20、30、40 Hz。120 棵树，类别平衡，随机种子 4821。Macro-F1 等于 W、N1、N2、N3、REM 五类 F1 的均值，F1 = 2PR / (P + R)。</p>
+              <div id="study-sleep" class="lab-overflow"></div>
+            </details>
+            <h3>失败案例 · 保护慢波也可能留下眨眼</h3>
+            <p>N3 取每人 10 个不同分期片段的中央 8 秒，先按人平均。ΔP = 10 log₁₀(P输出 / P原始)，单位 dB。模拟眼电仅用于压力测试。RRMSE = ‖输出 − 原始‖₂ / ‖原始‖₂。</p>
             <div id="study-guard-table" class="lab-overflow"></div>
-            <p>Sleep-EDF 的 10 人每人每阶段等距抽取 10 个 30 秒片段，各取中央 8 秒，共 200 窗。每窗独立检测，Fpz-Cz 对照水平 EOG，无同区 EEG。无注入时以输入为参照。受控实验在两路同步加入标准差 0.13 秒的高斯脉冲，峰值分别为 ±100 和 ±150 μV，两种极性等权。以注入前 EEG 为参照，天然伪迹仍可能存在。</p>
-            <p>先在个人内取平均，再等权汇总。差值为加入节律保护减去仅用参考证据的结果，括号内为按人配对重采样 10,000 次的 95% 百分位区间。未做多重比较校正。模拟参考同步偏强，结果仅供探索。未使用专家纺锤波或慢波标签。</p>
-          </details>
-        </article>
-        <article class="card" id="model-table">
-          <div class="lab-title">
-            <h2>模型对照</h2>
-            <div class="lab-questions">
-              <select id="study-view" aria-label="评价维度">
-                <option value="wave">波形与频谱</option>
-                <option value="bands">五频带误差</option>
-                <option value="sleep">睡眠分期</option>
-              </select>
-              <select id="study-condition" aria-label="污染条件"></select>
-            </div>
-          </div>
-          <p id="study-note"></p>
-          <div
-            id="study-table"
-            class="lab-overflow"
-            tabindex="0"
-            role="region"
-            aria-label="模型测试结果"
-          ></div>
-          <p id="study-read" aria-live="polite"></p>
-          <details>
-            <summary>默认模型如何选择？</summary>
-            <p id="study-default"></p>
-          </details>
-        </article>
-        <div class="lab-pair">
-          <article class="card">
-            <div class="lab-title">
-              <h3>验证集损失 · MSE</h3>
-              <select id="study-curve" aria-label="训练曲线">
-                <option value="F">CNN-F</option>
-                <option value="T">CNN-T</option>
-                <option value="mlp">MLP</option>
-              </select>
-            </div>
-            <div id="study-lines"></div>
-            <p>
-              紫色为 EEGdenoiseNet
-              半合成训练，橙色为纯合成训练。各自使用同源验证集，曲线用于查看收敛过程。跨来源比较请看上方统一测试集。
-            </p>
+            <p id="study-guard-note"></p>
+            <details><summary>配对方法与局限</summary><p>每窗独立检测，Fpz-Cz 仅使用水平 EOG 作参考。模拟条件分别加入 ±100 与 ±150 μV、标准差 0.13 秒的同步高斯脉冲，两种极性等权。人为同步可能高估参考作用。没有专家慢波标签，功率变化小不能证明真实神经活动完整。</p></details>
           </article>
-          <article class="card">
-            <h3>伪迹检测 · 窗口级</h3>
-            <div id="study-detectors"></div>
-            <p>
-              约 125 ms
-              一窗。标签按注入眼电或肌电的强度生成。真实眼动类型需结合眼电导联复核。
-            </p>
-            <p><strong>临床验证待完成</strong> · 未使用 TUH 人工标注。</p>
-          </article>
-        </div>
-        <article class="card" id="study-pilot">
-          <div class="lab-title">
-            <h2>论文 TCN 门控能保留多少原信号？</h2>
-            <div class="lab-questions">
-              <select id="study-denoiser" aria-label="门控实验模型"><option value="F">CNN-F</option><option value="T">CNN-T</option></select>
-              <select id="study-threshold" aria-label="门控实验阈值"></select>
-            </div>
-          </div>
-          <p>EEGdenoiseNet · 每组 452 个两秒片段。对照全窗 CNN 与论文 TCN 门控后的波形误差。此表未用自训检测器。未触发时保留输入，因此也可能留下污染。</p>
-          <div id="study-gating" class="lab-overflow"></div>
-          <p id="study-gate-note" aria-live="polite"></p>
-          <details><summary>数据划分、重采样与适用范围</summary>
-            <p>复用同一组单导联测试片段。每组的输入信噪比（SNR）与控制处理的估计噪信比（NSR）方向相反。100 Hz 输入上采样至 125 Hz 供 TCN 打分，高频信息有限。任一头达到阈值后采用 100 Hz CNN 输出，边缘 5 点渐变。每段独立评估，没有使用区域条件。8 秒实验室对连续达标窗口合并渐变，边界可能不同。</p>
-            <p>外部 TCN [7] 也使用过 EEGdenoiseNet，无法排除训练样本重合。阈值为探索性比较，没有在此验证临床检测率、睡眠分期或真实设备泛化能力。</p>
-          </details>
-        </article>
         <article class="card" id="study-references">
           <div class="lab-title"><h2>文献筛查与参考文献 · References</h2>
             <button class="outline-btn" id="study-ris">下载引文 · RIS</button></div>
@@ -938,6 +866,7 @@
           <p>筛查依据包括参照标准、独立数据或下游验证、代码可复核性和设备适配。高相关表示直接对应当前问题，中相关表示跨场景借鉴。此处为初筛，未对全文做统一的偏倚风险评价。</p>
           <div id="study-sources"></div>
         </article>
+        </details>
       </section>
       <section id="history-page" class="page" hidden>
         <div class="section-head">
@@ -945,9 +874,6 @@
           <span class="secondary">最近 8 次本地处理</span>
         </div>
         <div id="history-list" class="card"></div>
-      </section>
-      <section id="guide-page" class="page" hidden>
-        <div class="guides" id="guides"></div>
       </section>
       <footer>
         <span
@@ -960,6 +886,28 @@
         ><span><i data-icon="shield"></i>脑电数据仅在本机处理</span>
       </footer>
     </main>
+    <dialog id="electrodes" aria-labelledby="electrode-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="electrode-title">电极分布</h2>
+          <span class="electrode-summary"></span>
+        </div>
+        <form method="dialog"><button class="icon-btn" aria-label="关闭电极图"><i data-icon="x"></i></button></form>
+      </div>
+      <div class="electrode-content">
+        <div class="sensor-head"></div>
+        <div class="electrode-panel">
+          <input type="search" placeholder="搜索导联名称，如 FC3" aria-label="搜索 EEG 导联">
+          <div class="electrode-filters">
+            <select aria-label="选择电极区域"></select>
+            <button class="hits-only" type="button"></button>
+          </div>
+          <small class="electrode-count" role="status"></small>
+          <div class="electrode-list"></div>
+        </div>
+      </div>
+      <p class="placement"></p>
+    </dialog>
     <dialog id="modal">
       <div class="dialog-head">
         <h2 id="modal-title"></h2>

@@ -16,6 +16,8 @@ STAGES = ['W','N1','N2','N3','REM']
 
 
 def weights_path(kind):
+    if kind.startswith("real_"):
+        return Path("model/real.js")
     if kind.startswith("syn_"):
         return Path("research/controls.json")
     if kind == "mlp":
@@ -25,23 +27,24 @@ def weights_path(kind):
 
 def network(kind):
     from upgrade import Mask
-    key = kind.removeprefix('syn_')
+    key = kind.removeprefix('syn_').removeprefix('real_')
     model = Mask() if key == "mlp" else Denoiser(key)
     if kind.startswith('syn_'):
         state = json.loads(weights_path(kind).read_text())[key]
         model.load_state_dict({k:torch.tensor(v) for k,v in state.items()})
         return model.eval()
     data = weights_path(kind).read_text().split('=',1)[1].strip().rstrip(';')
-    if kind == 'mlp':
-        for layer, params in zip(model.net[::2], json.loads(data), strict=True):
-            layer.load_state_dict(dict(weight=torch.tensor(params['w']).view_as(layer.weight),
-                                       bias=torch.tensor(params['b'])))
-        return model.eval()
-    layers = json.loads(data)[kind]
-    if kind in ("T", "F"):
-        layers = layers["layers"]
-    for layer, params in zip(model.layers, layers, strict=True):
-        assert layer.dilation[0] == params["d"]
+    weights = json.loads(data)
+    if kind.startswith("real_"):
+        layers = weights["models"][key]["layers"]
+    elif key == "mlp":
+        layers = weights
+    else:
+        layers = weights[key]["layers"] if key in ("T", "F") else weights[key]
+    modules = model.net[::2] if key == "mlp" else model.layers
+    for layer, params in zip(modules, layers, strict=True):
+        if key != "mlp":
+            assert layer.dilation[0] == params["d"]
         layer.load_state_dict(dict(weight=torch.tensor(params['w']).view_as(layer.weight),
                                    bias=torch.tensor(params['b'])))
     return model.eval()
@@ -104,6 +107,10 @@ if __name__ == '__main__':
     upgrade = "--upgrade" in sys.argv[2:]
     if upgrade:
         kinds = ["mlp", "syn_mlp", "syn_T", "syn_F", "bandpass", "neural"]
+    real = "--real" in sys.argv[2:]
+    if real:
+        assert not lab and not upgrade
+        kinds = ["real_T","real_F"]
     models = {k:network(k) for k in kinds if k not in ["neural", "bandpass"]}
     data = {k:[] for k in ['raw',*kinds]}
     labels, groups = [], []
@@ -140,4 +147,8 @@ if __name__ == '__main__':
     if upgrade:
         report["weights_sha256"] = {k:hashlib.sha256(weights_path(k).read_bytes()).hexdigest() for k in models}
         output = Path("research/upgrade-sleep.json")
+    if real:
+        output = Path("model/real-sleep.js")
+        output.write_text("export const sleepReal = "+json.dumps(report,allow_nan=False)+";\n")
+        sys.exit()
     output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')

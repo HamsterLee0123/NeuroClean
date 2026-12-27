@@ -1,14 +1,13 @@
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
 import { localICA, icaProblem, reviewICA } from "./ica.js";
-import { study } from "./model/study.js";
 import { setupResearch } from "./research-view.js";
 import { openLab } from "./lab.js";
 import { exportEDF } from "./edf-export.js";
-import { detectArtifacts, sharedEvents, electrodeLayout } from "./detector.js";
-import { processRecord, tryWorker, windowModels } from "./engine.js";
+import { detectArtifacts, scanChannel, sharedEvents, electrodeLayout } from "./detector.js";
+import { processRecord, tryWorker } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
-import { demo, samples, conflictDemo } from "./signal.js";
+import { demo, samples, conflictDemo, calculateMetrics } from "./signal.js";
 import { readRecording } from "./formats.js";
 import { showInspector, countFlags } from "./inspector.js";
 import { inspect } from "./quality.js";
@@ -35,9 +34,10 @@ function methodName(config) {
       " · 排除 IC " +
       (config.exclude || []).join("、")
     );
+  if (config.mode === "review") return "CNN-F · 已确认 " + config.segments.length + " 段";
   if (config.mode !== "targeted")
-    return $("mode").querySelector(`option[value="${config.mode}"]`)
-      .textContent;
+    return { bandpass: "带通滤波", cnn: "1D-CNN", unet: "U-Net", mlp: "MLP",
+      neural: "旧版 MLP", F: "CNN-F", T: "CNN-T" }[config.mode];
   return artifactTypes
     .filter((type) => config.targets.includes(type.id))
     .map((type) => {
@@ -47,8 +47,7 @@ function methodName(config) {
     })
     .join(" + ");
 }
-let generalMode = study.default;
-$("mode").value = generalMode;
+let mode = "review";
 let record = demo(),
   clean = null,
   metrics = null,
@@ -67,11 +66,11 @@ let windowSeconds = 5,
 const duration = () => record.channels[0].length / record.fs;
 function settings() {
   const config = {
-    mode: $("mode").value,
+    mode: mode === "ecg" ? "targeted" : mode,
     strength: Number($("strength").value),
   };
   if (config.mode === "targeted") {
-    config.targets = all("#target-list input:checked").map(
+    config.targets = mode === "ecg" ? ["ecg"] : all("#target-list input:checked").map(
       (input) => input.value,
     );
     if (config.targets.includes("mains"))
@@ -169,6 +168,7 @@ async function scanLeads(source) {
   const state = (syncReview = {
     controller: new AbortController(),
     byLead,
+    warnings: [],
     eeg,
     events: [],
     index: -1,
@@ -187,8 +187,9 @@ async function scanLeads(source) {
     $("sync-info").textContent = "同步检查 EEG " + (j + 1) + " / " + eeg.length;
     return { raw: source.channels[eeg[j]], fs: source.fs, last: j === eeg.length - 1 };
   };
-  const finishLead = (events) => {
+  const finishLead = ({events, muscleWarning}) => {
     const i = eeg[j++];
+    if (muscleWarning != null) state.warnings.push({channel:i, muscleCoverage:muscleWarning});
     byLead[i] = events;
     eventCache.set(source.channels[i], events);
     if (channel === i && view === "detection") {
@@ -198,7 +199,7 @@ async function scanLeads(source) {
   };
   if (eeg.length && !source.sample) {
     await tryWorker(
-      () => new Worker(new URL("./scan.js", import.meta.url), { type: "module" }),
+      () => new Worker(new URL("./scan.js?v=2", import.meta.url), { type: "module" }),
       next(),
       state.controller.signal,
       (events, send) => {
@@ -212,11 +213,11 @@ async function scanLeads(source) {
     const { raw } = next();
     await new Promise(resolve => setTimeout(resolve, 0));
     if (syncReview !== state) return;
-    finishLead(eventCache.get(raw) ?? detectArtifacts(raw, source.fs));
+    finishLead(scanChannel(raw, source.fs));
   }
   if (syncReview !== state) return;
   state.events = sharedEvents(byLead, source);
-  $("sync-save").disabled = !byLead.some((list) => list.length);
+  $("sync-save").disabled = !state.warnings.length && !byLead.some((list) => list.length);
   $("sync-prev").disabled = $("sync-next").disabled = !state.events.length;
   drawOverview($("event-strip"), state.events, duration(), e => {
     if (state !== syncReview) return;
@@ -225,6 +226,7 @@ async function scanLeads(source) {
   });
   $("sync-lab").hidden = !state.events.length || source.fs < 100 || duration() < 8;
   syncEvent(0);
+  redrawConfig();
   draw();
 }
 function syncEvent(step, target) {
@@ -233,6 +235,8 @@ function syncEvent(step, target) {
   const { events, eeg } = state;
   if (!events.length) {
     const assigned = electrodeLayout(record).filter(Boolean).length;
+    state.index = 0;
+    syncMap();
     $("sync-info").textContent = "未发现区域共同事件";
     $("sync-names").textContent =
       `${assigned}/${eeg.length} 路 EEG 参与分区。未知或重复名称不计票，可在伪迹检测查看单路标记。`;
@@ -280,12 +284,12 @@ function centerOnEvent(e) {
   timeline();
 }
 function syncMap() {
-  const event = syncReview?.events[syncReview.index];
-  if (!event) return;
+  if (!syncReview || syncReview.index < 0) return;
+  const event = syncReview.events[syncReview.index];
   showMontage($("sync-map"), record, syncReview.byLead, event, channel, (i) => {
     chooseLead(i);
-    centerOnEvent(event);
-  });
+    if (event) centerOnEvent(event);
+  }, pause);
 }
 $("sync-save").onclick = () => {
   const { byLead, events } = syncReview;
@@ -302,7 +306,10 @@ $("sync-save").onclick = () => {
           {
             fs: record.fs,
             origin: record.origin || 0,
+            standard: record.standard || "auto",
             cardiac: record.cardiac,
+            reviewed: applied?.segments ?? [],
+            warnings: syncReview.warnings,
             regional,
             channels: record.names.map((name, i) => ({
               name,
@@ -341,7 +348,7 @@ function updateDetection() {
   );
   $("detections").hidden = !active;
   $("sync-review").hidden = view === "spectrum" || record.channels.length === 1;
-  if (!$("sync-review").hidden && !syncReview) {
+  if (!syncReview) {
     const pending = scanLeads(record);
     syncReview.ready = pending;
   }
@@ -416,67 +423,36 @@ function setStatus(text) {
 function redrawConfig() {
   const config = settings();
   const targeted = config.mode === "targeted";
-  if (!targeted) generalMode = config.mode;
-  all("[data-family]").forEach((button) => {
+  const basic = mode === "bandpass" || mode === "targeted";
+  const ica = mode === "ica", review = mode === "review";
+  all("[data-method]").forEach(button => {
     button.disabled = busy;
-    button.setAttribute(
-      "aria-pressed",
-      String((button.dataset.family === "targeted") === targeted),
-    );
+    button.setAttribute("aria-pressed", button.id === "basic" ? basic : button.dataset.method === mode);
   });
-  all(".general-method").forEach((el) => {
-    el.hidden = targeted;
-  });
+  $("basic-tools").hidden = !basic;
+  $("basic-note").textContent = (targeted ? "按所选伪迹处理" : "约 1–40 Hz 带通") +
+    "，作用于整段 EEG，结果将替换上次处理。";
   $("target-options").hidden = !targeted;
   $("target-options").disabled = busy;
+  $("target-list").hidden = $("target-legend").hidden = mode === "ecg";
   $("mains-option").hidden = !config.targets?.includes("mains");
-  $("ecg-option").hidden = !config.targets?.includes("ecg");
-  const deep = windowModels.includes(config.mode);
-  const ica = config.mode === "ica";
-  const problem = ica
-    ? icaProblem(record)
-    : targeted
-      ? targetProblem(config, record)
-      : deep && (record.fs < 100 || duration() < 2)
-        ? "此模型需要至少 100 Hz、2 秒的记录。短记录可选基础带通滤波。"
-        : "";
+  $("ecg-option").hidden = mode !== "ecg";
+  $("review-card").hidden = !review;
+  const warnings = syncReview?.warnings || [];
+  $("review-warning").hidden = !warnings.length;
+  $("review-warning").textContent = warnings.length + " 路持续高频，暂停肌电标记与修复。请检查电极、设备噪声或持续肌肉活动。";
+  $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
+  const problem = ica ? icaProblem(record) : targeted ? targetProblem(config, record)
+    : !review ? "" : record.fs < 100 || duration() < 8 ? "复核需 ≥100 Hz、至少 8 秒，可用基础预处理。"
+    : !syncReview || syncReview.index < 0 ? "正在标记疑似眼电与肌电…"
+    : !syncReview.byLead.some(list => list.length) ? "暂无可处理片段，保留输入。" : "";
+  $("review-note").textContent = (applied?.mode === "review" ? methodName(applied) + " · " : "") +
+    (problem || (syncReview?.events.length ? syncReview.events.length + " 个共同事件" : "仅有单路候选"));
   $("ica-guide").hidden = !ica;
   $("ica-limit").textContent = ica ? problem : "";
   $("ica-setup").hidden = localICA;
   for (const el of all(".strength-label,#strength,.range-ends"))
-    el.hidden = ica;
-  $("deep-guide").hidden = targeted || ica;
-  if (!targeted && !ica) {
-    $("model-origin").textContent = deep
-      ? "EEGdenoiseNet · 实测片段半合成"
-      : config.mode === "neural"
-        ? "历史基线 · 纯合成频谱"
-        : "固定频率响应 · 无训练数据";
-    $("model-detail").textContent = {
-      T: "五层残差卷积，按时域误差训练。",
-      F: "五层残差卷积，同时约束波形和五频带功率。",
-      mlp: "PyTorch MLP 从对数幅度谱估计 129 个频点的保留比例。",
-      cnn: "轻量一维残差卷积，估计噪声分量。",
-      unet: "编码器与解码器通过跳跃连接保留局部信息。",
-      neural: "旧版频谱掩码，仅作基线对照。",
-      bandpass: "主要保留约 1–40 Hz，无法分离同频伪迹。",
-    }[config.mode];
-    $("deep-limit").textContent =
-      problem || (deep ? "使用 100 Hz 副本估计噪声，高频可能保留。" : "");
-    const result = study.models[config.mode];
-    $("deep-count").textContent = study.n;
-    $("deep-scores").innerHTML = [
-      result.metrics["EOG 0"],
-      result.metrics["EMG 0"],
-    ]
-      .map(
-        (m, i) =>
-          `<tr><td>${i ? "肌电" : "眼电"}</td><td>${m.RRMSE.toFixed(3)}</td><td>${m.CC.toFixed(3)}</td><td>${m.deltaSNR.toFixed(2)}</td><td>${m.PSD_RRMSE.toFixed(3)}</td></tr>`,
-      )
-      .join("");
-    $("deep-sleep").textContent =
-      `Sleep-EDF · 10 人五折。原始信号 Macro-F1 为 ${study.raw.toFixed(3)}，满强度去噪后沿用原分期器得 ${result.fixed.toFixed(3)}，用去噪信号重训分期器得 ${result.matched.toFixed(3)}。`;
-  }
+    el.hidden = ica || review;
   const selected = artifactTypes.filter((type) =>
     config.targets?.includes(type.id),
   );
@@ -490,15 +466,10 @@ function redrawConfig() {
   $("strength").style.setProperty("--pct", config.strength + "%");
   $("run").disabled = busy || Boolean(problem);
   const label = {
-    neural: "运行旧版 MLP",
+    review: "复核候选片段",
     ica: "拟合并复核 ICA",
-    mlp: "运行 MLP",
-    F: "运行 CNN-F",
-    T: "运行 CNN-T",
-    cnn: "运行 1D-CNN",
-    unet: "运行 U-Net",
     bandpass: "运行带通滤波",
-    targeted: "运行专项去噪",
+    targeted: mode === "ecg" ? "运行心电回归" : "运行专项去噪",
   };
   $("run").querySelector("span").textContent = busy
     ? "正在处理…"
@@ -506,8 +477,8 @@ function redrawConfig() {
   if (!busy) {
     const matches =
       applied?.mode === config.mode &&
-      (ica || applied?.strength === config.strength) &&
-      (ica || methodName(applied) === methodName(config));
+      (review || ica || applied?.strength === config.strength) &&
+      (review || ica || methodName(applied) === methodName(config));
     const changed = !!clean && !matches;
     $("last-run").hidden = !changed;
     if (changed) {
@@ -577,7 +548,7 @@ function updateMetrics() {
       : m.removed.toFixed(1)
     : "—";
   $("metric-rms").textContent = m ? m.attenuation.toFixed(1) : "—";
-  $("metric-time").textContent = m ? m.seconds.toFixed(2) : "—";
+  $("metric-time").textContent = applied?.mode === "review" ? "—" : m ? m.seconds.toFixed(2) : "—";
 }
 function prepareRecord(record) {
   if (!record.qc) {
@@ -640,10 +611,10 @@ function loadRecord(next, result = null) {
     if (applied.targets.includes("ecg"))
       $("ecg-channel").value = applied.ecgChannel;
   }
-  if (applied) {
-    $("mode").value = applied.mode;
-    $("strength").value = applied.strength;
-  }
+  mode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
+    : ["bandpass", "targeted", "ica"].includes(applied?.mode) ? applied.mode : "review";
+  $("expert-tools").open = mode === "ica" || mode === "ecg";
+  if (applied) $("strength").value = applied.strength;
   $("channel").innerHTML = record.names
     .map((n, i) => `<option value="${i}">${html(n)}</option>`)
     .join("");
@@ -664,7 +635,6 @@ function loadRecord(next, result = null) {
   $("duration").innerHTML = nice(duration()) + " <small>s</small>";
   $("export").disabled = !outputSignals();
   $("run").disabled = false;
-  $("mode").disabled = false;
   $("strength").disabled = false;
   $("reset").disabled = false;
   redrawConfig();
@@ -672,23 +642,7 @@ function loadRecord(next, result = null) {
   updateDetection();
   timeline();
 }
-let spectralModel = null;
 let workerAvailable = true;
-async function loadModel(signal) {
-  if (spectralModel) return spectralModel;
-  try {
-    const response = await fetch("./model/spectral-mask.json", { signal });
-    if (!response.ok) throw new Error(String(response.status));
-    const model = await response.json();
-    if (!Array.isArray(model.weights) || !Array.isArray(model.biases))
-      throw new Error("Invalid model");
-    spectralModel = model;
-    return model;
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new Error("AI 模型权重未能加载，请重试或打开内置权重的离线版。");
-  }
-}
 function setProcessing(value) {
   busy = value;
   $("cancel-run").hidden = $("progress-line").hidden = !value;
@@ -697,14 +651,27 @@ function setProcessing(value) {
     $("last-run").hidden = true;
     $("progress-line").firstElementChild.style.width = "0%";
   }
-  $("reset").disabled = $("mode").disabled = $("strength").disabled = value;
+  $("reset").disabled = $("strength").disabled = value;
   $("export").disabled = value || !outputSignals();
   redrawConfig();
 }
-async function run(save = true) {
+function openCandidate() {
+  if (syncReview.events.length && eventIndex < 0) return $("sync-lab").click();
+  const lists = syncReview.byLead;
+  const ch = lists[channel].length ? channel : lists.findIndex(list => list.length);
+  if (ch < 0) return;
+  const hit = lists[ch][eventIndex] || lists[ch].find(e => e.end > offset) || lists[ch][0];
+  if (ch !== channel) chooseLead(ch);
+  const focus = { ...hit, peak: (hit.start + hit.end) / 2, local: true };
+  centerOnEvent(focus);
+  navigate("lab", focus);
+}
+
+async function run() {
+  if (mode === "review") return openCandidate();
   const config = settings();
   if (config.mode === "ica") {
-    if (!save || icaProblem(record)) return;
+    if (icaProblem(record)) return;
     config.strength = 100;
   }
   if (config.mode === "targeted" && targetProblem(config, record)) {
@@ -736,12 +703,9 @@ async function run(save = true) {
         return;
       }
     } else {
-      const model = config.mode === "neural" ? await loadModel(signal) : null;
-      if (signal.aborted) return;
       const payload = {
         record: { ...source, events: undefined, beforeECG: undefined },
         config,
-        model,
       };
       if (workerAvailable) {
         result = await tryWorker(
@@ -789,21 +753,42 @@ async function run(save = true) {
   setProcessing(false);
   updateMetrics();
   draw();
-  if (save) {
-    try {
-      await saveEntry({
-        id: crypto.randomUUID(),
-        time: Date.now(),
-        record: source,
-        ...result,
-        config,
-      });
-      notify("去噪完成，结果已保存到处理记录。");
-    } catch {
-      notify("去噪完成。本地存储不可用，可导出本次结果。");
-    }
-    if (!$("history-page").hidden) renderHistory();
+  await storeResult(source, result, config);
+}
+
+async function storeResult(source, result, config) {
+  try {
+    await saveEntry({ id: crypto.randomUUID(), time: Date.now(), record: source, ...result, config });
+    notify("去噪完成，结果已保存到处理记录。");
+  } catch {
+    notify("去噪完成。本地存储不可用，可导出本次结果。");
   }
+  if (!$("history-page").hidden) renderHistory();
+}
+
+function applyReview(source, segment, samples) {
+  if (source !== record || busy) return notify("记录已更换或正在处理，请重新复核。");
+  const { ch, from, to } = segment;
+  const prior = applied?.segments || [];
+  if (prior.some(s => s.ch === ch && s.from < to && s.to > from))
+    return notify("与本导联已写入的片段重叠，已保留之前的结果。");
+  if (clean && !prior.length && !confirm("将从当前输入重新开始，替换工作台之前的整段处理结果。继续吗？")) return;
+  clean = (prior.length ? clean : record.channels).slice();
+  clean[ch] = clean[ch].slice();
+  clean[ch].set(samples, from);
+  applied = { mode: "review", strength: 100, segments: [...prior, segment] };
+  metrics = calculateMetrics(record, clean);
+  mode = "review";
+  $("expert-tools").open = false;
+  $("compare-ecg").checked = false;
+  setComparison();
+  $("export").disabled = false;
+  navigate("workspace");
+  chooseLead(ch);
+  centerOnEvent({ peak: (from + to) / (2 * record.fs), type: segment.type });
+  redrawConfig();
+  updateMetrics();
+  storeResult(record, { clean, metrics }, applied);
 }
 let database;
 function openDB() {
@@ -917,8 +902,8 @@ async function renderHistory() {
 }
 function navigate(route, focus = null) {
   const example = route === "demo" || route === "conflict";
-  let page = example ? "lab" : route;
-  if (!["workspace", "lab", "research", "history", "guide"].includes(page))
+  let page = example ? "lab" : route === "research" ? "guide" : route;
+  if (!["workspace", "lab", "history", "guide"].includes(page))
     page = "workspace";
   pause();
   const titles = {
@@ -929,7 +914,6 @@ function navigate(route, focus = null) {
     lab: route === "conflict" ? ["慢波与眨眼", "合成示例 · 打开「节律保护」，检查第 4 秒附近的重叠区间。"] : example
       ? ["眨眼去噪对照", "点击额区和枕区电极，对比同一次合成眨眼。"]
       : ["保真实验室", "在同一段脑电上，对照带通滤波与两种 CNN 的节律变化。"],
-    research: ["研究结果", "比较训练数据、去噪误差与睡眠分期表现。"],
     history: ["处理记录", "查看本地记录，恢复去噪参数和处理结果。"],
     guide: ["使用指南", "了解数据导入、伪迹检测和波形对比。"],
   };
@@ -946,10 +930,14 @@ function navigate(route, focus = null) {
     if (el.dataset.page === page) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
-  const hash = "#" + (example ? route : page);
+  const hash = "#" + (example || route === "research" ? route : page);
   if (location.hash !== hash) history.replaceState(null, "", hash);
   if (page === "lab") showLab(example, focus, route);
   window.scrollTo(0, 0);
+  if (route === "research") {
+    $("research-page").open = true;
+    $("research-page").scrollIntoView();
+  }
   updateJumpLinks();
   if (page === "history") renderHistory();
   if (page === "workspace") draw();
@@ -973,16 +961,7 @@ function showSamples() {
     (b) =>
       (b.onclick = () => {
         $("modal").close();
-        const example = samples.find(
-          (sample) => sample.id === b.dataset.sample,
-        );
-        if (example.target) {
-          $("mode").value = "targeted";
-          $("mains-hz").value = "50";
-          setTargets([example.target]);
-        } else $("mode").value = generalMode;
-        loadRecord(demo(example.id));
-        run(false);
+        loadRecord(demo(b.dataset.sample));
       }),
   );
 }
@@ -1094,6 +1073,7 @@ function importFile(files = [], current = null, initial = {}) {
         const settings = {
           part: Math.min(number + 1, count),
           types: d.types,
+          standard: d.standard,
           ecgName: d.cardiac?.name,
           unit,
         };
@@ -1145,27 +1125,27 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。确认单位和通道类型后再导入。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
-    "选择去噪方法与强度",
-    "CNN-T 侧重波形重建，CNN-F 加入五频带约束。新版 MLP 学习频谱掩码，旧版 MLP 仅作纯合成基线。新版 MLP 与四种卷积模型均使用 EEGdenoiseNet 实测片段混合训练，适用于至少 2 秒、采样率不低于 100 Hz 的记录。基础滤波提供约 1–40 Hz 的通带。按伪迹处理可组合专项算法。专项算法通过大幅慢脉冲定位眨眼，通过高频能量突增定位肌电。心电回归需要独立的同步 ECG 参考。强度控制处理结果与当前输入的混合比例。",
+    "推荐处理与基础预处理",
+    "推荐处理先标记疑似眼电和肌电。采样率 ≥100 Hz、至少 8 秒时可进入复核，点击「预览此段」，核对节律冲突，再确认写入 CNN-F。记录其他位置保留。基础预处理提供约 1–40 Hz 带通、工频与专项算法，应用于整段 EEG。专家处理提供 ICA 和同步 ECG 回归。",
   ],
   [
     "多通道与共同事件",
-    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。电极图只示意部分常用位置，颜色表示是否命中，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
+    "时域默认叠放 8 路，可翻组或点开单路。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。密集电极图显示高分导联，点击「全部电极」可按名称、区域或命中状态查找。位置按常见电极名示意，无定位导联保留在列表。颜色表示事件分数，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
   ],
   [
     "本机 ICA 复核",
-    "启动本机 MNE 服务后，在通用去噪里选择 ICA。使用 1 Hz 高通副本拟合，在原始记录预览。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
+    "启动本机 MNE 服务后，展开专家处理并选择 ICA。使用 1 Hz 高通副本拟合，在原始记录预览。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
   ],
   [
     "检查信号与指标",
-    "「伪迹检测」用两个在 EEGdenoiseNet 半合成数据上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。用箭头逐段核对标记，再在「按伪迹处理」选择所需方法。标记只用于查看，专项去噪作用于整段记录。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
+    "「伪迹检测」用两个在 BLINK 和 BREAD 实录上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。用箭头逐段核对标记，再决定是否写入修复。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
   ],
   [
     "复核与保真实验",
-    "点击「慢波冲突示例」查看合成眼电与慢周期重叠的情况。点击「复核此事件」进入保真实验室。优先保留当前命中导联，否则切换到首个命中导联。也可手动选择 EEG 通道与时间。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或仅修复该段，随时撤销。眼电注入使用模拟脉冲，只用于实验对照。在「模型对照」勾选论文 TCN，可对照同一标尺下的波形与实际处理区间。导出报告可保存当前窗口的图表和审核记录。",
+    "点击「慢波冲突示例」查看合成眼电与慢周期重叠的情况。点击「复核此事件」进入保真实验室。优先保留当前命中导联，否则切换到首个命中导联。也可手动选择 EEG 通道与时间。实验单独使用原始记录中的 8 秒，不叠加工作台结果。选中时间线标记后可保留原样或预览修复。实验室的撤销仅影响预览。眼电注入使用模拟脉冲，只用于实验对照。在「门控研究」勾选论文 TCN，可对照同一标尺下的波形与实际处理区间。导出报告可保存当前窗口的图表和审核记录。",
   ],
   [
     "保存与研究使用",
@@ -1177,8 +1157,15 @@ $("guides").innerHTML = [
       `<article class="card guide-card"><h3>${title}</h3><p>${body}</p></article>`,
   )
   .join("");
-setupResearch(study, download);
-$("open-research").onclick = () => navigate("research");
+setupResearch(download);
+$("open-research").onclick = $("all-models").onclick = () => {
+  navigate("research");
+  $("model-table").scrollIntoView();
+};
+$("downstream").onclick = () => {
+  navigate("research");
+  $("study-findings").scrollIntoView();
+};
 icons();
 all("[data-page]").forEach((b) => (b.onclick = () => navigate(b.dataset.page)));
 document.querySelector(".brand").onclick = (e) => {
@@ -1223,7 +1210,8 @@ function showLab(example, focus, route) {
     route === "conflict" ? conflictRecord : example ? blinkDemo : record,
     example ? 0 : channel,
     example ? 0 : focus ? focus.peak - 4 : offset,
-    { html, dialog, download, focus, shared: example ? null : syncReview },
+    { html, dialog, download, focus, shared: example ? null : syncReview,
+      onConfirm: example ? null : applyReview },
   );
 }
 $("try-conflict").onclick = $("lab-conflict").onclick = () => {
@@ -1266,26 +1254,33 @@ $("import").ondrop = (e) => {
   if (e.dataTransfer.files.length) importFile([...e.dataTransfer.files]);
 };
 $("examples").onclick = showSamples;
-$("target-list").innerHTML = artifactTypes
+$("target-list").innerHTML = artifactTypes.filter(type => type.id !== "ecg")
   .map(
     (type) =>
       `<label class="target-choice" title="${html(type.hint)}"><input type="checkbox" value="${type.id}" aria-label="${type.label}"><span>${type.label}<small>${type.detail}</small></span></label>`,
   )
   .join("");
 setTargets(["blink"]);
-all("[data-family]").forEach((button) => {
+all("[data-method]").forEach(button => {
   button.onclick = () => {
-    $("mode").value =
-      button.dataset.family === "targeted" ? "targeted" : generalMode;
+    mode = button.dataset.method;
+    if (!["ica", "ecg"].includes(mode)) $("expert-tools").open = false;
     redrawConfig();
   };
 });
+$("expert-tools").ontoggle = () => {
+  if (!$("expert-tools").open && !busy && (mode === "ica" || mode === "ecg")) {
+    mode = "review";
+    redrawConfig();
+  }
+};
+$("check-leads").onclick = () => $("inspect").click();
 $("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
-$("mode").onchange = redrawConfig;
 $("reset").onclick = () => {
   $("strength").value = 85;
-  $("mode").value = study.default;
+  mode = "review";
+  $("expert-tools").open = false;
   setTargets(["blink"]);
   $("mains-hz").value = "50";
   redrawConfig();
@@ -1298,7 +1293,7 @@ $("cancel-run").onclick = () => {
   setProcessing(false);
   notify(clean ? "已取消，保留上次处理结果。" : "已取消，原始信号未改变。");
 };
-$("run").onclick = () => run(true);
+$("run").onclick = () => run();
 $("export").onclick = exportSignals;
 $("lead-toggle").onclick = () => {
   stacked = !stacked;
@@ -1345,7 +1340,7 @@ all("[data-view]").forEach(
 );
 $("expand").onclick = () => expand(!$("viewer").classList.contains("expanded"));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("viewer").classList.contains("expanded"))
+  if (e.key === "Escape" && !$("electrodes").open && $("viewer").classList.contains("expanded"))
     expand(false);
 });
 const timeWindow = $("window");
@@ -1407,4 +1402,3 @@ new ResizeObserver(draw).observe($("raw-plot"));
 new ResizeObserver(draw).observe($("clean-plot"));
 loadRecord(record);
 navigate(location.hash.slice(1));
-run(false);

@@ -1,3 +1,4 @@
+import { historical } from "../research/historical.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deepDenoise, resample } from "../preservation.js";
@@ -17,7 +18,7 @@ for (const [mode, expected] of Object.entries(controls)) {
       (_, i) => (((i * 173) % 211) - 101) / 10 + (i % 322 < 17 ? 50 : 0),
     );
     const copy = raw.slice();
-    const output = deepDenoise(raw, 500, { mode, strength: 75 });
+    const output = deepDenoise(raw, 500, { mode, strength: 75 }, historical);
     assert.deepEqual(raw, copy);
     assert.equal(output.length, raw.length);
     assert.ok(output.every(Number.isFinite));

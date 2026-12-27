@@ -143,8 +143,8 @@ export function setupSelective({
     result.active = self.active;
     result.paper = external;
     result.report = {
-      model: "NeuroClean · detector-weights.js",
-      reconstruction: "NC-TF-2 · lab-weights.js",
+      model: "NC-Real-1 · real-detector.js",
+      reconstruction: "NC-Real-1 · real.js",
       localThreshold: 0.5,
       localEvents: local,
       paper: external

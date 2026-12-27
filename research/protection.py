@@ -36,15 +36,16 @@ for psg in sorted(p for p in files if p.name.endswith("PSG.edf")):
 assert len(windows) == 200
 out = subprocess.check_output(["node","research/protection.mjs"], input=json.dumps(windows), text=True)
 # subject × stage × window × sign × method. Resample subjects, never individual windows.
-errors = np.array(json.loads(out)).reshape(10,2,10,3,5).mean(axis=2)
+errors = np.array(json.loads(out)).reshape(10,2,10,3,5,2).mean(axis=2)
 rng = np.random.default_rng(4821)
 idx = rng.integers(10, size=(10000,10))
 results = {}
-for stage, values in zip(["N2","N3"], errors.transpose(1,0,2,3)):
+for stage, values in zip(["N2","N3"], errors.swapaxes(0,1)):
     results[stage] = []
-    for matrix in [values[:,0], values[:,1:].mean(axis=1)]:
+    for trial in [values[:,0], values[:,1:].mean(axis=1)]:
+        matrix = trial[...,0]
         delta = matrix[:,4] - matrix[:,3]
         ci = np.percentile(delta[idx].mean(axis=1), [2.5,97.5])
-        results[stage].append(dict(means=matrix.mean(axis=0).tolist(),
+        results[stage].append(dict(deltaDb=trial[...,1].mean(axis=0).tolist(), means=matrix.mean(axis=0).tolist(),
             paired=[float(delta.mean()), *ci.tolist()], subjects=matrix.tolist()))
 Path("model/protection-study.js").write_text("export const sleepAudit = "+json.dumps(results)+";\n")

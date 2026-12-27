@@ -1,11 +1,9 @@
 import { fft } from "./signal.js";
-import { mask } from "./model/mask.js";
-import { weights } from "./model/deep-weights.js";
-import { models } from "./model/lab-weights.js";
+import { real } from "./model/real.js";
 import { detectArtifacts } from "./detector.js";
 
-export const version = models.version;
-export const spectralWeight = models.F.lam;
+export const version = real.version;
+export const spectralWeight = 0.05;
 export const bands = {
   Delta: [1, 4],
   Theta: [4, 8],
@@ -101,7 +99,7 @@ export function filter(x, lo, hi) {
 }
 
 // Same zero-padded 200-sample spectrum and 129 real gains as upgrade.Mask.
-function maskBlock(block) {
+function maskBlock(block, mask) {
   const re = new Float64Array(256),
     im = new Float64Array(256);
   re.set(block);
@@ -129,17 +127,17 @@ function maskBlock(block) {
 }
 
 // Conv1d cross-correlation with the exact channel and kernel layout of PyTorch.
-export function predict(x, kind, cache = []) {
+export function predict(x, kind, cache = [], models = real.models) {
   const avg = mean(x),
     scale = norm(x.map((v) => v - avg)) / Math.sqrt(x.length);
   if (scale < 1e-9) return x.slice();
   let input = [x.map((v) => (v - avg) / scale)];
+  const layers = models[kind].layers;
   if (kind === "mlp") {
-    const y = maskBlock(input[0]);
+    const y = maskBlock(input[0], layers);
     return x.map((_, i) => avg + y[i] * scale);
   }
   const skips = [];
-  const layers = weights[kind] ?? models[kind].layers;
   for (const [layer, { w, b, d }] of layers.entries()) {
     if (kind === "unet" && (layer === 1 || layer === 2)) {
       skips.push(input);
@@ -201,14 +199,14 @@ export function predict(x, kind, cache = []) {
   }
   return x.map((v, i) => v - input[0][i] * scale);
 }
-export function cnn(x, kind) {
+export function cnn(x, kind, models = real.models) {
   const out = new Float64Array(x.length);
   const cache = [],
     block = new Float64Array(200);
   for (let start = -100; start < x.length; start += 100) {
     for (let j = 0; j < block.length; j++)
       block[j] = x[reflect(start + j, x.length)];
-    const y = predict(block, kind, cache);
+    const y = predict(block, kind, cache, models);
     for (let j = 0; j < 200; j++) {
       const i = start + j;
       if (i >= 0 && i < x.length) out[i] += y[j] * hann(j, 200);
@@ -218,14 +216,18 @@ export function cnn(x, kind) {
 }
 
 // Subtract only the estimated residual. Keep the original time grid and DC.
-export function deepDenoise(raw, fs, { mode, strength }) {
+export function deepDenoise(raw, fs, { mode, strength }, models = real.models) {
   if (fs < 100 || raw.length < fs * 2)
     throw Error("深度模型需要至少 100 Hz、2 秒的记录。");
   const x = resample(raw, fs, Math.round((raw.length * 100) / fs));
-  const noise = cnn(x, mode);
+  const noise = cnn(x, mode, models);
   for (let i = 0; i < x.length; i++) noise[i] = x[i] - noise[i];
+  return subtractResidual(raw, fs, noise, strength, 0);
+}
+
+function subtractResidual(raw, fs, noise, strength, offset) {
   return raw.map((v, i) => {
-    const t = Math.min(noise.length - 1, (i * 100) / fs);
+    const t = Math.min(noise.length - 1, ((offset + i) * 100) / fs);
     const j = Math.floor(t);
     return (
       v -
@@ -421,4 +423,13 @@ export function review(waves, events, decisions) {
     out[j] = (1 - blend) * out[j] + blend * waves[active[i]][j];
   }
   return out;
+}
+
+// Only return the confirmed native-grid samples. Never resample the recording.
+export function reviewedPatch(raw, fs, waves, event) {
+  if (event.score == null) throw Error("仅支持眼电或肌电候选。");
+  const from = Math.round(event.start * fs), to = Math.round(event.end * fs);
+  const output = review(waves, [event], [3]);
+  const residual = diff(waves[0], output);
+  return { from, to, samples: subtractResidual(raw.subarray(from, to), fs, residual, 100, from) };
 }

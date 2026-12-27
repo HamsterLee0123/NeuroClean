@@ -1,3 +1,4 @@
+import { electrodeLayout } from "./detector.js";
 import { compatibility, kinds, segmentBoundary } from "./quality.js";
 
 const $ = (id) => document.getElementById(id);
@@ -69,6 +70,7 @@ export function showInspector({
           '<label id="unit-wrap">未标注电压单位<select id="input-unit"><option value="">请选择单位</option><option>μV</option><option>mV</option><option>V</option></select></label>' +
           '<label id="time-wrap">时间列单位<select id="time-unit"><option value="">按列名识别</option><option value="s">秒</option><option value="ms">毫秒</option></select></label></div>'
         : "") +
+      '<div class="cap-layout"><label>电极布局<select id="cap-standard"><option value="auto">按通道名自动识别</option><option value="10-20">国际 10–20</option><option value="10-10">国际 10–10</option><option value="10-5">国际 10–5 · 仅匹配 10–10 子集</option><option value="other">其他布局 · 仅按通道查看</option></select></label><small id="cap-info"></small></div>' +
       '<div id="segment-panel" hidden></div>' +
       '<p id="import-error" class="dialog-error" role="alert"></p><div id="read-status" role="status"></div><div id="inspection"></div>' +
       '<div class="inspect-actions">' +
@@ -79,6 +81,15 @@ export function showInspector({
   );
   const modal = $("modal"),
     form = $("upload-form");
+  const cap = $("cap-standard");
+  cap.value = current?.standard || initial.standard || "auto";
+  cap.disabled = !editing;
+  cap.onchange = () => {
+    if (result) {
+      result.standard = cap.value;
+      render();
+    }
+  };
   modal.classList.add("inspector");
   modal.addEventListener(
     "close",
@@ -143,6 +154,9 @@ export function showInspector({
     const d = result,
       issues = countFlags(d),
       n = d.channels[0].length;
+    const mapped = electrodeLayout(d).filter(Boolean).length;
+    $("cap-info").textContent = mapped + "/" + d.types.filter(t => t === "EEG").length +
+      " 路 EEG 参与分区。未匹配通道仍保留，不改参考。";
     const lines = [...new Set(d.qc.flatMap((q) => q.lines))];
     const summary = d.blockers.length
       ? "待确认"
@@ -351,6 +365,7 @@ export function showInspector({
     const { signal } = task;
     const input = files.length > 0;
     result = null;
+    $("cap-info").textContent = "";
     $("file-help").hidden = input;
     $("try-inspect").hidden = input;
     $("file-drop").classList.toggle("compact", input);
@@ -377,6 +392,7 @@ export function showInspector({
       );
       if (signal.aborted || !form.isConnected) return;
       if (!d.cardiac) ecgName = undefined;
+      d.standard = cap.value;
       result = d;
       showSegments(d);
       render();

@@ -1,13 +1,18 @@
+import { compactRows, positions } from "./electrodes.js";
 import { extractWindows, score } from "./model/features.js";
-import { weights } from "./model/detector-weights.js";
+import { realDetector } from "./model/real-detector.js";
 
 export function detectArtifacts(raw, fs) {
+  return scanChannel(raw, fs).events;
+}
+
+export function scanChannel(raw, fs) {
   const windows = extractWindows(raw, fs);
   const events = [];
   for (const type of fs < 80 ? ["blink"] : ["blink", "muscle"]) {
     let active = null;
     for (const { features, start, end } of windows) {
-      const confidence = score(features, weights[type]);
+      const confidence = score(features, realDetector[type].weights);
       if (confidence < 0.5) {
         active = null;
       } else if (active) {
@@ -19,7 +24,17 @@ export function detectArtifacts(raw, fs) {
       }
     }
   }
-  return events.sort((a, b) => a.start - b.start);
+  // Sustained high-band activation cannot reliably localize muscle bursts.
+  // An exploratory abstention rule, not an estimate of true contamination.
+  const seconds = raw.length / fs;
+  const coverage = events.reduce((s,e) =>
+    s + (e.type === "muscle" ? e.end - e.start : 0), 0) / seconds;
+  const saturated = seconds >= 8 && coverage >= .8;
+  return {
+    events: (saturated ? events.filter(e => e.type !== "muscle") : events)
+      .sort((a,b) => a.start - b.start),
+    muscleWarning: saturated ? coverage : null,
+  };
 }
 
 // Both local and regional events of a single type are sorted and disjoint.
@@ -40,7 +55,8 @@ const regions = {
   C: "中央区", CP: "中央顶区", P: "顶区", PO: "枕区", O: "枕区",
 };
 
-export function electrodeLayout({ names, types }) {
+export function electrodeLayout({ names, types, standard = "auto" }) {
+  if (standard === "other") return names.map(() => null);
   const labels = names.map((name, i) => types[i] === "EEG"
     ? name.trim().toUpperCase().replace(/^EEG[ _:-]*/, "").replace(/\s*[-_]\s*/g, "-")
     : null);
@@ -49,8 +65,11 @@ export function electrodeLayout({ names, types }) {
   const seen = new Set();
   return labels.map(label => {
     if (!label) return null;
-    const id = (commonCz ? label.slice(0, -3) : label)
+    const name = (commonCz ? label.slice(0, -3) : label)
       .replace(/[- ](?:REF|LE|AVG|A1|A2|M1|M2)$/, "");
+    const id = ({ T3: "T7", T4: "T8", T5: "P7", T6: "P8" })[name] || name;
+    if (standard === "10-20" && !compactRows.some(row => row.includes(id))) return null;
+    if (["10-10", "10-5"].includes(standard) && !positions.has(id)) return null;
     const match = id.match(/^([A-Z]+)(Z|[1-9]\d?)$/);
     const area = match && regions[match[1]];
     if (!area || seen.has(id)) return null;

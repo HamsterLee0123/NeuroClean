@@ -2852,29 +2852,6 @@ footer {
   background: var(--accent-bg);
   border-radius: 6px;
 }
-#deep-guide {
-  font-size: 12px;
-  color: var(--secondary);
-  line-height: 1.6;
-  margin-top: 10px;
-}
-#deep-guide summary {
-  color: var(--primary);
-  cursor: pointer;
-}
-#deep-guide p {
-  margin: 5px 0;
-}
-#deep-limit {
-  color: #944030;
-}
-#deep-guide table {
-  width: 100%;
-  text-align: right;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
 #hero-actions {
   display: flex;
   align-items: center;
@@ -2992,12 +2969,6 @@ footer {
   line-height: 1.75;
   color: var(--secondary);
 }
-#research-page select {
-  padding: 8px;
-  background: white;
-  border: 1px solid var(--stroke);
-  border-radius: 7px;
-}
 #research-page summary {
   cursor: pointer;
   margin-top: 12px;
@@ -3013,20 +2984,6 @@ footer {
 #study-table th[scope] {
   color: var(--primary);
 }
-#study-lines svg {
-  display: block;
-  max-width: 560px;
-  width: 100%;
-  margin: auto;
-}
-#study-detectors p {
-  background: var(--subtle);
-  border-radius: 8px;
-  padding: 10px;
-}
-#study-detectors strong {
-  color: var(--primary);
-}
 @media (max-width: 1050px) {
   .nav-item img,
   .nav-item i {
@@ -3036,9 +2993,6 @@ footer {
 @media (max-width: 620px) {
   #research-page .card {
     padding: 14px;
-  }
-  #research-page select {
-    font-size: 12px;
   }
   .nav-item {
     white-space: nowrap;
@@ -3195,15 +3149,17 @@ dialog:has(#ica-review) {
 .sync-footer {
   justify-content: space-between;
 }
-.montage {
+.montage, #electrodes {
   --hit: #a8420d;
   --tint: #ffe8d3;
+}
+.montage {
   display: flex;
   align-items: center;
   gap: 12px;
   font-size: 12px;
 }
-.montage[data-type="muscle"] {
+.montage[data-type="muscle"], #electrodes[data-type="muscle"] {
   --hit: #6945ae;
   --tint: #eee6ff;
 }
@@ -3230,7 +3186,8 @@ dialog:has(#ica-review) {
   color: white;
   background: var(--hit);
 }
-.montage button:is(:hover, [aria-pressed="true"]) {
+.montage button:is(:hover, [aria-pressed="true"]),
+#electrodes .sensor-head button:is(:hover, [aria-pressed="true"]) {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
   z-index: 1;
@@ -3271,8 +3228,6 @@ dialog:has(#ica-review) {
 }
 
 #study-findings {margin-bottom: 16px}
-#study-findings .lab-questions {margin: 0; gap: 6px}
-#study-conclusion a {color: var(--primary); text-decoration: underline}
 #study-charts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3500,7 +3455,8 @@ button:disabled {cursor:not-allowed}
 #guard-evidence {max-height:285px}
 #guard-evidence td:first-child {text-align:left}
 @media(max-width:570px) {
-  #lab-results .jump-links {display:grid;grid-template-columns:repeat(5,1fr)}
+  #lab-results .jump-links {overflow-x:auto}
+  #lab-results .jump-links button {white-space:nowrap;min-width:62px}
   #lab-results .jump-links button {padding:5px 0;font-size:11px}
 }
 
@@ -3521,3 +3477,157 @@ button:disabled {cursor:not-allowed}
 #cardiac-risk { font-size: 12px; color: var(--muted); }
 #cardiac-state label, #ecg-before { margin-left: auto; color: var(--primary); cursor: pointer; }
 #compare-ecg { vertical-align: middle; accent-color: var(--primary); }
+
+/* The compact view keeps the waveform in sight even for dense caps. */
+#sync-review:has(#event-strip[hidden]) .sync-context {grid-template-columns:1fr}
+:is(#sync-map, #lab-map).dense .sensor-head button {
+  width: 5.8%;
+  height: 5.8%;
+  font-size: 0;
+}
+.montage .sensor-names:empty {display:none}
+.sensor-info small {display:block}
+.sensor-info strong {display:block; line-height:1.45}
+.sensor-names button {
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.montage.dense .sensor-names {flex-wrap:nowrap}
+.montage.dense .sensor-names button {min-width:0}
+.browse-electrodes {
+  margin-top:4px;
+  border-radius:5px;
+  padding:3px 9px;
+  font-weight:600;
+  color:var(--primary-hover);
+  background:#e9e4fb;
+}
+#electrodes {
+  width:min(924px,calc(100vw - 24px));
+  max-height:94dvh;
+  padding:20px 24px;
+}
+body:has(#electrodes[open]) {overflow:hidden}
+#electrodes .dialog-head {margin-bottom:12px}
+.electrode-summary, .placement, .electrode-count {color:var(--muted);font-size:13px}
+.electrode-content {
+  display:grid;
+  grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);
+  align-items:center;
+  gap:24px;
+}
+.electrode-content:has(.sensor-head[hidden]) {grid-template-columns:1fr}
+#electrodes .sensor-head {
+  container-type:inline-size;
+  width:100%;
+  max-width:490px;
+  margin:auto;
+}
+#electrodes .sensor-head button {
+  width:6.1%;
+  height:6.1%;
+  font-size:2.35cqw;
+  background-color:#efedf7;
+}
+#electrodes .sensor-head button[aria-pressed=true] {
+  outline-offset:1px;
+  outline-width:2px;
+}
+.electrode-panel {min-width:0;display:grid;gap:10px}
+.electrode-filters {display:flex;gap:8px}
+.electrode-filters select {flex:1;min-width:0}
+#electrodes :is(input,select,.hits-only) {
+  border:1px solid var(--stroke);
+  border-radius:7px;
+  height:37px;
+  padding:0 10px;
+  min-width:0;
+  background:white;
+}
+#electrodes .hits-only[aria-pressed=true] {
+  border-color:var(--hit);
+  background:var(--tint);
+  color:var(--hit);
+}
+.electrode-list {
+  height:clamp(208px,42dvh,346px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  border-block:1px solid var(--line);
+}
+.electrode-list button {
+  width:100%;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto 66px;
+  align-items:center;
+  gap:6px;
+  padding:9px 8px;
+  border-bottom:1px solid #efedf6;
+  text-align:left;
+  color:var(--muted);
+  font-size:12px;
+}
+.electrode-list strong {color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.electrode-list button:is(:hover,:focus-visible,[aria-pressed=true]) {background:var(--accent-bg);outline-offset:-2px}
+.electrode-list button[aria-pressed=true] {box-shadow:inset 3px 0 var(--primary)}
+.electrode-list span:last-child {text-align:center}
+.electrode-list .hit {
+  background:var(--tint);
+  color:var(--hit);
+  font:600 13px/1.7 var(--mono);
+  border-radius:5px;
+}
+.placement {margin-top:12px;text-align:center}
+@media(max-width:700px){
+  #electrodes {padding:12px 14px}
+  #electrodes .dialog-head {margin-bottom:4px}
+  .electrode-content {grid-template-columns:minmax(0,1fr);gap:6px}
+  #electrodes .sensor-head {max-width:min(380px,42dvh)}
+  .electrode-panel {gap:6px}
+  .electrode-list {height:clamp(146px,24dvh,260px)}
+  .placement {font-size:12px;margin-top:6px}
+}
+
+#review-card, #basic-tools, #expert-tools, #lab-write, .cap-layout {
+  margin-top:12px;
+  font:13px/1.65 var(--sans);
+  color:var(--secondary);
+}
+#review-card, #lab-write, .cap-layout {
+  padding:12px;
+  border-radius:8px;
+  background:var(--subtle);
+}
+#review-card strong, #lab-range {color:var(--primary-hover)}
+#review-card p, #basic-tools p, #lab-caution {margin:6px 0}
+#expert-tools summary {cursor:pointer;font-weight:600}
+#expert-tools[open] summary {color:var(--primary)}
+#lab-write {overflow-wrap:anywhere;border-left:3px solid var(--primary)}
+#lab-confirm {width:100%;margin-top:10px}
+#lab-check {color:#873c20}
+#lab-check input {vertical-align:middle;accent-color:var(--primary)}
+.cap-layout label {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-weight:600}
+.cap-layout select {flex:1;min-width:0;background:white;padding:8px;border:1px solid var(--line);border-radius:6px}
+.cap-layout small:not(:empty) {display:block;margin-top:6px}
+#research-page {margin-top:16px;min-width:0}
+#research-page > summary {font:400 22px/1.4 var(--pixel);margin:0;color:var(--navy)}
+#research-page > summary span {font:12px var(--mono);color:var(--primary);white-space:nowrap}
+#research-page > .jump-links {margin-top:14px}
+#research-page .card {margin-top:16px;scroll-margin-top:65px}
+#research-page h3 {font:600 15px/1.6 var(--sans);margin-top:12px}
+#research-page h3::before {display:none}
+#research-page a {color:var(--primary);text-decoration:underline}
+.method-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}
+.method-grid section {padding-top:6px;border-top:1px solid var(--line);margin-top:12px}
+.method-grid code {display:block;font:14px/1.7 var(--mono);padding:10px;color:var(--primary-hover);border-radius:6px;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .method-grid {grid-template-columns:minmax(0,1fr)}
+  #research-page {padding:12px}
+  #research-page > summary {font-size:19px}
+  #research-page .jump-links {flex-wrap:wrap}
+  #research-page .jump-links button {font-size:11px;white-space:nowrap}
+  #research-page .method-grid code {font-size:12px}
+}
+#review-warning { color:#974008; }

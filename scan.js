@@ -1,9 +1,9 @@
 // Scan one channel at a time so the worker never needs a second full recording.
-import { detectArtifacts } from "./detector.js";
+import { scanChannel } from "./detector.js";
 
 self.onmessage = ({ data }) => {
-  const events = detectArtifacts(data.raw, data.fs);
-  self.postMessage({ progress: events });
+  const result = scanChannel(data.raw, data.fs);
+  self.postMessage({ progress: result });
   if (data.last) self.postMessage({ done: true });
 };
 self.postMessage({ ready: true });

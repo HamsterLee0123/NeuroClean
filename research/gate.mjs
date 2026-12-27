@@ -1,3 +1,4 @@
+import { historical } from "./historical.js";
 // One 2 s segment per decision. Keep reference and mixture at matching scales.
 import { readFileSync } from "node:fs";
 import { resample, cnn } from "../preservation.js";
@@ -17,7 +18,7 @@ for (const [label, [rows, targets]] of Object.entries(cases)) {
           ref.reduce((s, v) => s + v * v, 0),
       );
     return ["T", "F"].flatMap((k) => {
-      const full = cnn(x, k);
+      const full = cnn(x, k, historical);
       return [-3, 0, 3, 6, 9].map((threshold) => {
         const { output, active } = gate(x, full, [{ nsr }], threshold, false);
         return {

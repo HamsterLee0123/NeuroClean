@@ -4,7 +4,7 @@
 
 [文献与开源许可](REFERENCES.md) · [启动网站](#启动网站) · [多通道复核](#多通道复核) · [模型训练](#模型训练) · [实验结果](#实验结果)
 
-![NeuroClean 工作台中的合成 EEG 示例](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/c2db3da203b438d7bfd552ab3bec630b27a17528/docs/workspace.jpg)
+**NC-Real-1** 的两个检测器和五个重建模型均从头使用实录训练。训练不叠加噪声，不使用生成式样本。演示信号和模拟注入仅用于展示或压力测试。去噪监督来自传统算法估计，缺少同步无伪迹真值。
 
 ## 启动网站
 
@@ -48,8 +48,8 @@ python -m uvicorn server:app --host 127.0.0.1 --port 3000
 ## 现场演示
 
 1. 打开[眨眼示例](http://127.0.0.1:3000/#demo)。点击电极示意图上的 Fp1 和 O1，比较同一次合成眨眼在额区和枕区的差异。着色表示检测器命中，不代表电压强度或脑源位置。
-2. 回到 Fp1，用「隐藏干净参考」和「查看移除分量」对照带通、CNN-T 与 CNN-F。选择「仅修复此段」，再撤销，观察绿色审核结果。
-3. 打开[研究结果](http://127.0.0.1:3000/#research)，对照波形误差和睡眠分期，再看「眨眼实测」和「肌电实测」。这些是预先计算的实验结果，与当前导入记录分开显示。
+2. 回到 Fp1，用「隐藏干净参考」和「查看移除分量」对照带通、CNN-T 与 CNN-F。选择「预览此段」，再撤销，观察绿色审核结果。
+3. 打开[使用指南最后一栏](http://127.0.0.1:3000/#research)，查看实际算法、公式、参数、留出测试和睡眠分期。这些是预先计算的实验结果，与当前导入记录分开显示。
 
 ## NeuroClean 2.0 · 节律保护实验
 
@@ -68,9 +68,9 @@ python research/validate_blink.py /path/to/blink_auth/data > blink.csv
 python research/protection.py /path/to/sleep-edf
 ```
 
-**BLINK** · 数据与引用见下方「多通道检测复测」，另引 Gupta 等 [Blink to Get In](https://github.com/EkanshGupta/blink_auth)。有效 116.17 分钟。评分脚本提供 ±125、250、500 ms 三种容差。以 ±250 ms 为主，在相同 46 段上要求 Fp1、Fp2 共同命中并且慢波相关 r ≥0.65，误报从 690 降至 671（5.94 → 5.78 次/分钟），漏报从 267 增至 293，F1 从 0.786 降至 0.782。单纯减少报警不等于提高准确性。按整段计算参考相关性，页面只使用当前 8 秒的相关性上下文，边缘可有差异。仅验证双路眼电候选，未测试肌电、临床泛化或节律保护。
+**BLINK** · 只在未参与训练的 EEG-IO S16–S19 上评测。按视频人工标记中心 ±250 ms 一对一匹配，排除损坏区间。106 次眨眼中，Fp1 命中 100 次、误报 3 次、漏报 6 次。要求 Fp1 和 Fp2 同时命中后，命中 94 次、误报 1 次、漏报 12 次（F1 0.935）。额外要求两路慢波相关 ≥0.65 后计数不变。这是 4 人的事件级结果，窗口级检测指标见下表。
 
-**Sleep-EDF** · [配对实验](research/protection.py)复用已有 10 人，每人 N2、N3 各等距抽取 10 个 30 秒分期片段的中央 8 秒。每窗独立检测。Fpz-Cz 仅使用水平 EOG 作辅助，无同区 EEG。原记录可能已有伪迹。另一条件给 EEG 和 EOG 分别同步加入 ±100 和 ±150 μV、σ 为 0.13 秒的高斯脉冲，正负极性平均。共享合成波形可能夸大参考的作用。比较同一 CNN-F 加入保护前后，按人配对 bootstrap 10,000 次，种子 4821，未校正多重比较。[逐人数据](model/protection-study.js)按输入、全窗、本路门控、参考门控、再加节律保护排序。N3 无注入相对改动均值从 0.162 降至 0.110，注入后相对原记录的 RRMSE 从 0.525 升至 0.644。N2 与完整区间见「研究结果 → 节律保护」。该结果未用于睡眠分期训练，不证明临床获益或睡眠事件保留。
+**Sleep-EDF** · [配对实验](research/protection.py)复用已有 10 人，每人 N2、N3 各等距抽取 10 个 30 秒分期片段的中央 8 秒。每窗独立检测。Fpz-Cz 仅使用水平 EOG 作辅助，无同区 EEG。原记录可能已有伪迹。另一条件给 EEG 和 EOG 分别同步加入 ±100 和 ±150 μV、σ 为 0.13 秒的高斯脉冲，正负极性平均。共享合成波形可能夸大参考的作用。比较同一 CNN-F 加入保护前后，按人配对 bootstrap 10,000 次，种子 4821，未校正多重比较。[逐人数据](model/protection-study.js)按输入、全窗、本路门控、参考门控、再加节律保护排序。N3 无注入相对改动均值从 0.026 降至 0.010，注入后相对原记录的 RRMSE 从 0.627 升至 0.660。N3 无注入的平均 Delta 功率变化，整窗 CNN-F 为 −0.829 dB，加入参考与节律保护后为 −0.021 dB。该结果未用于睡眠分期训练，不证明临床获益或睡眠事件保留。
 
 ## 查看近似峰频
 
@@ -80,12 +80,12 @@ python research/protection.py /path/to/sleep-edf
 
 ## 选择性去噪实验
 
-在「保真实验室」运行 8 秒对照，点击「模型对照」查看同一标尺下的波形。灰色虚线表示输入，色带表示各自实际处理的区间。默认使用 NeuroClean 自训的眼电与肌电检测器。勾选「加入论文 TCN 对照」后，两种检测方法并行运行，使用同一个自训 CNN 重建，分别保留输出。原记录不修改，取消勾选即关闭论文推理。
+在「保真实验室」运行 8 秒对照，点击「门控研究」查看同一标尺下的波形。灰色虚线表示输入，色带表示各自实际处理的区间。默认使用 NeuroClean 自训的眼电与肌电检测器。勾选「加入论文 TCN 对照」后，两种检测方法并行运行，使用同一个自训 CNN 重建，分别保留输出。原记录不修改，取消勾选即关闭论文推理。
 
 | 参数 | 用途 | 独立文件 |
 | --- | --- | --- |
-| 自训逻辑回归 | 约 125 ms 检测一次，分数阈值 0.5 | [detector-weights.js](model/detector-weights.js) |
-| 自训 CNN-T / CNN-F | 100 Hz 波形重建，两组共用 | [lab-weights.js](model/lab-weights.js) |
+| 自训逻辑回归 | 约 125 ms 检测一次，分数阈值 0.5 | [real-detector.js](model/real-detector.js) |
+| 自训 CNN-T / CNN-F | 100 Hz 波形重建，两组共用 | [real.js](model/real.js) |
 | Shaikh 等 [7] 双头 TCN | 125 Hz、2 秒窗估计噪信比，按需启用 | [tcn-weights.js](model/tcn-weights.js) |
 
 [作者的训练代码](https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py)默认 Adam、初始学习率 0.001、批量 256、最多 60 轮，验证损失连续 10 轮未改善则早停。权重文件可确认两路 Huber 损失的权重为 1.2 和 1.0。运行 9 的实际训练轮数和样本划分未确认。不要将训练脚本默认值当作作者实跑日志。
@@ -93,20 +93,19 @@ python research/protection.py /path/to/sleep-edf
 1. 选择 CNN-T 或 CNN-F，开启论文对照后可调整 −3、0、3、6 或 9 dB 阈值，仅影响论文路径。任何一项噪信比达到阈值时，才使用该窗的 CNN 输出。0 dB 是实验起点，尚未做设备校准。
 2. 勾选「仅处理本路与同区其他 EEG 同类命中的重叠时段」，用多通道同步标记限制处理时间。单导联、无共同事件或无法分区时，勾选后会全部保留。受控注入时关闭这一条件。
 3. 对比改动比例、Alpha 峰及有参考时的 RRMSE。门控输出是 100 Hz 实验副本，边缘 5 点渐变，未命中区间逐点保留输入。它不改变工作台的整段导出，也不覆盖人工复核。
-4. 下载窗口 CSV 查看自训结果 `selective_uV` 和 `gate_active`，论文对照另存为 `paper_uV` 和 `paper_active`，JSON 包含参数、逐窗分数与导联质控，HTML 包含参考文献。「研究结果」可下载十篇文献的 RIS。新门控有独立对照表，未用于既有的睡眠分期成绩。
+4. 下载窗口 CSV 查看自训结果 `selective_uV` 和 `gate_active`，论文对照另存为 `paper_uV` 和 `paper_active`，JSON 包含参数、逐窗分数与导联质控，HTML 包含参考文献。「使用指南 → 机器学习方法与研究结果」可下载十篇文献的 RIS。外部 TCN 使用作者提供的混合数据权重，仅可选对照，不参与自训或写入工作台。
 
 导入时额外标注窗内标准差超过 50 μV 的完整 2 秒 EEG 窗。门控、频谱与质量提示均需人工判断。详见[十篇研究及复用范围](REFERENCES.md)。
 
-### 初步门控对照
-
-在 452 个 EEGdenoiseNet 无注入窗口上，0 dB 阈值下全部保留。0 dB 眼电和肌电污染下，达到该阈值的分别为 339 窗和 2 窗。**尤其注意肌电漏检**。100 Hz 数据上采样至 125 Hz 的结果不能外推到其他设备。外部 TCN 与测试样本可能重叠，触发数也不能替代准确率。
-
-在装好下方研究环境后，用 `python research/gate.py "/path/to/data"` 重建 [门控对照数据](model/gate-study.js)。每个两秒片段独立评估，无多导联条件。用 `node --test tests/*.mjs` 检查 BrainVision 分段导入、事件定位、模型推理与引用导出。
-
 ## 多通道复核
+
+- **布局选择**　导入前可选自动、国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他。10–20 示意含 Fpz、Oz，T3–T6 映射至 T7、T8、P7、P8。布局只影响区域投票和图示。其他布局保留通道和单路检测，不推断位置。
+- **工作台**　导入后仅标记候选。进入「推荐处理 → 复核候选片段」，选择导联与标记，预览 CNN-F。证据不足或与候选节律冲突时需额外确认。写入只更新选中导联的选中区间，使用 100 Hz 预览残差在原始采样网格上线性插值。同一导联上已写入的区间不能重复覆盖。实验室撤销只影响预览。基础预处理和专家处理以整段输入为起点。
 
 - **导入数据**　支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。BrainVision 请同时选择同一记录的 `.vhdr`、`.eeg` 和 `.vmrk`，核对采样率、单位和导联类型。长记录可分段导入。跨段标记按当前片段裁剪，检查报告 JSON 的 `sourceOnset` 和 `sourceDuration` 保留原始起点与时长（秒）。
 - **查看通道**　默认同屏叠放 8 路，可翻页、放大单路或切换到「多通道总览」。同屏数量不会限制处理和导出的通道数。
+- **密集电极图**　超过 12 路 EEG 或包含扩展电极位置时，小图显示各路分布，旁边列出共同事件中得分最高的 3 路。点「全部电极」按名称、区域或命中状态筛选，再点电极切换波形。位置按常见 10–10 名称示意。无定位名称仍可在列表中选择，颜色深浅表示峰值时刻覆盖该导联的事件最高分。
+- **持续高频**　在 BLINK 跨设备检查中，肌电检测器曾在额前导联连续报警。记录至少 8 秒且单路肌电报警覆盖 ≥80% 时暂停该路肌电定位，保留眼电标记和原波形。标记 JSON 的 warnings 记录通道索引（从 0 开始）及覆盖比例。该探索性保护会遗漏持续肌电，尚无独立验证。窗口级 F1 未使用这条规则。
 - **共同事件**　同一分组内至少两路 EEG 在同一时间窗命中同类伪迹，所有导联就会同步显示时间标记。深色表示本路命中。标记只用于提示，不能假定每条导联都受到同等污染。所有 EEG 导联均带 `-Cz` 后缀时，按共同参考处理。无法识别的导联和重复电极的后续记录保留单路标记，不参与区域计票。
 - **定位复核**　点击橙色眼电或紫色肌电条带，圆点标出当前事件的最大支持时刻，边框随时间轴缩放。点「复核此事件」进入 8 秒实验窗，优先使用当前命中导联，否则选择首个命中导联。此入口需要至少 100 Hz 和 8 秒数据。
 - **取消处理**　运行过程中可以取消。若已有完整结果，取消后仍可导出该结果。修改参数后，工作台会提示正在显示哪次结果。
@@ -114,59 +113,35 @@ python research/protection.py /path/to/sleep-edf
 
 ## 模型训练
 
-默认模型为 **CNN-F**。CNN-T 和 CNN-F 使用相同的卷积结构。CNN-T 优化波形均方误差，CNN-F 额外约束五个频段的对数功率。两者各训练 45 轮，按验证集时域误差选择权重。
+[训练入口](research/train_real.py)使用 PyTorch 和 scikit-learn。按受试者划分数据，同一人的通道与片段始终在同一集合。使用 Python 3.12 和 Node.js 24，按[数据清单](research/real.sha256)核对文件。仅提供权重与统计，不再分发原始记录。
 
-| 模型 | 训练入口 | 网站读取的权重 |
+| 数据 | 训练 / 验证 / 测试 | 用途 |
 | --- | --- | --- |
-| 1D-CNN、1D U-Net | [research/train.py](research/train.py) | [deep-weights.js](model/deep-weights.js) |
-| CNN-T、CNN-F | [tools/train_lab.py](tools/train_lab.py) | [lab-weights.js](model/lab-weights.js) |
-| 频谱掩码 MLP 与纯合成对照 | [research/upgrade.py](research/upgrade.py) | [mask.js](model/mask.js) |
-| 眨眼、肌电逻辑回归检测器 | [research/detect.py](research/detect.py) | [detector-weights.js](model/detector-weights.js) |
+| [Georgia Tech BLINK](https://gnan.ece.gatech.edu/eeg-eyeblinks/) · Agarwal 与 Sivakumar，Allerton 2019，[Gupta 等提供的研究用副本](https://github.com/EkanshGupta/blink_auth/tree/bfbc8db45ed96b11bd2aac64de96959281288bfb/data) | EEG-IO S00–13 / S14–15 / S16–19 | Fp1、Fp2，按数据说明以 250 Hz 读取。人工眨眼中心 ±150 ms 为检测正例。每次眨眼用该记录其他眨眼的中位模板拟合投影，作为重建参考。 |
+| [BREAD](https://doi.org/10.12751/g-node.44jhbz) · [Wang-Nöth 等，2024](https://arxiv.org/abs/2411.11886)，CC BY 4.0 | 编号 5–8 / 9 / 10–11 | T7、F7、F8、T8，2048 Hz。每人 20 段下颌动作与 20 段睁眼静息，取中央 4 秒。动作标签为弱标签。按同人同电极静息高频 RMS 中位数限制 25 Hz 以上的能量。静息目标为原样保留。 |
+| [Sleep-EDF Expanded](https://physionet.org/content/sleep-edfx/1.0.0/) | 10 人，按人五折 | 仅用于分期与保真评估，不训练去噪模型。按[校验清单](research/sleep.sha256)保留 sleep-cassette 子目录。 |
 
-### 准备数据与环境
+5 个重建模型使用 2,030 / 466 / 852 个 2 秒、100 Hz 的单通道窗。用输入的均值和标准差同时标准化输入与参考。Adam 学习率 0.002，批量 64，20 轮，按验证集波形 MSE 选轮次，种子 4821。CNN-T、CNN-F 同结构同初始化，F 在 MSE 上增加 0.05 倍五频带对数功率绝对误差。训练功率谱窗 1 秒，50% 重叠。传统参考也可能损失神经活动。
 
-使用 Python 3.12、Node.js 22.7 或更新版本。下载 [EEGdenoiseNet 数据](https://github.com/ncclabsustech/EEGdenoiseNet/tree/8d290661146c7189c98cc04812d37371d4b9426c/data)中的 `EEG_all_epochs.npy`、`EOG_all_epochs.npy`、`EMG_all_epochs.npy`，放在同一个目录。训练使用实测信号片段，在已知信噪比下混合生成半合成样本。去重后按片段划分训练集、验证集和测试集，无法保证受试者跨集合独立。
-
-从项目根目录运行，把下方的 `/path/to/data` 换成数据所在目录。**训练命令会覆盖本地对应的权重和实验记录**，建议在单独的仓库副本中运行。只训练 CNN-T 和 CNN-F 时，安装依赖后直接运行 `tools/train_lab.py` 那一行即可。
+从项目根目录运行，训练与分期命令会更新对应的本地权重与统计文件。
 
 ```sh
 python -m pip install -r research/requirements.txt
-python research/train.py "/path/to/data"
-python tools/train_lab.py "/path/to/data"
-python research/upgrade.py "/path/to/data"
-python research/detect.py "/path/to/data"
-```
-
-[benchmark.json](research/benchmark.json) 和 [lab.json](research/lab.json) 保存训练记录和数据校验值。新版 MLP 和伪迹检测器会读取这两份文件。旧版[合成 MLP](model/train.py)和[合成检测器](model/train-detector.mjs)保留用于对照，运行上面的流程无需执行这两个旧脚本。
-
-### 可选的模型比较与睡眠分期
-
-完成以上训练后，可用 [compare.py](research/compare.py) 比较统一分窗下的去噪效果。[sleep.py](research/sleep.py) 使用 [Sleep-EDF Expanded 1.0.0](https://physionet.org/content/sleep-edfx/1.0.0/) 训练和评估随机森林分期器。按[文件清单](research/sleep.sha256)下载对应的 PSG 与 Hypnogram 文件，保留 `sleep-cassette/` 子目录。最后一条命令用本次结果更新网站的「研究结果」页面。
-
-```sh
-python research/compare.py "/path/to/data"
-python research/sleep.py "/path/to/sleep-edfx"
-python research/sleep.py "/path/to/sleep-edfx" --lab
-python research/sleep.py "/path/to/sleep-edfx" --upgrade
-python research/dashboard.py
+python research/train_real.py /path/to/blink_auth/data /path/to/BREAD
+python research/validate_blink.py /path/to/blink_auth/data > blink.csv
+python research/protection.py /path/to/sleep-edfx
+python research/sleep.py /path/to/sleep-edfx --real
+node --test tests/*.mjs
 ```
 
 ## 实验结果
 
-在 0 dB 眼电污染的 2 秒片段上，CNN-F 的 Delta 功率绝对误差低于 CNN-T，但波形相对误差略高。另一项 Sleep-EDF 初步实验使用 10 人、9,913 个片段，按受试者做五折验证。
-
-| 指标 | CNN-T | CNN-F |
-| --- | ---: | ---: |
-| 波形 RRMSE，越低越好 | 0.371 | 0.376 |
-| Delta 功率绝对误差，越低越好 | 2.365 dB | 2.082 dB |
-| 重训睡眠分期器后的 Macro-F1，越高越好 | 0.643 | 0.636 |
-
-原始 EEG 的睡眠分期 Macro-F1 为 0.675。两项实验使用不同数据，不能由此推断哪种神经活动被移除。上表的单片段误差来自[训练评估记录](research/lab.json)。[工作台评估](model/study.js)使用镜像边界与重叠拼接，数值会有差异。
-
-### 多通道检测复测
-
-- [Georgia Tech BLINK](https://gnan.ece.gatech.edu/eeg-eyeblinks/) · Agarwal 与 Sivakumar，2019。[公开副本](https://github.com/EkanshGupta/blink_auth/tree/bfbc8db45ed96b11bd2aac64de96959281288bfb/data)中的 46 段双通道记录，按视频人工标记中心 ±250 ms 一对一匹配。IO 取全段，VR/VV 评到 199.5 秒，排除损坏区间。2,025 次眨眼中，联合检测命中 1,758 次、误报 690 次、漏报 267 次。比单用 Fp1 减少 254 次误报，也多漏 113 次。
-- [BREAD](https://doi.org/10.12751/g-node.44jhbz) · [Wang-Nöth 等，2024](https://arxiv.org/abs/2411.11886)，CC BY 4.0。7 人各取 20 段下颌动作和按编号排序的前 20 段足长睁眼静息，评估中央 4 秒。修正共同参考识别后，静息报警从 74/140 降为 59/140，动作报警保持 140/140。用同一批数据发现问题并复测，无法代替独立临床验证。任务标签不能确定每次肌电的起止时间。
+| 文件 | 当前结果 | 解读 |
+| --- | --- | --- |
+| [real-detector.js](model/real-detector.js) | 窗口 F1 为眨眼 0.678、下颌动作 0.889 | 动作标签不能指示逐次肌电起止。不同任务的分数不能直接比较。 |
+| [real.js](model/real.js) | 眨眼弱参考 MSE 为 CNN-T 0.0785、CNN-F 0.0823 | CNN-F 是频谱约束候选，尚未证明优于 CNN-T。 |
+| [real-sleep.js](model/real-sleep.js) | 9,913 个 30 秒片段，原始 Macro-F1 0.675。固定分期器时 T / F 为 0.658 / 0.660，重训后均约 0.682 | 全窗推理，不能外推到人工复核流程或临床记录。 |
+| [protection-study.js](model/protection-study.js) | 无注入 N3 改动下降，模拟眼电重建误差上升 | 保护候选节律可能同时保留污染。 |
 
 ## 数据与使用边界
 

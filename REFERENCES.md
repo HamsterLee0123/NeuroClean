@@ -117,3 +117,9 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 
 - [MNE-Python · find_ecg_events](https://mne.tools/stable/generated/mne.preprocessing.find_ecg_events.html) 和 [EOGRegression](https://mne.tools/stable/generated/mne.preprocessing.EOGRegression.html) 分别提供心搏检测和参考通道线性回归的方法背景。NeuroClean 自行实现了 QRS 候选筛查与 ECG 回归，未调用这两个函数。后者主要用于眼电，不能为本项目的心电筛查阈值提供验证。
 - Moody GB, Mark RG. [The impact of the MIT-BIH Arrhythmia Database](https://doi.org/10.1109/51.932724). IEEE Engineering in Medicine and Biology Magazine, 2001, 20(3), 45–50. [MIT-BIH Arrhythmia Database v1.0.0](https://doi.org/10.13026/C2F305) 来自 PhysioNet，按 Open Data Commons Attribution License v1.0 提供。仅使用 100–105 号的首导联和心搏标注进行开发复测，未在仓库分发原始记录。
+
+## NC-Real-1 实录数据
+
+- Agarwal M, Sivakumar R. [BLINK: A Fully Automated Unsupervised Algorithm for Eye-Blink Detection in EEG Signals](https://gnan.ece.gatech.edu/eeg-eyeblinks/). Allerton, 2019. EEG-IO，限研究使用。数据副本引 Gupta 等，[Blink to Get In](https://github.com/EkanshGupta/blink_auth)，ICC 2020。
+- Wang-Nöth L et al. [How Much Data is Enough? Optimization of Data Collection for Artifact Detection in EEG Recordings](https://arxiv.org/abs/2411.11886). [BREAD](https://doi.org/10.12751/g-node.44jhbz)，CC BY 4.0。使用下颌动作及静息记录的四个通道，分窗并提取特征，通过传统滤波估计重建目标。
+- [PhysioNet Sleep-EDF Database Expanded v1.0.0](https://physionet.org/content/sleep-edfx/1.0.0/)，用于下游睡眠分期与 N3 节律保护测试。数据划分、引用和复现命令见 [README](README.md#模型训练)。
