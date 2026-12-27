@@ -53,6 +53,7 @@ export async function reviewICA(
   const slice = (i) => record.channels[i].slice(start, end);
   const body = {
     fs: record.fs,
+    fullRank: config.fullRank,
     eeg: indices.map(slice),
   };
   for (const type of ["EOG", "ECG"]) {
@@ -161,6 +162,7 @@ export async function reviewICA(
   config.exclude = ids;
   config.algorithm = "browser-fastica-1";
   config.rank = data.rank;
+  config.components = unmix.length;
   const clean = record.channels.map((x) => x.slice());
   for (const k of ids) {
     const y = component(k, 0, length);

@@ -41,7 +41,7 @@ function methodName(config) {
     .filter((type) => config.targets.includes(type.id))
     .map((type) => {
       if (type.id === "mains") return `${config.mainsHz} Hz 工频`;
-      if (type.id === "ecg") return `心电（${config.ecgChannel}）`;
+      if (type.id === "ecg") return `心电${config.lagged ? "时延" : "同步"}回归（${config.ecgChannel}）`;
       return type.label;
     })
     .join(" + ");
@@ -68,6 +68,8 @@ function settings() {
     mode: mode === "ecg" ? "targeted" : mode,
     strength: Number($("strength").value),
   };
+  if (mode === "ica") config.fullRank = $("ica-size").value === "full";
+  if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
   if (config.mode === "targeted") {
     config.targets = mode === "ecg" ? ["ecg"] : all("#target-list input:checked").map(
       (input) => input.value,
@@ -435,7 +437,19 @@ function redrawConfig() {
   $("target-options").disabled = busy;
   $("target-list").hidden = $("target-legend").hidden = mode === "ecg";
   $("mains-option").hidden = !config.targets?.includes("mains");
-  $("ecg-option").hidden = mode !== "ecg";
+  $("ecg-option").hidden = $("ecg-model").hidden = mode !== "ecg";
+  $("ica-size").disabled = busy;
+  $("lag-hint").hidden = !config.lagged;
+  const lags = metrics?.lags;
+  $("lag-results").hidden = !lags || !config.lagged || applied?.ecgChannel !== config.ecgChannel;
+  if (!$("lag-results").hidden) {
+    const count = lags.filter(l => l.ms !== null).length;
+    $("lag-results").querySelector("summary").textContent =
+      "上次时延回归 · 处理 " + count + "/" + lags.length + " 路 EEG";
+    $("lag-results").querySelector("div").textContent = lags.map(l =>
+      l.name + " " + (l.ms === null ? "证据不足，保留" : nice(l.ms) + " ms")
+    ).join(" ｜ ");
+  }
   $("review-card").hidden = !review;
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
@@ -475,7 +489,7 @@ function redrawConfig() {
   if (!busy) {
     const matches =
       applied?.mode === config.mode &&
-      (review || ica || applied?.strength === config.strength) &&
+      (review || (ica ? !!applied.fullRank === config.fullRank : applied?.strength === config.strength)) &&
       (review || ica || methodName(applied) === methodName(config));
     const changed = !!clean && !matches;
     $("last-run").hidden = !changed;
@@ -606,6 +620,8 @@ function loadRecord(next, result = null) {
       .join("");
   const namedECG = record.names[record.types.indexOf("ECG")];
   $("ecg-channel").value = namedECG ?? "";
+  $("ecg-method").value = applied?.lagged ? "lag" : "sync";
+  $("ica-size").value = applied?.fullRank ? "full" : "quick";
   if (applied?.mode === "targeted") {
     setTargets(applied.targets);
     $("mains-hz").value = applied.mainsHz ?? 50;
@@ -669,7 +685,7 @@ function openCandidate() {
 }
 
 function createWorker() {
-  return new Worker(new URL("./worker.js?v=3", import.meta.url), {
+  return new Worker(new URL("./worker.js?v=4", import.meta.url), {
     type: "module",
     credentials: "same-origin",
   });
@@ -1139,7 +1155,7 @@ $("guides").innerHTML = [
   ],
   [
     "网页 ICA 复核",
-    "展开「专家处理 → ICA 复核」，点击「拟合并复核 ICA」。浏览器在当前设备进行计算，至少需要 2 路 EEG 和 10 秒连续数据。先在 1 Hz 高通副本上拟合，再切换预览导联查看原始波形与重建结果。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
+    "展开「专家处理 → ICA 复核」，点击「拟合并复核 ICA」。浏览器在当前设备进行计算，至少需要 2 路 EEG 和 10 秒连续数据。快速模式最多分离 12 个成分，完整模式按有效秩分离。先在 1 Hz 高通副本上拟合，再切换预览导联查看原始波形与重建结果。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
   ],
   [
     "检查信号与指标",
@@ -1277,10 +1293,12 @@ $("expert-tools").ontoggle = () => {
   }
 };
 $("check-leads").onclick = () => $("inspect").click();
-$("target-options").onchange = redrawConfig;
+$("ica-size").onchange = $("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
 $("reset").onclick = () => {
   $("strength").value = 85;
+  $("ica-size").value = "quick";
+  $("ecg-method").value = "sync";
   mode = "review";
   $("expert-tools").open = false;
   setTargets(["blink"]);

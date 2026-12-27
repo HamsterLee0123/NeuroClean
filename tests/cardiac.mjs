@@ -125,3 +125,38 @@ test("pulse metrics and ambiguous heartbeat labels are not voltage references", 
   for (const name of ["ECG1", "EEG EKG-Ref", "心电"])
     assert.equal(inferType(name), "ECG");
 });
+
+test("Lagged regression recovers a delayed ECG, preserving controls and nonstationary leads", async () => {
+  const { processRecord } = await import("../engine.js");
+  const control = ecg.map((_, i) => 4 * Math.sin((2 * Math.PI * 10 * i) / fs));
+  const delayed = control.map((v, i) => v - 0.4 * (ecg[i - 32] ?? 0));
+  const unstable = delayed.map((v, i) =>
+    i < ecg.length / 2 ? v : control[i] - 0.4 * ecg[i],
+  );
+  const record = {
+    fs,
+    names: ["F3", "F4", "Cz", "ECG"],
+    types: ["EEG", "EEG", "EEG", "ECG"],
+    channels: [delayed, unstable, control, ecg],
+  };
+  const config = {
+    mode: "targeted",
+    targets: ["ecg"],
+    ecgChannel: "ECG",
+    strength: 100,
+  };
+  const run = () => processRecord({ record, config }, () => {});
+  const sync = await run();
+  config.lagged = true;
+  const { clean, metrics } = await run();
+  assert.equal(metrics.lags[0].ms, 125);
+  assert.ok(rms(clean[0], control) < 0.35 * rms(sync.clean[0], control));
+  assert.deepEqual(clean[0].slice(0, 32), delayed.slice(0, 32));
+  assert.deepEqual(clean.slice(1), record.channels.slice(1));
+  assert.deepEqual(
+    metrics.lags.slice(1).map((l) => l.ms),
+    [null, null],
+  );
+  record.channels[3] = control;
+  await assert.rejects(run, /QRS/);
+});

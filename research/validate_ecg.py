@@ -11,7 +11,8 @@ import wfdb
 from validate_blink import matches
 
 JS = """
-import {checkECG, prepareECG} from './cardiac.js';
+import {makeArtifactProcessor} from './artifacts.js';
+import {checkECG, prepareECG, laggedECG} from './cardiac.js';
 import {readFileSync} from 'node:fs';
 const buf = readFileSync(0);
 const ecg = new Float32Array(buf.buffer, buf.byteOffset, buf.length/4);
@@ -22,7 +23,14 @@ const dirty = clean.map((v,i)=>v+0.06*(ecg[i]-mean));
 const d = prepareECG({channels:[ecg,dirty,clean],fs,blockers:[],types:['ECG','EEG','EEG'],
   names:['ECG','injected','control'],qc:[]}, 'ECG');
 const rmse = x => Math.sqrt(x.reduce((s,v,i)=>s+(v-clean[i])**2,0)/x.length);
-console.log(JSON.stringify([checkECG(ecg,fs).peaks ?? [], rmse(dirty), rmse(d.channels[1]), rmse(d.channels[2])]));
+const delayed = clean.map((v,i)=>i<54?v:v+0.06*(ecg[i-54]-mean));
+const cfg = {targets:['ecg'],strength:100,ecgChannel:'ECG'};
+const raw = {...d,channels:[ecg,delayed,clean],cardiac:undefined};
+const report = [];
+const lag = laggedECG(raw,cfg,report);
+const sync = makeArtifactProcessor(raw,cfg);
+console.log(JSON.stringify([checkECG(ecg,fs).peaks ?? [], rmse(dirty), rmse(d.channels[1]), rmse(d.channels[2]),
+  rmse(delayed),rmse(sync(delayed,1)),rmse(lag(delayed,1)),rmse(lag(clean,2)),report[0].ms]));
 """
 
 
@@ -32,16 +40,16 @@ def evaluate(path):
     data = (record.p_signal[:, 0] * 1000).astype("<f4").tobytes()
     out = subprocess.check_output(["node", "--input-type=module", "-e", JS],
                                   input=data, cwd=Path(__file__).resolve().parents[1])
-    peaks, before, after, control = json.loads(out)
+    peaks, *metrics = json.loads(out)
     ann = wfdb.rdann(str(path), "atr")
     truth = [t for t, s in zip(ann.sample, ann.symbol) if s in "NLRBAaJSVFrejnE/fQ"]
     hits = matches(truth, peaks, round(0.05 * record.fs))
     return [path.name, record.sig_name[0], bool(peaks), hits, len(peaks)-hits,
-            len(truth)-hits, before, after, control]
+            len(truth)-hits, *metrics]
 
 
 if __name__ == "__main__":
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow("record lead accepted TP FP FN before_uV after_uV control_uV".split())
+    writer.writerow("record lead accepted TP FP FN before_uV after_uV control_uV delayed_uV sync_uV lagged_uV lag_control_uV lag_ms".split())
     for n in range(100, 106):
         writer.writerow(evaluate(Path(sys.argv[1]) / str(n)))

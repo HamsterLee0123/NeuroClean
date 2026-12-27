@@ -115,7 +115,7 @@ function separate(z, progress) {
       w = next;
     }
     if (directions.length !== k + 1)
-      throw Error("ICA 未收敛。请检查坏道，或切换到更长、更稳定的时间段。");
+      throw Error("ICA 未收敛。请检查坏道、更换拟合时段或尝试快速模式。");
     progress((k + 1) / z.length);
   }
   return directions;
@@ -138,7 +138,7 @@ function correlations(sources, ref, fs, low, high) {
   });
 }
 
-export function fitICA({ eeg, fs, eog, ecg }, progress = () => {}) {
+export function fitICA({ eeg, fs, eog, ecg, fullRank }, progress = () => {}) {
   const means = new Float64Array(eeg.length);
   const filtered = eeg.map((raw, i) => {
     const x = Float64Array.from(raw);
@@ -150,7 +150,7 @@ export function fitICA({ eeg, fs, eog, ecg }, progress = () => {}) {
   const axes = principalAxes(filtered);
   if (axes.length < 2)
     throw Error("有效秩不足 2，请检查重复或线性相关的 EEG 导联。");
-  const top = axes.slice(0, 12);
+  const top = fullRank ? axes : axes.slice(0, 12);
   const whitening = top.map(({ row, variance }) =>
     row.map((v) => v / Math.sqrt(variance)),
   );

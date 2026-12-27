@@ -180,6 +180,13 @@
               <div id="ica-guide" hidden>
                 <strong>浏览器本地计算 · 无需安装</strong>
                 <p>先分离成分，再勾选并预览。确认后才从整段 EEG 扣除所选成分。</p>
+                <label class="target-parameter">成分数量
+                  <select id="ica-size">
+                    <option value="quick">快速 · 最多 12 个</option>
+                    <option value="full">完整 · 按有效秩</option>
+                  </select>
+                </label>
+                <p>完整拟合耗时更长，成分编号可能变化，请重新复核。</p>
                 <p id="ica-limit" role="status"></p>
               </div>
               <fieldset id="target-options" hidden>
@@ -196,6 +203,19 @@
                   >同步 ECG 参考
                   <select id="ecg-channel"></select>
                 </label>
+                <div id="ecg-model" hidden>
+                  <label class="target-parameter">回归方式
+                    <select id="ecg-method">
+                      <option value="sync">同步回归</option>
+                      <option value="lag">时延回归 · 0–300 ms</option>
+                    </select>
+                  </label>
+                  <p id="lag-hint">仅处理两半记录中心电关联稳定的 EEG。可能影响真实心搏锁定活动。</p>
+                  <details id="lag-results" hidden>
+                    <summary></summary>
+                    <div></div>
+                  </details>
+                </div>
                 <details id="target-guide">
                   <summary>所选方法说明</summary>
                   <ul id="target-hints"></ul>
@@ -817,7 +837,7 @@
                 <p>实验门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。工作台由人决定，确认后只写入该导联该段的 CNN-F 残差，边界余弦渐变。</p>
                 <details><summary>相关阈值、ICA 与心电回归</summary>
                   <p>同区同步导联相关中位数 ≥ 0.65 且无低相关参考（|r| &lt; 0.25），或独立参考相关 ≥ 0.65（眼电取绝对值）。检查 Alpha、慢周期和纺锤样候选。共同事件需同区至少两路同时命中，不能推断所有电极都受污染。</p>
-                  <p>浏览器 FastICA 从当前时间起取最多 120 秒拟合，靠近末尾时前移。1 Hz 高通后按有效秩做 PCA 白化，保留最多 12 维，逐个估计独立成分。预览使用 S = W(X − μ)，其中 μ 为拟合窗口的原始均值。确认后扣除所选成分的投影，保留其余信号。同步心电回归用 y = x − βr，β 为 EEG 对心电参考 r 的投影系数。</p>
+                  <p>浏览器 FastICA 从当前时间起取最多 120 秒拟合，靠近末尾时前移。1 Hz 高通后按有效秩做 PCA 白化，快速模式取前 12 维以内，完整模式使用全部有效维度，逐个估计独立成分。预览使用 S = W(X − μ)，其中 μ 为拟合窗口的原始均值。确认后扣除所选成分的投影，保留其余信号。同步心电回归用 y(t) = x(t) − αβr(t)，α 为强度，β 为回归系数。时延回归使用 r(t − τ)，在记录的前后两半分别搜索 0–300 ms 的最大绝对相关。时延差 ≤20 ms、共同延迟下两半 |r| 均 ≥0.15、斜率同号且相差不超过两倍才处理。需要同步 ECG、至少 100 Hz 和 8 秒，阈值仅供研究。</p>
                 </details>
               </section>
             </div>

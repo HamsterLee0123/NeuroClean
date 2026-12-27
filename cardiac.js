@@ -1,6 +1,6 @@
 // Exploratory QRS quality gate for a user-confirmed synchronous ECG voltage lead.
 // Candidate peaks are not clinical R times or heart-rate measurements.
-import { centerForECG, zeroPhase } from "./artifacts.js";
+import { centerForECG, zeroPhase, targetProblem } from "./artifacts.js";
 import { eegQuality } from "./quality.js";
 
 export function checkECG(x, fs) {
@@ -57,25 +57,72 @@ export function checkECG(x, fs) {
 
 // Fit with an intercept on each half. Avoid applying a gain supported only
 // by a brief coincidence or by a sign change between halves.
-function fit(x, y, start, end) {
+function fit(x, y, start, end, lag = 0, step = 1) {
   let sx = 0,
     sy = 0,
     xx = 0,
     yy = 0,
     xy = 0;
-  const n = end - start;
-  for (let i = start; i < end; i++) {
-    sx += x[i];
+  const n = Math.ceil((end - start) / step);
+  for (let i = start; i < end; i += step) {
+    sx += x[i - lag];
     sy += y[i];
-    xx += x[i] ** 2;
+    xx += x[i - lag] ** 2;
     yy += y[i] ** 2;
-    xy += x[i] * y[i];
+    xy += x[i - lag] * y[i];
   }
   xx -= sx ** 2 / n;
   yy -= sy ** 2 / n;
   xy -= (sx * sy) / n;
   if (xx <= 0 || yy <= 0) return { gain: 0, r: 0 };
   return { gain: xy / xx, r: xy / Math.sqrt(xx * yy) };
+}
+
+// Compare the same EEG samples at every lag. Search on the low-pass
+// signals at about 200 Hz, then recheck the chosen lag at full resolution.
+function bestLag(ref, y, fs, start, end) {
+  const max = Math.floor(0.3 * fs);
+  const step = Math.max(1, Math.round(fs / 200));
+  let best = { lag: 0, r: 0 };
+  for (let lag = 0; lag <= max; lag += step) {
+    const { r } = fit(ref, y, start + max, end, lag, step);
+    if (Math.abs(r) > Math.abs(best.r)) best = { lag, r };
+  }
+  return best;
+}
+
+function stableFit(a, b) {
+  return (
+    Math.min(Math.abs(a.r), Math.abs(b.r)) >= 0.15 &&
+    a.gain * b.gain > 0 &&
+    a.gain / b.gain >= 0.5 &&
+    a.gain / b.gain <= 2
+  );
+}
+
+export function laggedECG(record, config, report) {
+  const problem = targetProblem(config, record);
+  if (problem) throw Error(problem);
+  const { fs, names, channels } = record;
+  const refIndex = names.indexOf(config.ecgChannel);
+  const { reference: ref, reason } = checkECG(channels[refIndex], fs);
+  if (reason) throw Error(reason + "，请核对同步心电参考。");
+  const mid = Math.floor(ref.length / 2);
+  return (raw, index) => {
+    const y = centerForECG(zeroPhase(raw, fs, 30), fs);
+    const left = bestLag(ref, y, fs, 0, mid);
+    const right = bestLag(ref, y, fs, mid, ref.length);
+    const lag = Math.round((left.lag + right.lag) / 2);
+    const a = fit(ref, y, lag, mid, lag);
+    const b = fit(ref, y, mid + lag, ref.length, lag);
+    const stable =
+      Math.abs(left.lag - right.lag) <= 0.02 * fs && stableFit(a, b);
+    report.push({ name: names[index], ms: stable ? (1000 * lag) / fs : null });
+    if (!stable) return raw.slice();
+    const gain =
+      (fit(ref, y, lag, ref.length, lag).gain * config.strength) / 100;
+    return raw.map((v, i) => (i < lag ? v : v - gain * ref[i - lag]));
+  };
 }
 
 export function prepareECG(d, name) {
@@ -101,11 +148,7 @@ export function prepareECG(d, name) {
     const y = centerForECG(raw, d.fs);
     const a = fit(ref, y, 0, mid),
       b = fit(ref, y, mid, ref.length);
-    const stable =
-      Math.min(Math.abs(a.r), Math.abs(b.r)) >= 0.15 &&
-      a.gain * b.gain > 0 &&
-      a.gain / b.gain >= 0.5 &&
-      a.gain / b.gain <= 2;
+    const stable = stableFit(a, b);
     const gain = stable ? fit(ref, y, 0, ref.length).gain : 0;
     const lead = { name: d.names[i], halves: [a, b], gain };
     leads.push(lead);

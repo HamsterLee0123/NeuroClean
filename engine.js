@@ -1,3 +1,4 @@
+import { laggedECG } from "./cardiac.js";
 import { deepDenoise } from "./preservation.js";
 import { makeArtifactProcessor } from "./artifacts.js";
 import { denoise, calculateMetrics } from "./signal.js";
@@ -12,9 +13,12 @@ export async function processRecord(
 ) {
   const started = performance.now();
   const clean = [];
+  const lags = [];
   const process =
     config.mode === "targeted"
-      ? makeArtifactProcessor(record, config)
+      ? config.lagged && config.strength > 0
+        ? laggedECG(record, config, lags)
+        : makeArtifactProcessor(record, config)
       : windowModels.includes(config.mode)
         ? (channel) => deepDenoise(channel, record.fs, config)
         : (channel) =>
@@ -29,6 +33,7 @@ export async function processRecord(
     onProgress((i + 1) / record.channels.length);
   }
   const metrics = calculateMetrics(record, clean);
+  if (lags.length) metrics.lags = lags;
   metrics.seconds = (performance.now() - started) / 1000;
   return { clean, metrics };
 }

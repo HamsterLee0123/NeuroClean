@@ -69,3 +69,21 @@ test("ICA requires 2 EEG leads and 10 s, and shifts the fit window at the end", 
   record.channels[0] = record.channels[0].slice(0, 2499);
   assert.ok(icaProblem(record));
 });
+
+test("Full ICA follows effective rank above 12 and ignores a duplicate lead", () => {
+  let seed = 12;
+  const eeg = Array.from({ length: 61 }, (_, j) =>
+    Float32Array.from(
+      { length: 2500 },
+      (_, i) =>
+        ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 5 +
+        Math.sin((2 * Math.PI * i * (1 + (j % 38))) / 250 + j) * 10,
+    ),
+  );
+  eeg.push(eeg[0]);
+  assert.equal(fitICA({ eeg, fs: 250 }).unmix.length, 12);
+  const full = fitICA({ eeg, fs: 250, fullRank: true });
+  assert.equal(full.rank, 61);
+  assert.equal(full.unmix.length, 61);
+  assert.equal(full.mixing.length, 62);
+});

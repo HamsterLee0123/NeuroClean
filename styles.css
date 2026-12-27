@@ -1315,6 +1315,14 @@ body.expanded:before {
   color: #944030;
 }
 
+#lag-hint, #lag-results {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+#lag-results summary {cursor: pointer; color: var(--primary)}
+#lag-results div {max-height: 140px; overflow: auto; overflow-wrap: anywhere}
 #target-guide {
   margin-top: 8px;
   font-size: 12px;
