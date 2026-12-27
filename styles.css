@@ -3010,12 +3010,13 @@ footer {
   margin: 10px 0;
   overflow-wrap: anywhere;
 }
-#ica-setup code {
-  display: block;
-  padding: 6px;
-  background: var(--subtle);
-  margin: 6px 0;
-}
+#ica-guide strong {color:var(--primary)}
+#ica-guide p {margin-top:5px}
+#ic-lead {display:flex;align-items:center;gap:10px;margin-top:8px}
+#ic-channel {max-width:65%;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:white;color:var(--ink)}
+#ic-apply {width:100%;margin-top:10px}
+#ic-rows {margin-top:6px}
+#ic-rows input {accent-color:var(--primary);vertical-align:middle}
 #ica-limit {
   color: #944030;
 }

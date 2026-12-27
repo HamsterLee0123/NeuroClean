@@ -34,7 +34,7 @@ Huberty S, Desjardins J, Collins T, Elsabbagh M, O'Reilly C. [PyLossless: A non-
 
 Böttcher A, Wendiggensen P, Mückschel M, Hoffmann S, Buss C, Kölch M, Körte I, Li SC, Mall V, Marschik P, Pilhatsch M, Roessner V, Rusche S, Beste C. [Standardizing EEG preprocessing for cross-site integration - the CLEAN pipeline](https://doi.org/10.1016/j.neuroimage.2026.121812). NeuroImage, 2026. [作者代码](https://gitlab.mn.tu-dresden.de/actionlab/clean-eeg-preprocessing-pipeline/)
 
-沿用本机 MNE 的 ICA 有效秩检查，记录通道与处理参数。新增标记不删除导联，不承诺后续处理保持秩。未运行 MATLAB 流水线。
+网页 ICA 在白化前检查有效秩，记录通道与处理参数。新增标记不删除导联，不承诺后续处理保持秩。未运行 MATLAB 流水线。
 
 ## [4] G3DCT · 电极空间证据
 
@@ -112,6 +112,11 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 - [2] Huberty 等，[pipeline.py](https://github.com/lina-usc/pylossless/blob/main/pylossless/pipeline.py) 的 Git blob 为 `f15367a11a1e9ef3556021d99e4d03dda58842d9`。本项目在 [quality.js](quality.js) 实现了其中 `_threshold_volt_std` 的时间维度标准差和上限判断，将伏特换算为微伏并保留相对记录的窗口起点。[MIT 许可](model/PyLossless-LICENSE.txt)。
 - 网站直接读取已转换参数。需要重新转换时，在单独的 Python 环境中安装 Keras 3.11.1、h5py、NumPy 及兼容后端，运行 `python tools/export_tcn.py /path/to/best_tcn_run9.keras`。脚本只接受上面的文件哈希。
 - 移植对照使用 3 个构造波形和 24 个固定随机窗口（每窗 250 点），Keras 3.11.1 的 PyTorch 后端与 JavaScript 输出最大绝对差小于 0.000004 dB。该检查只涉及数值一致性。原研究的 ERP 保留率、分类准确率等均未在本项目中复现。
+
+## 浏览器 ICA
+
+- Hyvärinen A. [Fast and robust fixed-point algorithms for independent component analysis](https://doi.org/10.1109/72.761722). IEEE Transactions on Neural Networks, 1999, 10(3), 626–634. 网页自行实现逐成分 FastICA，使用 tanh 非线性和正交化。
+- [MNE-Python · Repairing artifacts with ICA](https://mne.tools/stable/auto_tutorials/preprocessing/40_artifact_correction_ica.html) 提供高通副本拟合、参考导联辅助复核与原记录重建的流程参考。浏览器实现独立运行，未验证与 MNE 数值等效。
 
 ## 心电参考与验证数据
 

@@ -1,6 +1,6 @@
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
-import { localICA, icaProblem, reviewICA } from "./ica.js";
+import { icaProblem, reviewICA } from "./ica.js";
 import { setupResearch } from "./research-view.js";
 import { openLab } from "./lab.js";
 import { exportEDF } from "./edf-export.js";
@@ -29,8 +29,7 @@ const clock = (s) =>
 function methodName(config) {
   if (config.mode === "ica")
     return (
-      "ICA · MNE " +
-      (config.mne || "") +
+      (config.mne ? "ICA · MNE " + config.mne : "浏览器 FastICA") +
       " · 排除 IC " +
       (config.exclude || []).join("、")
     );
@@ -450,7 +449,6 @@ function redrawConfig() {
     (problem || (syncReview?.events.length ? syncReview.events.length + " 个共同事件" : "仅有单路候选"));
   $("ica-guide").hidden = !ica;
   $("ica-limit").textContent = ica ? problem : "";
-  $("ica-setup").hidden = localICA;
   for (const el of all(".strength-label,#strength,.range-ends"))
     el.hidden = ica || review;
   const selected = artifactTypes.filter((type) =>
@@ -670,6 +668,13 @@ function openCandidate() {
   navigate("lab", focus);
 }
 
+function createWorker() {
+  return new Worker(new URL("./worker.js?v=3", import.meta.url), {
+    type: "module",
+    credentials: "same-origin",
+  });
+}
+
 async function run() {
   if (mode === "review") return openCandidate();
   const config = settings();
@@ -698,7 +703,10 @@ async function run() {
   let result;
   try {
     if (config.mode === "ica") {
-      result = await reviewICA(source, config, channel, offset, signal, dialog);
+      setStatus("正在分离 ICA 成分…");
+      result = await reviewICA(source, config, channel, offset, signal, dialog, (ica) =>
+        tryWorker(createWorker, { ica }, signal, progress),
+      );
       if (signal.aborted) return;
       if (!result) {
         activeJob = null;
@@ -711,16 +719,7 @@ async function run() {
         config,
       };
       if (workerAvailable) {
-        result = await tryWorker(
-          () =>
-            new Worker(new URL("./worker.js?v=2", import.meta.url), {
-              type: "module",
-              credentials: "same-origin",
-            }),
-          payload,
-          signal,
-          progress,
-        );
+        result = await tryWorker(createWorker, payload, signal, progress);
         if (signal.aborted) return;
         if (!result) workerAvailable = false;
       }
@@ -1139,8 +1138,8 @@ $("guides").innerHTML = [
     "时域默认叠放 8 路。选择「全部」可上下滚动浏览所有通道，点击波形放大单路。切换显示数量不影响导入、处理或导出。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。密集电极图显示高分导联，点击「全部电极」可按名称、区域或命中状态查找。位置按常见电极名示意，无定位导联保留在列表。颜色表示事件分数，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。",
   ],
   [
-    "本机 ICA 复核",
-    "启动本机 MNE 服务后，展开专家处理并选择 ICA。使用 1 Hz 高通副本拟合，在原始记录预览。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
+    "网页 ICA 复核",
+    "展开「专家处理 → ICA 复核」，点击「拟合并复核 ICA」。浏览器在当前设备进行计算，至少需要 2 路 EEG 和 10 秒连续数据。先在 1 Hz 高通副本上拟合，再切换预览导联查看原始波形与重建结果。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
   ],
   [
     "检查信号与指标",

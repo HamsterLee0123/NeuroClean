@@ -1,19 +1,15 @@
+import { fitICA } from "./fastica.js";
 import { calculateMetrics } from "./signal.js";
 
 const $ = (id) => document.getElementById(id);
-export const localICA =
-  location.protocol === "http:" &&
-  ["localhost", "127.0.0.1"].includes(location.hostname) &&
-  !!document.querySelector('meta[name="local-mne"]');
 const eegIndices = (record) =>
   record.types.flatMap((t, i) => (t === "EEG" ? [i] : []));
 
 export function icaProblem(record) {
-  if (!localICA) return "需启动本机 MNE 服务。请用源码包按下方说明运行。";
   const n = eegIndices(record).length,
     size = record.channels[0].length;
-  if (n < 2 || n > 128 || size < 10 * record.fs)
-    return "本机 ICA 需要 2–128 路 EEG 和至少 10 秒连续记录。";
+  if (n < 2 || size < 10 * record.fs)
+    return "ICA 至少需要 2 路 EEG 和 10 秒连续记录。请检查导联类型和记录时长。";
   return "";
 }
 
@@ -25,7 +21,7 @@ export function fitWindow(record, offset) {
   const n = record.channels[0].length;
   const length = Math.min(
     n,
-    Math.floor(3000000 / rows),
+    Math.max(Math.ceil(10 * record.fs), Math.floor(3000000 / rows)),
     Math.round(record.fs * 120),
   );
   const start = Math.max(
@@ -48,12 +44,13 @@ export async function reviewICA(
   offset,
   signal,
   dialog,
+  fitInWorker,
 ) {
   const started = performance.now(),
     indices = eegIndices(record);
   const [start, end] = fitWindow(record, offset);
   config.fit = [start / record.fs, end / record.fs];
-  const slice = (i) => Array.from(record.channels[i].subarray(start, end));
+  const slice = (i) => record.channels[i].slice(start, end);
   const body = {
     fs: record.fs,
     eeg: indices.map(slice),
@@ -62,28 +59,16 @@ export async function reviewICA(
     const index = record.types.indexOf(type);
     if (index >= 0) body[type.toLowerCase()] = slice(index);
   }
-  const response = await fetch("/api/ica", {
-    method: "POST",
-    signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok)
-    throw Error(
-      typeof data.detail === "string"
-        ? data.detail
-        : "ICA 拟合失败，请检查通道与采样率。",
-    );
+  const result = await fitInWorker(body);
   if (signal.aborted) return;
+  const data = result ?? fitICA(body);
   const { unmix, bias, mixing, scores } = data;
   const seconds = (performance.now() - started) / 1000;
-  const preview = indices.includes(channel) ? channel : indices[0];
-  const raw = record.channels[preview],
-    width = Math.round(record.fs * 5);
+  const width = Math.round(record.fs * 5),
+    length = record.channels[0].length;
   let first = Math.max(
     0,
-    Math.min(raw.length - width, Math.round(offset * record.fs)),
+    Math.min(length - width, Math.round(offset * record.fs)),
   );
   const rows = unmix.map((_, i) => {
     const refs = Object.entries(scores)
@@ -94,14 +79,19 @@ export async function reviewICA(
   dialog(
     "ICA 成分复核",
     `<div id="ica-review">
-    <p>MNE ${data.version} · 拟合 ${config.fit.map((v) => v.toFixed(1)).join("–")} s · 有效秩 ${data.rank} · 拟合 ${unmix.length} 个成分。勾选要从整段 EEG 排除的成分。各成分独立缩放。</p>
-    <p>${Object.keys(scores).length ? "r 为成分与首条同类参考导联的滤波相关系数。正负方向任意，高相关仍需复核。" : "没有可用的 EOG / ECG 参考，请勿仅凭波形推断伪迹类型。"}</p>
+    <p>浏览器 FastICA · 1 Hz 高通拟合 ${config.fit.map((v) => v.toFixed(1)).join("–")} s · 有效秩 ${data.rank} · 拟合 ${unmix.length} 个成分。各成分独立缩放。关闭窗口可放弃本次拟合。</p>
+    <p>${Object.keys(scores).length ? "r 为拟合窗内与首条参考的滤波相关系数（EOG 1–10 Hz，ECG 8–16 Hz，上限不超过采样率的 45%）。方向任意，高相关仍需复核。" : "没有可用的 EOG / ECG 参考，请勿仅凭波形推断伪迹类型。"}</p>
     <div class="lab-title"><button class="text-btn" id="ic-prev">← 前 5 秒</button><span id="ic-window"></span><button class="text-btn" id="ic-next">后 5 秒 →</button></div>
+    <label id="ic-lead">预览导联 <select id="ic-channel"></select></label>
     <div id="ic-preview"></div>
+    <strong>勾选要移除的成分</strong>
     <div id="ic-rows">${rows.join("")}</div>
     <button id="ic-apply" class="primary-btn" disabled>勾选后应用</button>
     </div>`,
   );
+  const selector = $("ic-channel");
+  for (const i of indices) selector.add(new Option(record.names[i], i));
+  selector.value = indices.includes(channel) ? channel : indices[0];
   const selected = () =>
     Array.from(document.querySelectorAll("#ic-rows input:checked"), (e) =>
       Number(e.value),
@@ -115,9 +105,11 @@ export async function reviewICA(
     }
     return y;
   }
-  function draw() {
+  let sources;
+  function previewSelection() {
+    const preview = Number(selector.value),
+      raw = record.channels[preview];
     const ids = selected();
-    const sources = unmix.map((_, i) => component(i, first, first + width));
     const recon = raw
       .slice(first, first + width)
       .map((v, t) =>
@@ -129,13 +121,10 @@ export async function reviewICA(
     $("ic-window").textContent =
       record.names[preview] + " · " + (first / record.fs).toFixed(1) + " s 起";
     $("ic-prev").disabled = first === 0;
-    $("ic-next").disabled = first + width >= raw.length;
+    $("ic-next").disabled = first + width >= length;
     $("ic-preview").innerHTML =
       "紫色原始 · 红色重建预览" +
       plot([raw.slice(first, first + width), recon]);
-    document
-      .querySelectorAll(".ic-source")
-      .forEach((el, i) => (el.innerHTML = plot([sources[i]])));
     $("ic-apply").disabled = !ids.length || ids.length === unmix.length;
     $("ic-apply").textContent =
       ids.length === unmix.length
@@ -144,13 +133,20 @@ export async function reviewICA(
           ? "从整段排除 IC " + ids.join("、")
           : "勾选后应用";
   }
-  $("ic-rows").onchange = draw;
+  function draw() {
+    sources = unmix.map((_, i) => component(i, first, first + width));
+    document.querySelectorAll(".ic-source").forEach((el, i) => {
+      el.innerHTML = plot([sources[i]]);
+    });
+    previewSelection();
+  }
+  selector.onchange = $("ic-rows").onchange = previewSelection;
   $("ic-prev").onclick = () => {
     first = Math.max(0, first - width);
     draw();
   };
   $("ic-next").onclick = () => {
-    first = Math.min(raw.length - width, first + width);
+    first = Math.min(length - width, first + width);
     draw();
   };
   draw();
@@ -163,10 +159,11 @@ export async function reviewICA(
   });
   if (!ids) return null;
   config.exclude = ids;
-  config.mne = data.version;
+  config.algorithm = "browser-fastica-1";
+  config.rank = data.rank;
   const clean = record.channels.map((x) => x.slice());
   for (const k of ids) {
-    const y = component(k, 0, raw.length);
+    const y = component(k, 0, length);
     for (const [j, i] of indices.entries()) {
       const row = clean[i],
         w = mixing[j][k];
