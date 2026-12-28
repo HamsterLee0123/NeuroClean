@@ -3733,3 +3733,12 @@ body:has(#electrodes[open]) {overflow:hidden}
 #lab-deltas b { color: var(--primary); margin-right: 5px }
 #lab-deltas span { display:block; color:var(--muted) }
 #lab-deltas .worse { color:#af3d58 }
+[data-lane=uncertain] {--lane:#365e87;--paint:#426792}
+.uncertain em {background:#426792}
+.montage[data-type=uncertain],#electrodes[data-type=uncertain] {--hit:#365e87;--tint:#dfeaf6}
+#ocular-note {background:#eaf1fa;color:#304f74;border-radius:6px;padding:7px 10px;margin-top:6px;font-size:12px}
+.spatial-panel {margin-top:8px;font-size:12px;color:var(--secondary)}
+.spatial-panel summary {cursor:pointer;color:var(--primary);font-weight:600;padding:5px 0}
+.spatial-panel p {line-height:1.6;margin:4px 0 8px}
+.spatial-panel div div {display:grid;grid-template-columns:minmax(125px,29%) 1fr;gap:8px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.spatial-panel b {color:var(--ink)}

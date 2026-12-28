@@ -403,11 +403,17 @@
                         <span>肌电 <b></b></span>
                         <button aria-label="定位肌电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
                       </div>
+                      <div data-lane="uncertain">
+                        <span>待查 <b></b></span>
+                        <button aria-label="定位低频待查事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
+                      </div>
                       <div id="strip-position"></div>
                     </div>
                     <div class="strip-scale"><small>0 s</small><small id="strip-end"></small></div>
                   </div>
                 </div>
+                <div id="ocular-note" hidden></div>
+                <details class="spatial-panel"><summary>空间与生理证据 · 7 项线索</summary><div id="sync-physio"></div></details>
                 <div class="sync-footer">
                   <small id="sync-names"></small>
                   <button id="sync-save" class="text-btn">导出标记</button>
@@ -419,6 +425,7 @@
                 ><span class="event-label blink"
                   ><em></em><span id="blink-count"></span
                 ></span>
+                <span class="event-label uncertain"><em></em><span id="pending-count"></span></span>
                 <span class="event-label muscle"
                   ><em></em><span id="muscle-count"></span
                 ></span>
@@ -694,6 +701,7 @@
                 <span id="lab-counter"></span>
               </div>
               <div id="lab-map" class="montage" hidden></div>
+              <details class="spatial-panel"><summary>空间与生理证据 · 7 项线索</summary><div id="lab-physio"></div></details>
               <div id="lab-list"></div>
               <div id="lab-evidence"></div>
               <div id="lab-actions">

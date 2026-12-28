@@ -1,3 +1,4 @@
+import {laneOf,labelOf} from "./spatial.js";
 import { electrodeLayout, firstEndingAfter } from "./detector.js";
 
 import { compactRows, positions } from "./electrodes.js";
@@ -72,9 +73,9 @@ function browse(leads, event, channel, select) {
   const list = dialog.querySelector(".electrode-list");
   const placed = leads.filter((l) => l.xy).length;
   const hits = leads.filter((l) => l.score != null).length;
-  dialog.dataset.type = event?.type ?? "";
+  dialog.dataset.type = event ? laneOf(event) : "";
   dialog.querySelector(".electrode-summary").textContent = event
-    ? `疑似${event.type === "blink" ? "眼电" : "肌电"} · ${event.peak.toFixed(3)} s · 命中 ${hits}/${leads.length} 路 EEG`
+    ? `${labelOf(event)} · ${event.peak.toFixed(3)} s · 命中 ${hits}/${leads.length} 路 EEG`
     : `${leads.length} 路 EEG · 当前无共同事件`;
   dialog.querySelector(".placement").textContent =
     `按名称示意 ${placed} 路` +
@@ -200,7 +201,7 @@ export function showMontage(
   const dense = leads.length > 12 || leads.some((l) => l.xy && !l.compact);
   root.hidden = !event && !dense;
   if (root.hidden) return;
-  root.dataset.type = event?.type ?? "";
+  root.dataset.type = event ? laneOf(event) : "";
   root.classList.toggle("dense", dense);
   function open() {
     onOpen?.();

@@ -1,4 +1,5 @@
-import { jointEvidence, ocularReview } from "./joint.js";
+import { reviewSpatial, showEvidence, ocularText } from "./spatial.js";
+import { jointEvidence } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
@@ -307,7 +308,7 @@ export function openLab(
         const byLead = record.channels.map((x, i) =>
           record.types[i] === "EEG" ? detectArtifacts(x, fs) : [],
         );
-        shared = { byLead, events: sharedEvents(byLead, record) };
+        shared = { byLead, events: reviewSpatial(record,byLead,sharedEvents(byLead,record)) };
       }
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
       const baseEvidence = jointEvidence(record,shared.byLead,ch,start,start+8);
@@ -321,8 +322,6 @@ export function openLab(
         ["低频待查", "#426792"], ["振幅质控", "#08766f"],
       ];
       for (const e of events) {
-        if (e.type === "疑似眼电")
-          e.ocular = ocularReview(record, baseEvidence, start + e.start, start + e.end);
         e.lane = e.score === null ? 3 : e.ocular ? (e.ocular.supported ? 0 : 2) : 1;
         e.label = e.lane === 3 ? (e.type === "异常振幅" ? "高振幅" : "疑似平直") : lanes[e.lane][0];
       }
@@ -636,6 +635,11 @@ export function openLab(
         const group = e
           ? (focus && !focus.local && overlaps(e, focus) ? focus : inWindow.find(g => overlaps(e, g)))
           : (focus?.local ? null : focus) || inWindow[0];
+        const panel = el("physio");
+        panel.parentElement.ontoggle = () => {
+          if(panel.parentElement.open) showEvidence(panel,record,ch,e ? {ocular:e.ocular,peak:group?.peak,start:start+e.start,end:start+e.end} : group,start+4);
+        };
+        panel.parentElement.ontoggle();
         showMontage(el("map"), record, shared.byLead, group, ch, i => {
           el("channel").value = i;
           run(group);
@@ -655,10 +659,7 @@ export function openLab(
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
         if (!inject && e?.ocular) {
           const o = e.ocular;
-          el("evidence").textContent += " · " + (o.regional ? "同区同步" : "同区支持不足") +
-            (o.minAbsEOG == null ? " · 无有效 EOG 参考" : " · EOG 最小 |r| " + fmt(o.minAbsEOG,2)) +
-            (o.front == null || o.back == null ? " · 布局不足以比较额前优势" :
-              " · 5 Hz 低通峰峰值中位数，额前 " + fmt(o.front,1) + " / 中央及后部 " + fmt(o.back,1) + " µV") +
+          el("evidence").textContent += " · " + ocularText(o) +
             (o.supported ? "。仍需排查慢波。" : "。眼电证据不足，暂不建议修复。");
         }
         if (!inject && e?.score === null)
@@ -857,7 +858,7 @@ export function openLab(
           stats,
           notes,
           detectors:
-            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。眼电复核要求各子段有 EOG |r| ≥ 0.65，或同区支持并呈额前优势，否则列为低频待查。额前优势按事件前后各扩 0.25 s、5 Hz 低通后的峰峰值中位数比较 Fp/AF 与 C/P/PO/O，两组各至少两路。仅用于实验室复核，未经独立验证。半秒峰峰值 >150 或 <0.1 μV 仅作质控。",
+            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。眼电复核需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且呈额前优势（仅双额导联时仅看同步），否则列为低频待查。额前优势按事件前后各扩 0.25 s、5 Hz 低通后的峰峰值中位数比较 Fp/AF 与 C/P/PO/O，两组各至少两路。用于空间复核和自动清洗筛查，未经独立验证。半秒峰峰值 >150 或 <0.1 μV 仅作质控。",
           muscleLocalizationPaused: warning?.muscleCoverage ?? null,
           regionalEvents: common,
           events: events.map((e, i) => ({

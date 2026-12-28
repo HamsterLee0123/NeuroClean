@@ -23,7 +23,7 @@ const fmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "—");
 
 function explain(group, e) {
   const w = group.windows.find((w) => w.start === e.window);
-  const type = e.type === "blink" ? "眼电" : "肌电";
+  const type = e.ocular?.supported===false ? "低频待查" : e.type === "blink" ? "眼电" : "肌电";
   const lines = [
     type +
       "候选 · " +
@@ -36,6 +36,7 @@ function explain(group, e) {
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
   );
+  if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
   if (e.evidence)
     lines.push(
       "证据分级 · " +
@@ -207,7 +208,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         "–" +
         fmt(e.end) +
         " s · " +
-        (e.type === "blink" ? "眼电" : "肌电") +
+        (e.ocular?.supported===false ? "低频待查" : e.type === "blink" ? "眼电" : "肌电") +
         " · " +
         labels[e.reason] +
         (e.strength ? " · " + e.strength + "%" : "");

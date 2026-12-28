@@ -1,3 +1,4 @@
+import {laneOf} from "./spatial.js";
 import { firstEndingAfter } from "./detector.js";
 
 export function closestIndex(events, t) {
@@ -10,7 +11,7 @@ export function closestIndex(events, t) {
 export function drawOverview(root, events, duration, select) {
   root.hidden = !events.length;
   for (const lane of root.querySelectorAll("[data-lane]")) {
-    const hits = events.filter((e) => e.type === lane.dataset.lane);
+    const hits = events.filter((e) => laneOf(e) === lane.dataset.lane);
     lane.querySelector("b").textContent = hits.length;
     const bar = lane.querySelector("button");
     bar.disabled = !hits.length;

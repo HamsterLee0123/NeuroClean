@@ -1,3 +1,4 @@
+import {reviewSpatial} from "./spatial.js";
 import { jointEvidence, correlation, trace } from "./joint.js";
 import { rhythms } from "./rhythm.js";
 import { noiseEstimate } from "./noise-tcn.js";
@@ -14,7 +15,7 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-2",
+  id: "NC-auto-2.1",
   strengths: [25, 50, 75, 100],
   minReduction: { blink: 0.01, muscle: 0.01 },
   maxSlopeRatio: 1.2,
@@ -353,10 +354,11 @@ export async function autoClean(record, scan, progress, yieldPage) {
     const flags = qc[ch].flags.filter((s) => /平直|削顶|量程|振幅偏大/.test(s));
     if (fs < 125 || seconds < 8) flags.push("需至少 125 Hz、8 秒");
     if (scan.warnings.some((w) => w.channel === ch)) flags.push("持续高频");
-    if (!flags.length) return list;
+    if (!flags.length) return list.map(e => ({...e}));
     log.skipped.push({ ch, flags });
     return [];
   });
+  reviewSpatial(record,byLead,[]);
   const eligible = types.flatMap((t, ch) =>
     t === "EEG" && !log.skipped.some((e) => e.ch === ch) ? [ch] : [],
   );

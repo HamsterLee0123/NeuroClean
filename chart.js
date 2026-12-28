@@ -84,7 +84,7 @@ export function drawCharts({
       if (event.end <= offset || event.start >= offset + span) return;
       const x1 = left + w * Math.max(0, (event.start - offset) / span);
       const x2 = left + w * Math.min(1, (event.end - offset) / span);
-      const color = event.type === "blink" ? "#d76226" : "#8250c9";
+      const color = event.ocular?.supported===false ? "#426792" : event.type === "blink" ? "#d76226" : "#8250c9";
       ctx.fillStyle = color + (eventIndex === i ? "35" : "1c");
       ctx.fillRect(x1, top, x2 - x1, h);
       ctx.fillStyle = color;
@@ -219,7 +219,7 @@ function shade(ctx, events, offset, span, left, w, top, height, local) {
     if (e.end <= offset) continue;
     const x = (Math.max(0, e.start - offset) * w) / span;
     const width = Math.min(w, ((e.end - offset) * w) / span) - x;
-    const color = e.type === "blink" ? "#df741d" : "#8450ca";
+    const color = e.ocular?.supported===false ? "#426792" : e.type === "blink" ? "#df741d" : "#8450ca";
     ctx.fillStyle = color + (local ? "36" : "19");
     ctx.fillRect(left + x, top, width, height);
     ctx.fillStyle = color + (local ? "dd" : "66");

@@ -309,6 +309,7 @@ export function markers(raw, fs, detections = detectArtifacts(raw, fs), start = 
       end: b / fs,
       type: e.type === "blink" ? "疑似眼电" : "疑似肌电",
       score: e.confidence,
+      ocular: e.ocular,
     });
   }
   const width = Math.round(fs * 0.5);
