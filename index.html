@@ -49,6 +49,10 @@
           </button>
         </nav>
         <div class="nav-end">
+          <select id="engine" aria-label="工作台处理引擎">
+            <option value="ai">NeuroClean AI Engine</option>
+            <option value="python">Python Engine</option>
+          </select>
           <span class="online"><em></em>本地运行</span>
           <span class="nav-separator"></span>
           <button class="avatar" id="profile" aria-label="本地工作空间信息">
@@ -82,6 +86,88 @@
       </div>
     </section>
     <main class="shell">
+      <section id="python-page" class="page" hidden>
+        <div class="py-banner">
+          <div><strong id="py-state" role="status">正在启动 Python…</strong>
+            <div>首次使用需联网下载运行库（约 61 MB）。脑电在本页处理，切换引擎保留进度，刷新前请导出。</div>
+          </div>
+          <button id="py-retry" class="outline-btn" hidden>重新加载</button>
+        </div>
+        <fieldset id="py-tools" class="work-grid" disabled>
+          <aside class="controls">
+            <section class="card">
+              <h3><span class="step-no">01</span>输入数据</h3>
+              <button id="py-import" class="primary-btn"><i data-icon="upload"></i>导入 BrainVision</button>
+              <input id="py-files" type="file" multiple accept=".vhdr,.vmrk,.eeg" hidden>
+              <p>同时选择 .vhdr、.vmrk 和 .eeg。请确保三份文件来自同一次记录。</p>
+              <button id="py-copy" class="outline-btn">复制 AI 工作台输入</button>
+              <p id="py-source"></p>
+            </section>
+            <fieldset class="card" id="py-settings" disabled>
+              <h3><span class="step-no">02</span>预处理</h3>
+              <label>电极布局 · Montage<select id="py-montage">
+                <option value="">保留原布局</option><option>standard_1020</option><option>standard_1005</option>
+              </select></label>
+              <label>坏道标记 · 逗号分隔<input id="py-bads" placeholder="如 Fp1, Fp2"></label>
+              <label>重参考<select id="py-ref"><option value="">保留原参考</option><option value="avg">平均参考 · 排除坏道</option></select></label>
+              <div class="py-row">
+                <label>高通 Hz<input id="py-lo" type="number" min="0" step="any" placeholder="关闭"></label>
+                <label>低通 Hz<input id="py-hi" type="number" min="0" step="any" placeholder="关闭"></label>
+              </div>
+              <p>双向四阶 Butterworth。每次从输入重新计算，替换之前的处理和 ICA。</p>
+              <button id="py-process" class="primary-btn">应用预处理</button>
+            </fieldset>
+          </aside>
+          <div class="analysis">
+            <section class="card">
+              <div class="panel-title">
+                <h3>信号对照</h3><button id="py-save" class="outline-btn" disabled>导出 FIF</button>
+              </div>
+              <div id="py-empty">导入 BrainVision，或复制 AI 工作台输入，开始分析。</div>
+              <div id="py-view" hidden>
+                <p id="py-info"></p>
+                <div class="py-row">
+                  <label>EEG 导联<select id="py-lead"></select></label>
+                  <label>起点（秒）<input type="number" min="0" step="any" id="py-start" value="0"></label>
+                  <button id="py-next" class="outline-btn">后 5 秒 →</button>
+                </div>
+                <p id="py-steps"></p>
+                <b>输入</b><div id="py-before"></div>
+                <b class="py-accent">当前输出</b><div id="py-after"></div>
+                <p id="py-scale"></p>
+              </div>
+            </section>
+            <fieldset class="card" id="py-ica" disabled>
+              <h3><span class="step-no">03</span>ICA 成分复核</h3>
+              <p>在全记录的副本上拟合 FastICA，高通至少 1 Hz。按有效秩限制成分数。查看不同时间段，确认后才从当前输出移除所选成分。</p>
+              <div class="py-row">
+                <label>成分上限<input type="number" min="2" value="12" id="py-count"></label>
+                <button id="py-fit" class="outline-btn">拟合 ICA</button>
+              </div>
+              <div id="py-review" hidden>
+                <p>各成分独立缩放，时间与上方同步。请勿仅凭振幅判断伪迹。</p>
+                <div id="py-ics"></div>
+                <button id="py-exclude" class="primary-btn" disabled>移除勾选的成分</button>
+              </div>
+            </fieldset>
+            <fieldset class="card" id="py-analysis" disabled>
+              <h3><span class="step-no">04</span>Epochs · ERP · Morlet</h3>
+              <div class="py-row">
+                <label>分段依据<select id="py-event"></select></label>
+                <button id="py-epochs" class="outline-btn">分析当前导联</button>
+              </div>
+              <p id="py-protocol"></p>
+              <div id="py-result" hidden>
+                <div class="panel-title"><b id="py-summary"></b><button id="py-csv" class="outline-btn">导出 CSV</button></div>
+                <div id="py-wave"></div>
+                <b>Morlet 平均功率</b>
+                <canvas id="py-map" height="156" width="720" aria-label="Morlet 时频功率图"></canvas>
+                <p id="py-range"></p>
+              </div>
+            </fieldset>
+          </div>
+        </fieldset>
+      </section>
       <section id="workspace-page" class="page">
         <div class="work-grid">
           <aside class="controls">

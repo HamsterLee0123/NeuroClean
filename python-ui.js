@@ -1,0 +1,188 @@
+const el = id => document.getElementById("py-" + id);
+const peak = xs => xs.reduce((m,x) => Math.max(m, Math.abs(x)), 0) || 1;
+
+function trace(xs, scale = peak(xs), color = "#6552a8") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 800 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.classList.add("py-trace");
+  const line = document.createElementNS(svg.namespaceURI, "polyline");
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", color);
+  line.setAttribute("vector-effect", "non-scaling-stroke");
+  line.setAttribute("points", xs.map((x,i) =>
+    (800*i/Math.max(1,xs.length-1)).toFixed(2)+","+(50-48*x/scale).toFixed(2)).join(" "));
+  svg.append(line);
+  return svg;
+}
+
+function showEpochs({ times, wave, power, freqs, n, total }, download) {
+  const event = el("event").value;
+  el("summary").textContent = el("lead").value + (event ? " · ERP" : " · 等长段平均") + " · 有效 " + n + "/" + total + " 段";
+  el("wave").replaceChildren(trace(wave));
+  const canvas = el("map"), ctx = canvas.getContext("2d");
+  const max = Math.max(...power.map(peak));
+  const dx = canvas.width/times.length, dy = canvas.height/freqs.length;
+  power.forEach((row,i) => row.forEach((v,j) => {
+    ctx.fillStyle = "hsl(" + (250-230*Math.sqrt(v/max)) + " 64% " + (21+50*Math.sqrt(v/max)) + "%)";
+    ctx.fillRect(j*dx, canvas.height-(i+1)*dy, Math.ceil(dx), Math.ceil(dy));
+  }));
+  el("range").textContent = "横轴 " + times[0].toFixed(3) + " 至 " + times.at(-1).toFixed(3) +
+    " s · 波形 ±" + peak(wave).toPrecision(3) + " µV · 频率自下而上 4–" + freqs.at(-1) +
+    " Hz · 深紫至橙 0–" + max.toPrecision(3) + " µV²。两端受小波边界影响。";
+  el("csv").onclick = () => {
+    const rows = [["time_s",event ? "ERP_uV" : "mean_uV",...freqs.map(f => f+"Hz_uV2")],
+      ...times.map((t,i) => [t,wave[i],...power.map(row => row[i])])];
+    download(new Blob([rows.map(row => row.join(",")).join("\n")], {type:"text/csv"}), "MNE-Morlet.csv");
+  };
+  el("result").hidden = false;
+}
+
+function selected() {
+  return Array.from(el("ics").querySelectorAll(":checked"), input => Number(input.value));
+}
+
+function render(data, fs, keepSelection) {
+  const { before, after, start, steps, ics, bad } = data;
+  const scale = Math.max(peak(before), peak(after));
+  el("steps").textContent = (bad ? "此路已标记为坏道 · " : "") + (steps.join(" → ") || "保留输入，尚未应用处理");
+  el("before").replaceChildren(trace(before, scale));
+  el("after").replaceChildren(trace(after, scale, "#bc436a"));
+  el("scale").textContent = start.toFixed(2) + "–" + (start+before.length/fs).toFixed(2) +
+    " s · 共用纵轴 ±" + scale.toPrecision(3) + " µV";
+  const checked = keepSelection ? selected() : [];
+  el("review").hidden = !ics;
+  el("ics").replaceChildren();
+  ics?.forEach((xs,i) => {
+    const label = document.createElement("label"), input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = i;
+    input.checked = checked.includes(i);
+    label.append(input, "IC "+i, trace(xs));
+    el("ics").append(label);
+  });
+  el("ics").onchange();
+}
+
+export function setupPython(getRecord, download, createWorker, url) {
+  let worker, version, info, name;
+  function status(message, error = false) {
+    el("state").textContent = message;
+    el("state").classList.toggle("error", error);
+    if (error && !document.getElementById("python-page").hidden)
+      el("state").scrollIntoView({block: "center"});
+  }
+  function failure(message, fatal) {
+    el("tools").disabled = fatal;
+    el("retry").hidden = !fatal;
+    status((fatal ? "Python 未就绪，请检查网络或浏览器内存。重载会清空 Python 会话。 " : "") + message, true);
+  }
+  function send(action, params = {}, extra = {}) {
+    el("tools").disabled = true;
+    status(action === "init" ? "正在加载 Pyodide 0.27.7…" : "MNE 正在处理，请稍候…");
+    try {
+      worker.postMessage({action, params, ...extra});
+    } catch (e) {
+      failure(e.message, action === "init");
+    }
+  }
+  function run(action, params = {}) {
+    send(action, {lead: el("lead").value, start: Number(el("start").value), ...params});
+  }
+  function receive({data: {action, progress, result, error, version: v}}) {
+    if (progress) return status(progress);
+    if (error) return failure(error, action === "init");
+    if (action === "init") version = v;
+    if (action === "import" || action === "copy") {
+      info = result;
+      el("empty").hidden = true;
+      el("view").hidden = false;
+      for (const key of ["settings","ica","analysis","save"]) el(key).disabled = false;
+      for (const key of ["lo","hi","ref","bads","montage"]) el(key).value = "";
+      el("start").value = 0;
+      el("start").max = Math.max(0, info.duration - 1/info.fs);
+      el("lead").replaceChildren(...info.names.map(n => new Option(n,n)));
+      el("event").replaceChildren(...info.events.map(n => new Option(n,n)), new Option("等长 1 秒 · 非 ERP",""));
+      el("event").value = info.default;
+      el("event").onchange();
+      el("info").textContent = name + " · " + info.fs + " Hz · " + info.names.length + "/" +
+        info.channels + " 路 EEG · " + info.duration.toFixed(2) + " s · " + info.annotations + " 个标记";
+      return run("preview");
+    }
+    if (action === "save") download(new Blob([result.file]), "neuroclean_raw.fif");
+    else if (action === "epochs") showEpochs(result, download);
+    else if (action !== "init") {
+      if (action === "process" || action === "exclude") el("result").hidden = true;
+      render(result, info.fs, action === "preview");
+    }
+    el("tools").disabled = false;
+    status("MNE-Python " + version + " · 本地就绪");
+  }
+  function start() {
+    worker?.terminate();
+    el("retry").hidden = true;
+    el("empty").hidden = false;
+    el("view").hidden = el("review").hidden = el("result").hidden = true;
+    for (const key of ["settings","ica","analysis","save"]) el(key).disabled = true;
+    try {
+      worker = createWorker();
+      worker.onmessage = receive;
+      worker.onerror = e => failure(e.message || "运行线程中断", true);
+      send("init", {url});
+    } catch (e) { failure(e.message, true); }
+  }
+  function refresh() {
+    el("source").textContent = getRecord().name + " · 仅复制输入信号和标记，替换 Python 会话中的记录。";
+  }
+  el("retry").onclick = start;
+  el("import").onclick = () => el("files").click();
+  el("files").onchange = () => {
+    const files = Array.from(el("files").files);
+    if (!files.length) return;
+    name = files.find(f => /\.vhdr$/i.test(f.name))?.name;
+    el("files").value = "";
+    send("import", {}, { files });
+  };
+  el("copy").onclick = () => {
+    const {names, types, fs, channels, events, name: file} = getRecord();
+    name = file;
+    send("copy", {names,types,fs,events}, {channels});
+  };
+  el("lead").onchange = () => {
+    el("result").hidden = true;
+    run("preview");
+  };
+  el("start").onchange = () => {
+    el("start").value = Math.max(0, Math.min(Number(el("start").value), Number(el("start").max)));
+    run("preview");
+  };
+  el("next").onclick = () => {
+    const t = Number(el("start").value) + 5;
+    el("start").value = t >= info.duration ? 0 : t;
+    run("preview");
+  };
+  el("process").onclick = () => run("process", {
+    montage: el("montage").value, bads: el("bads").value, average: el("ref").value === "avg",
+    lo: el("lo").valueAsNumber, hi: el("hi").valueAsNumber
+  });
+  el("fit").onclick = () => {
+    if (!el("count").value || !el("count").reportValidity()) return;
+    run("fit", {count: Number(el("count").value)});
+  };
+  el("ics").onchange = () => {
+    const n = selected().length;
+    el("exclude").disabled = !n || n === el("ics").children.length;
+  };
+  el("exclude").onclick = () => run("exclude", {exclude: selected()});
+  el("event").onchange = () => {
+    el("result").hidden = true;
+    el("protocol").textContent = (el("event").value
+      ? "标记前 0.2 秒至后 0.8 秒，基线为事件前至 0 秒。"
+      : "无重叠 1 秒段，无基线校正。分段平均不代表事件诱发反应。") +
+      "Morlet 每 2 Hz 取样，周期数为频率 × 0.2。";
+  };
+  el("epochs").onclick = () => run("epochs", {event: el("event").value});
+  el("save").onclick = () => run("save");
+  start();
+  return {refresh};
+}

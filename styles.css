@@ -3680,3 +3680,70 @@ body:has(#electrodes[open]) {overflow:hidden}
   .delivery .export-tools {margin-left:auto}
   #viewer .viewer-head {flex-wrap:wrap;gap:4px;height:auto;padding-block:10px}
 }
+
+/* Engine picker and isolated MNE workspace */
+#engine {
+  color-scheme: dark;
+  background: #3b335c;
+  border: 1px solid #82759f;
+  border-radius: 6px;
+  color: var(--cream);
+  padding: 8px 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 1310px) {
+  .nav-end .online, .nav-end .nav-separator { display: none }
+  .nav-end { gap: 9px }
+}
+@media (min-width: 741px) and (max-width: 1130px) {
+  .nav-shell { grid-template-columns: auto 1fr auto }
+  .nav-shell nav { justify-content: center; gap: 2px }
+  .nav-item { padding-inline: 5px }
+  .nav-item img { display: none }
+}
+@media (max-width: 880px) {
+  #engine { font-size: 11px; padding: 7px 2px }
+}
+@media (max-width: 440px) {
+  .nav-end { gap: 4px }
+  .brand b { display: none }
+  .brand > span { font-size: 24px }
+}
+@media (max-width: 364px) {
+  .brand img { display: none }
+}
+#python-page fieldset { min-width: 0; margin: 0 }
+#py-tools { border: 0; padding: 0 }
+#python-page .card { min-width: 0; padding: 20px; overflow-wrap: anywhere }
+#python-page .card:disabled { opacity: .65 }
+.py-banner, .py-row { display: flex; gap: 12px; align-items: center; justify-content: space-between }
+.py-banner {
+  margin-bottom: 16px; padding: 13px 18px; background: var(--accent-bg);
+  color: var(--primary-hover); border: 1px solid var(--accent-line); border-radius: 10px;
+  font-size: 13px; overflow-wrap: anywhere;
+}
+#py-state { font-size: 15px }
+#py-state.error { color: #b12b51 }
+#python-page p { font-size: 13px; color: var(--muted); margin: 10px 0; line-height: 1.65 }
+#python-page label { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; min-width: 0 }
+#python-page select, #python-page input:not([type=checkbox]) {
+  width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--stroke);
+  border-radius: 6px; background: #fff; font-size: 14px;
+}
+.py-row { align-items: end }
+.py-row label { flex: 1 }
+#python-page .outline-btn { color: var(--primary); min-height: 38px; flex-shrink: 0 }
+#py-empty { padding: 60px 16px; text-align: center; background: var(--subtle); margin-top: 16px; color: var(--muted) }
+#python-page svg.py-trace, #py-map { width: 100%; display: block; margin: 8px 0; border-radius: 5px }
+.py-trace { height: 110px; background: repeating-linear-gradient(0deg,#eae7f3 0 1px,transparent 1px 25%),repeating-linear-gradient(90deg,#eae7f3 0 1px,#faf9fd 1px 10%) }
+.py-accent { color: #bc436a }
+#py-ics { max-height: 340px; overflow: auto }
+#py-ics label { display: flex; align-items: center; gap: 7px; margin: 0 }
+#py-ics svg.py-trace { height: 52px; flex: 1; min-width: 0 }
+@media (max-width: 760px) {
+  #py-tools { grid-template-columns: minmax(0,1fr) }
+  #python-page .card { padding: 14px }
+  .py-row { gap: 6px }
+  #python-page .outline-btn { padding: 0 7px; font-size: 12px }
+}

@@ -6,6 +6,17 @@
 
 **NC-Real-1** 的两个检测器和五个重建模型均从头使用实录训练。训练不叠加噪声，不使用生成式样本。演示信号和模拟注入仅用于展示或压力测试。去噪监督来自传统算法估计，缺少同步无伪迹真值。
 
+## 切换处理引擎
+
+右上角默认选中 **NeuroClean AI Engine**。原有 JS 工作台、TCN、CNN-F 和保真检查保持原流程。选择 **Python Engine**（`#python`）后才会启动独立的 Web Worker，通过 jsDelivr 加载 Pyodide 0.27.7、MNE-Python 1.8.0 及依赖（约 61 MB）。无需本机 Python 服务。未缓存时需要联网，长记录还会占用较多浏览器内存。
+
+1. 一次选中同一记录的 `.vhdr`、`.vmrk`、`.eeg`。程序只在浏览器虚拟文件系统中对齐配套文件名，再用 MNE 原生读取。也可以复制 AI 工作台的输入和事件，复制路径按 µV 转为 V，无法还原原始设备文件的所有元数据。
+2. 可选标准电极布局，按名称标记坏道，选择平均参考和双向 Butterworth 滤波。未匹配的电极不补坐标，坏道保留在文件中，不插值。每次应用预处理都从本次输入重新计算。
+3. 复核 FastICA 时，在高通至少 1 Hz 的副本上拟合，在当前输出上查看并移除手动选定的成分。有效秩限制成分数，未收敛时停止。请结合参考通道、成分形态和实验背景判断。
+4. 对选定 EEG 导联按事件分段（−0.2 至 0.8 s，基线至 0 s），比较 ERP 与跨段平均 Morlet 功率。无适用事件时可用 1 秒等长分段，此时仅报告平均波形。可导出当前连续数据 FIF 和分析结果 CSV。分享前检查文件中的个人信息。
+
+两个引擎的结果独立，切换保留当前会话。Python 记录在重新导入或刷新时清空，不写入 AI 处理历史。解析和运算见 [mne-engine.py](mne-engine.py)，安装 `requirements-lab.txt` 后可运行 `python tests/test_mne_engine.py`。
+
 ## 四步工作台 · 实验性
 
 1. **导入 EEG**。核对采样率、单位、通道类型和事件。所有处理在浏览器本地进行。
@@ -39,7 +50,7 @@ python -m http.server 3000 --bind 127.0.0.1
 
 用桌面浏览器打开[工作台](http://127.0.0.1:3000/)，点击「试用眨眼示例」。选中高亮片段，点击「查看移除分量」，比较带通、CNN-T 和 CNN-F 的处理结果。切换 Delta、Theta、Alpha 等频段，查看功率变化。只有合成示例提供干净参考，导入记录的变化量以当前输入为基准。
 
-如需制作可直接打开的离线 HTML，请安装 [esbuild](https://esbuild.github.io/getting-started/) 命令行工具，在项目根目录执行 `python tools/build_offline.py`。生成的 `NeuroClean.html` 已内嵌前端、模型、后台处理程序和许可信息，可独立使用浏览器功能。
+如需制作可直接打开的离线 HTML，请安装 [esbuild](https://esbuild.github.io/getting-started/) 命令行工具，在项目根目录执行 `python tools/build_offline.py`。生成的 `NeuroClean.html` 已内嵌前端、模型、后台处理程序和许可信息，AI 工作台可离线使用。Python Engine 的运行库单独联网加载。
 
 仅在保真实验室选用「本机 MNE + SciPy」对照时，先按 Ctrl+C 停止静态服务器，改用以下命令，访问地址不变。
 

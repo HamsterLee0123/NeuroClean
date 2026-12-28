@@ -129,7 +129,7 @@ def asset(name: str):
         and path.is_file()
         and (
             path.parent == root
-            and path.suffix in {".js", ".css"}
+            and (path.suffix in {".js", ".css"} or path.name == "mne-engine.py")
             or path.parent in {root / "assets", root / "model"}
             and path.suffix
             in {".png", ".woff", ".woff2", ".webp", ".svg", ".js", ".json"}

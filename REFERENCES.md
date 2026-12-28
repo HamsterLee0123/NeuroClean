@@ -128,3 +128,8 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 - Agarwal M, Sivakumar R. [BLINK: A Fully Automated Unsupervised Algorithm for Eye-Blink Detection in EEG Signals](https://gnan.ece.gatech.edu/eeg-eyeblinks/). Allerton, 2019. EEG-IO，限研究使用。数据副本引 Gupta 等，[Blink to Get In](https://github.com/EkanshGupta/blink_auth)，ICC 2020。
 - Wang-Nöth L et al. [How Much Data is Enough? Optimization of Data Collection for Artifact Detection in EEG Recordings](https://arxiv.org/abs/2411.11886). [BREAD](https://doi.org/10.12751/g-node.44jhbz)，CC BY 4.0。使用下颌动作及静息记录的四个通道，分窗并提取特征，通过传统滤波估计重建目标。
 - [PhysioNet Sleep-EDF Database Expanded v1.0.0](https://physionet.org/content/sleep-edfx/1.0.0/)，用于下游睡眠分期与 N3 节律保护测试。数据划分、引用和复现命令见 [README](README.md#模型训练)。
+
+## Python Engine
+
+- [Pyodide 0.27.7](https://github.com/pyodide/pyodide/releases/tag/0.27.7) 在浏览器 Web Worker 中运行 Python。运行库及依赖从版本固定的 [jsDelivr 目录](https://cdn.jsdelivr.net/pyodide/v0.27.7/full/) 按需载入。
+- Gramfort et al. [MEG and EEG data analysis with MNE-Python](https://doi.org/10.3389/fnins.2013.00267). Frontiers in Neuroscience, 2013. 这里实际调用 MNE 1.8 的 [BrainVision 读取](https://mne.tools/1.8/generated/mne.io.read_raw_brainvision.html)、[ICA](https://mne.tools/1.8/generated/mne.preprocessing.ICA.html)、[Epochs](https://mne.tools/1.8/generated/mne.Epochs.html) 和 [Morlet 变换](https://mne.tools/1.8/generated/mne.time_frequency.tfr_array_morlet.html)。网页的预设频率、窗长与基线属于项目选项，需按实验设计核对。

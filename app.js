@@ -1,3 +1,4 @@
+import { setupPython } from "./python-ui.js";
 import { inspectAudit } from "./audit.js";
 import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
@@ -976,13 +977,24 @@ async function renderHistory() {
       '<div class="empty-state">此浏览器无法读取本地记录。</div>';
   }
 }
+let pythonPanel;
+$("engine").onchange = () => navigate($("engine").value === "python" ? "python" : "workspace");
 function navigate(route, focus = null) {
   const example = route === "demo" || route === "conflict";
   let page = example ? "lab" : route === "research" ? "guide" : route;
-  if (!["workspace", "lab", "history", "guide"].includes(page))
+  if (!["workspace", "python", "lab", "history", "guide"].includes(page))
     page = "workspace";
   pause();
+  if (page === "workspace" || page === "python")
+    $("engine").value = page === "python" ? "python" : "ai";
+  if (page === "python") {
+    pythonPanel ??= setupPython(() => record, download,
+      () => new Worker(new URL("./python-worker.js", import.meta.url)),
+      String(new URL("./mne-engine.py", import.meta.url)));
+    pythonPanel.refresh();
+  }
   const titles = {
+    python: ["<span>Python</span> Engine", "Pyodide · MNE-Python　独立处理副本，保留 AI 工作台原有结果。"],
     workspace: [
       "<span>EEG</span> 智能去噪工作台",
       "本地分析多导联脑电，查看哪些片段被修改，哪些被保留。",
@@ -1002,8 +1014,9 @@ function navigate(route, focus = null) {
   $("hero-description").textContent = titles[page][1];
   all(".page").forEach((el) => (el.hidden = el.id !== page + "-page"));
   all("[data-page]").forEach((el) => {
-    el.classList.toggle("active", el.dataset.page === page);
-    if (el.dataset.page === page) el.setAttribute("aria-current", "page");
+    const active = el.dataset.page === (page === "python" ? "workspace" : page);
+    el.classList.toggle("active", active);
+    if (active) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
   const hash = "#" + (example || route === "research" ? route : page);
@@ -1247,7 +1260,12 @@ $("downstream").onclick = () => {
   $("study-findings").scrollIntoView();
 };
 icons();
-all("[data-page]").forEach((b) => (b.onclick = () => navigate(b.dataset.page)));
+all("[data-page]").forEach(b => {
+  b.onclick = () => {
+    const page = b.dataset.page;
+    navigate(page === "workspace" && $("engine").value === "python" ? "python" : page);
+  };
+});
 document.querySelector(".brand").onclick = (e) => {
   e.preventDefault();
   navigate("workspace");
