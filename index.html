@@ -396,24 +396,34 @@
                     <div class="strip-key"><strong>全段共同事件</strong><small>点击色条定位</small></div>
                     <div class="lanes">
                       <div data-lane="blink">
-                        <span>眼电 <b></b></span>
+                        <span>疑似眼电 <b></b></span>
                         <button aria-label="定位眼电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
                       </div>
                       <div data-lane="muscle">
-                        <span>肌电 <b></b></span>
+                        <span>疑似肌电 <b></b></span>
                         <button aria-label="定位肌电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
                       </div>
                       <div data-lane="uncertain">
-                        <span>待查 <b></b></span>
+                        <span>低频待查 <b></b></span>
                         <button aria-label="定位低频待查事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
+                      </div>
+                      <div data-lane="high">
+                        <span>高频待查 <b></b></span>
+                        <button aria-label="定位高频待查事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
+                      </div>
+                      <div data-lane="protect">
+                        <span>节律保护 <b></b></span>
+                        <button aria-label="定位节律保护事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
                       </div>
                       <div id="strip-position"></div>
                     </div>
                     <div class="strip-scale"><small>0 s</small><small id="strip-end"></small></div>
                   </div>
                 </div>
+                <div class="retain-note"><i></i>正常保留 · 无标记处默认不改动，不代表无污染。</div>
+                <div id="hf-warning" hidden></div>
                 <div id="ocular-note" hidden></div>
-                <details class="spatial-panel"><summary>空间与生理证据 · 7 项线索</summary><div id="sync-physio"></div></details>
+                <details class="spatial-panel"><summary>空间与生理证据 · 展开复核</summary><div id="sync-physio"></div></details>
                 <div class="sync-footer">
                   <small id="sync-names"></small>
                   <button id="sync-save" class="text-btn">导出标记</button>
@@ -429,6 +439,8 @@
                 <span class="event-label muscle"
                   ><em></em><span id="muscle-count"></span
                 ></span>
+                <span class="event-label high"><em></em><span id="high-count"></span></span>
+                <span class="event-label protect"><em></em><span id="protect-count"></span></span>
                 <small id="overlay-note" hidden>色带沿用原始信号标记</small>
                 <span id="event-status" aria-live="polite"></span>
                 <div class="event-nav">
@@ -676,8 +688,9 @@
               <div class="lab-title">
                 <h3><i data-icon="pulse"></i>同步波形</h3>
                 <button class="text-btn" id="lab-truth" hidden>叠加干净参考</button>
-                <span id="lab-scale"></span>
+                <button class="text-btn" id="lab-diff">放大查看差值</button><span id="lab-scale"></span>
               </div>
+              <p id="lab-preview-note"></p>
               <div id="lab-traces"></div>
               <div id="lab-deltas" aria-live="polite"></div>
               <div class="lab-range">
@@ -691,8 +704,7 @@
                 /><button id="lab-next" class="text-btn">后一窗 →</button>
               </div>
               <div class="lab-title">
-                <small id="lab-source"></small
-                ><button class="text-btn" id="lab-diff">查看移除分量</button>
+                <small id="lab-source"></small>
               </div>
             </article>
             <article class="card lab-review">
@@ -701,7 +713,7 @@
                 <span id="lab-counter"></span>
               </div>
               <div id="lab-map" class="montage" hidden></div>
-              <details class="spatial-panel"><summary>空间与生理证据 · 7 项线索</summary><div id="lab-physio"></div></details>
+              <details class="spatial-panel"><summary>空间与生理证据 · 展开复核</summary><div id="lab-physio"></div></details>
               <div id="lab-list"></div>
               <div id="lab-evidence"></div>
               <div id="lab-actions">
@@ -758,7 +770,7 @@
             <small id="gate-note"></small>
             <details>
               <summary>两套参数的训练来源与判断规则</summary>
-              <p><b>NeuroClean 自训</b> · BLINK 与 BREAD 实录。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
+              <p><b>NeuroClean 自训</b> · BLINK 与 BREAD 实录。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。这里的自训门控对照保留初筛时段，包含待查与保护候选。节律保护分支和工作台自动清洗另行检查证据。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
               <p><b>论文对照</b> · TCN 来自 Shaikh 等 [7] 的 MIT 开源权重，输入为 125 Hz、250 点标准化波形。噪信比单位为 dB，越大表示估计污染越强，不代表概率。模型训练范围为 −10 至 +10 dB，输出可能超出范围。默认 0 dB 为探索性设置，尚未做设备校准。任一头达到阈值即处理该 2 秒窗。</p>
               <p>作者用 EEGdenoiseNet 配对混合信号。原始权重文件记录 Adam、两路 Huber 损失，眼电与肌电权重为 1.2 和 1.0。<a href="https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py" target="_blank" rel="noreferrer">作者训练脚本 ↗</a> 默认最多 60 轮、批量 256，按验证损失早停。第 9 次运行的实际轮数和样本划分尚未确认。</p>
               <p>区域条件让两种方法都只处理当前导联命中且与同区至少两路共同标记重叠的时段 [4, 5]。无共同标记时保留原样。借鉴 [8]，在 100 Hz 对照波形上用 5 点余弦过渡。改动比例为相对当前输入的差值范数。此处的门控规则由 NeuroClean 实现。</p>
@@ -917,11 +929,12 @@
             <div class="method-grid">
               <section><h3>01　逻辑回归 · 标记疑似伪迹</h3>
                 <code>s = 1 / (1 + exp(−b − wᵀf))</code>
+                <p>高频候选先比较本路背景中位数和绝对中位差，再查短时宽频增强、额颞位置与独立 EMG 包络。稳定的 Beta / Gamma 峰优先保留。紫色为疑似肌电，黄色为高频待查，绿色为节律保护。无标记处正常保留。选中高频事件后展开证据，可查看 TCN 两秒窗噪信比，不能作为概率。规则尚未独立验证。</p>
                 <p>两个分类器每约 125 ms 各算一次，分数 ≥ 0.5 时标记，可同时命中。眼电按距人工标注中心 ±150 ms 赋标签。肌电沿用 4 秒任务标签，不能确定每次肌电的起止时间。</p>
                 <details><summary>8 个特征与实际权重</summary>
                   <p>依次为慢波相对两端连线的平均偏差、中心较小侧落差、两端差、高频绝对均值、RMS、峰值、65% 分位数。前七项取 ln(1+x)，第八项为第四项减去其全段 30% 分位数。慢波取 5 Hz 低通，高频取输入减 25 Hz 低通。</p>
                   <div id="study-weights"></div>
-                  <p>L2 正则，C = 1，最多 500 次迭代。肌电按类别频数反向加权。输出未经概率校准。至少 8 秒且肌电命中覆盖 ≥80% 时，该导联暂停肌电定位，眼电仍独立判断。此探索性规则源于 BLINK 跨设备检查，可能漏掉持续肌电，未独立验证。</p>
+                  <p>L2 正则，C = 1，最多 500 次迭代。肌电按类别频数反向加权。输出未经概率校准。至少 8 秒且肌电命中覆盖 ≥80% 时，仅定位高于本路背景阈值的高频候选，自动清洗还须对应的独立参考支持。此探索性规则源于 BLINK 跨设备检查，可能漏掉持续肌电，未独立验证。</p>
                 </details>
               </section>
               <section><h3>02　CNN-F · 预测要移除的成分</h3>

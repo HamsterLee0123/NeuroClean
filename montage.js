@@ -36,6 +36,7 @@ function sensorButton(lead, channel, select) {
   b.textContent = lead.name;
   b.title = lead.name + " · " + lead.area + " · " + lead.status;
   if (lead.score != null) {
+    if (lead.lane) b.dataset.type = lead.lane;
     b.style.background =
       "color-mix(in srgb,var(--hit) " +
       (20 + 160 * (lead.score - 0.5)) +
@@ -75,7 +76,7 @@ function browse(leads, event, channel, select) {
   const hits = leads.filter((l) => l.score != null).length;
   dialog.dataset.type = event ? laneOf(event) : "";
   dialog.querySelector(".electrode-summary").textContent = event
-    ? `${labelOf(event)} · ${event.peak.toFixed(3)} s · 命中 ${hits}/${leads.length} 路 EEG`
+    ? `${labelOf(event)} · ${event.peak.toFixed(3)} s · 初筛命中 ${hits}/${leads.length} 路 EEG`
     : `${leads.length} 路 EEG · 当前无共同事件`;
   dialog.querySelector(".placement").textContent =
     `按名称示意 ${placed} 路` +
@@ -178,12 +179,11 @@ export function showMontage(
             51 + 16 * (row - 2),
           ];
     const lane = hits.has(index) ? lanes.get(byLead[index])[event.type] : null;
-    const score = lane
-      ? lane[firstEndingAfter(lane, event.peak)].confidence
-      : null;
+    const hit = lane?.[firstEndingAfter(lane, event.peak)];
+    const score = hit?.confidence;
     const status =
       score != null
-        ? "命中事件最高分 " + score.toFixed(3)
+        ? labelOf(hit) + " · 最高分 " + score.toFixed(3)
         : event
           ? "未命中"
           : "无共同事件";
@@ -195,6 +195,7 @@ export function showMontage(
       area: sensor?.area ?? "未分区",
       name: record.names[index],
       score,
+      lane: hit?.emg?.lane,
       status,
     });
   });
@@ -217,7 +218,7 @@ export function showMontage(
   info.className = "sensor-info";
   const title = document.createElement("strong");
   title.textContent = event
-    ? event.area + " · 命中 " + hits.size + "/" + leads.length + " 路 EEG"
+    ? (event.emg ? "高频初筛 " : event.area + " · 命中 ") + hits.size + "/" + leads.length + " 路 EEG"
     : leads.length + " 路 EEG";
   const names = document.createElement("div");
   names.className = "sensor-names";
@@ -234,7 +235,7 @@ export function showMontage(
   caption.textContent = event
     ? event.peak.toFixed(3) +
       " s · " +
-      (dense ? "显示高分导联" : "深浅为单路事件最高分，非概率")
+      (dense ? "显示初筛高分导联" : "深浅为单路事件最高分，非概率")
     : "按名称或区域查找";
   info.append(title, names, caption, expand);
   root.append(info);

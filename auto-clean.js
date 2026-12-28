@@ -15,7 +15,7 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-2.1",
+  id: "NC-auto-2.2",
   strengths: [25, 50, 75, 100],
   minReduction: { blink: 0.01, muscle: 0.01 },
   maxSlopeRatio: 1.2,
@@ -171,7 +171,10 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   const group = { ch, start: base / fs, rows, windows: [] };
   log.groups.push(group);
   for (const e of rows) {
-    if (!e.supported) e.reason = "unsupported";
+    if (e.emg?.lane === "protect") e.reason = "protectedPeak";
+    else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
+    else if (e.needsReference) e.reason = "persistent";
+    else if (!e.supported) e.reason = "unsupported";
     else if (rows.some((b) => b.type !== e.type && overlap(b, e)))
       e.reason = "mixed";
   }
@@ -353,8 +356,10 @@ export async function autoClean(record, scan, progress, yieldPage) {
     if (types[ch] !== "EEG") return [];
     const flags = qc[ch].flags.filter((s) => /平直|削顶|量程|振幅偏大/.test(s));
     if (fs < 125 || seconds < 8) flags.push("需至少 125 Hz、8 秒");
-    if (scan.warnings.some((w) => w.channel === ch)) flags.push("持续高频");
-    if (!flags.length) return list.map(e => ({...e}));
+    const persistent = scan.warnings.some(w => w.channel === ch);
+    if (persistent && !types.includes("EMG") && !types.includes("EOG"))
+      flags.push("持续高频且无独立参考");
+    if (!flags.length) return list.map(e => ({...e, persistent}));
     log.skipped.push({ ch, flags });
     return [];
   });

@@ -54,13 +54,14 @@ export function jointEvidence(record, byLead, ch, start, end) {
     const local = intervals(ch);
     if (!local.length) continue;
     const ref = types.indexOf(type === "blink" ? "EOG" : "EMG");
+    const badRef = record.qc?.[ref]?.flags.some(f => /平直|削顶|量程/.test(f));
     const cache = new Map();
     function get(i) {
       if (!cache.has(i))
         cache.set(i, trace(channels[i].subarray(origin, stop), fs, type));
       return cache.get(i);
     }
-    const peers = group.flatMap((i) => intervals(i).map((e) => ({ ...e, i })));
+    const peers = group.flatMap((i) => intervals(i).filter(p => !p.emg || p.emg.lane === "muscle").map((e) => ({ ...e, i })));
     for (const e of local) {
       const left = Math.max(e.start, start),
         right = Math.min(e.end, end);
@@ -94,7 +95,7 @@ export function jointEvidence(record, byLead, ch, start, end) {
         const n = values.length;
         const spatial = n ? (values[(n - 1) >> 1] + values[n >> 1]) / 2 : null;
         const reference =
-          ref < 0 ? null : { index: ref, name: names[ref], r: r(ref) };
+          ref < 0 || badRef ? null : { index: ref, name: names[ref], r: r(ref) };
         const refR = reference?.r;
         const strongRef =
           Number.isFinite(refR) &&
@@ -113,7 +114,9 @@ export function jointEvidence(record, byLead, ch, start, end) {
           spatial,
           reference,
           ocular: e.ocular,
-          supported: supported && e.ocular?.supported !== false,
+          emg: e.emg,
+          needsReference: e.persistent && !strongRef,
+          supported: supported && (!e.persistent || strongRef) && e.ocular?.supported !== false && (!e.emg || e.emg.lane === "muscle"),
         });
       }
     }

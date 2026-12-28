@@ -1,3 +1,4 @@
+import {laneOf,labelOf} from "./spatial.js";
 import { rhythms, stft } from "./rhythm.js";
 import { bandPeak, bands, powers, spectrum } from "./preservation.js";
 
@@ -18,6 +19,7 @@ const label = {
   spindle: "纺锤样",
   blink: "疑似眼电",
   muscle: "疑似肌电",
+  uncertain: "低频待查", high: "高频待查", protect: "节律保护",
 };
 
 // Rasterize only the heat cells. Axes, times and decision marks remain SVG.
@@ -43,12 +45,13 @@ function plot(input, output, frames, candidates, local, decision, start) {
   const rows = [
     ["blink", "#d16a2d"],
     ["muscle", "#8053bc"],
+    ["uncertain", "#426792"], ["high", "#d69a0b"], ["protect", "#15825e"],
     ["alpha", "#2877b7"],
     ["slow", "#0b8076"],
     ["spindle", "#328552"],
   ];
   let svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 944 552" font-family="sans-serif" font-size="13" fill="#474568" role="img" aria-label="同一时间轴上的伪迹、候选节律和三幅时频图">';
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 944 615" font-family="sans-serif" font-size="13" fill="#474568" role="img" aria-label="同一时间轴上的伪迹、候选节律和三幅时频图">';
   const track = (title, y) =>
     `<text x="2" y="${y + 12}">${title}</text><rect x="108" y="${y}" width="800" height="14" rx="3" fill="#f1eff8"/>`;
   const block = (x, y, w, c) =>
@@ -56,7 +59,7 @@ function plot(input, output, frames, candidates, local, decision, start) {
   for (const [i, [type, c]] of rows.entries()) {
     const y = i * 21 + 4;
     svg += track(label[type], y);
-    for (const e of local.filter((e) => e.type === type)) {
+    for (const e of local.filter((e) => laneOf(e) === type)) {
       const a = Math.max(0, (e.start - start) * 100),
         b = Math.min(800, (e.end - start) * 100);
       svg += block(a, y, b - a, c);
@@ -64,7 +67,7 @@ function plot(input, output, frames, candidates, local, decision, start) {
     for (const e of candidates.filter((e) => e.type === type))
       svg += block(e.a, y, e.b - e.a, c);
   }
-  svg += track("保护决策", 109);
+  svg += track("保护决策", 172);
   for (let i = 0; i < 800;) {
     const state = (j) =>
       decision.conflict[j]
@@ -77,8 +80,9 @@ function plot(input, output, frames, candidates, local, decision, start) {
     const c = state(i),
       a = i++;
     while (i < 800 && state(i) === c) i++;
-    if (c) svg += block(a, 109, i - a, c);
+    if (c) svg += block(a, 172, i - a, c);
   }
+  svg += '<g transform="translate(0 63)">';
   for (let j = 0; j < 3; j++) {
     const y = 157 + j * 116;
     svg += `<text x="2" y="${y + 50}" font-weight="600">${["输入", "输出", "移除分量"][j]}</text>
@@ -88,12 +92,12 @@ function plot(input, output, frames, candidates, local, decision, start) {
   }
   for (let i = 0; i <= 8; i++) {
     const x = 108 + i * 100;
-    svg += `<path d="M${x} 0v124M${x} 157v328" stroke="#9189af" opacity=".3"/>
+    svg += `<path d="M${x} -63v187M${x} 157v328" stroke="#9189af" opacity=".3"/>
       <text x="${x}" y="143" text-anchor="middle">${Number((start + i).toFixed(3))}</text>`;
   }
   svg += '<text x="2" y="143">时间 (s)</text><text x="2" y="167">Hz</text>';
   color.forEach((c, i) => (svg += block(180 + i * 50, 511, 50, c)));
-  svg += `<text x="278" y="523" text-anchor="end">≤ −50 dB</text><text x="650" y="523">0 dB · 输入峰值 ${ceiling.toPrecision(3)} μV²/Hz</text></svg>`;
+  svg += `<text x="278" y="523" text-anchor="end">≤ −50 dB</text><text x="650" y="523">0 dB · 输入峰值 ${ceiling.toPrecision(3)} μV²/Hz</text></g></svg>`;
   return { svg, maps };
 }
 
@@ -135,7 +139,7 @@ export function showGuard(
     const row = evidenceTable.querySelector("tbody").insertRow();
     for (const v of [
       fmt(e.start) + "–" + fmt(e.end),
-      label[e.type],
+      labelOf(e),
       fmt(e.eventMax),
       e.others.length,
       fmt(e.spatial),

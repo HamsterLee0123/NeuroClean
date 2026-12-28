@@ -193,11 +193,7 @@ export function setupSelective({
       const from = start + j * 2,
         to = from + 2;
       const events = local.filter((e) => e.start < to && e.end > from);
-      const mark = (type) => events.some((e) => e.type === type);
-      const labels = [
-        mark("blink") ? "眼电" : "",
-        mark("muscle") ? "肌电" : "",
-      ].filter(Boolean);
+      const labels = [...new Set(events.map(e => e.label || (e.type === "blink" ? "眼电初筛" : "高频初筛")))];
       const count = duration(self.active, j * 200, 200);
       const n = windows?.[j].nsr;
       const applied = external && duration(external.active, j * 200, 200);

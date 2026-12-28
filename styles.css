@@ -3330,7 +3330,7 @@ button:disabled {cursor:not-allowed}
 #sync-map .sensor-head {flex-basis:104px}
 #sync-map .sensor-head button {width:18px;height:18px;font-size:9px}
 #event-strip {
-  --label-width: 62px;
+  --label-width: 95px;
   padding-left:16px;
   border-left:1px solid var(--accent-line);
 }
@@ -3742,3 +3742,19 @@ body:has(#electrodes[open]) {overflow:hidden}
 .spatial-panel p {line-height:1.6;margin:4px 0 8px}
 .spatial-panel div div {display:grid;grid-template-columns:minmax(125px,29%) 1fr;gap:8px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .spatial-panel b {color:var(--ink)}
+
+[data-lane=high] {--lane:#896109;--paint:#e0aa21}
+[data-lane=protect] {--lane:#087657;--paint:#1b986f}
+.high em {background:#e0aa21}
+.protect em {background:#1b986f}
+.sensor-head button[data-type=high],button[data-type=high] {--hit:#a37104;--tint:#fff4bf}
+button[data-type=protect] {--hit:#087657;--tint:#d8f5eb}
+button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
+#ocular-note[data-lane-type=muscle] {background:#f0eaff;color:#66409f}
+#ocular-note[data-lane-type=protect] {background:#e0f5ec;color:#106347}
+#ocular-note[data-lane-type=high],#hf-warning {background:#fff5ce;color:#795409}
+#hf-warning {padding:7px 10px;border-radius:6px;margin-top:6px}
+.retain-note,#lab-preview-note {font-size:12px;line-height:1.55;color:var(--secondary);margin:8px 0 0}
+.retain-note i {display:inline-block;width:9px;height:9px;border:1px solid #bbb8cd;background:white;border-radius:50%;margin-right:6px}
+#lab-deltas svg {display:block;width:100%;height:44px;margin:5px 0}
+#lab-deltas div {line-height:1.55}

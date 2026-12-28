@@ -191,7 +191,7 @@ async function scanLeads(source) {
     $("sync-save").disabled =
       true;
   $("sync-names").textContent = "";
-  $("ocular-note").hidden = true;
+  $("ocular-note").hidden = $("hf-warning").hidden = true;
   $("sync-physio").replaceChildren();
   $("sync-map").hidden = $("event-strip").hidden = $("sync-lab").hidden = true;
   $("event-strip").querySelector("strong").textContent =
@@ -214,7 +214,7 @@ async function scanLeads(source) {
   };
   if (eeg.length && !source.sample) {
     await tryWorker(
-      () => new Worker(new URL("./scan.js?v=2", import.meta.url), { type: "module" }),
+      () => new Worker(new URL("./scan.js?v=3", import.meta.url), { type: "module" }),
       next(),
       state.controller.signal,
       (events, send) => {
@@ -232,6 +232,8 @@ async function scanLeads(source) {
   }
   if (syncReview !== state) return;
   state.events = reviewSpatial(source,byLead,sharedEvents(byLead,source));
+  $("hf-warning").hidden = !state.warnings.length;
+  $("hf-warning").textContent = "高频待查 · " + state.warnings.length + " 路持续报警，覆盖 ≥80%，仅定位高于本路背景的爆发。自动清洗需同类独立参考支持。";
   if (view === "detection") updateDetection();
   $("sync-save").disabled = !state.warnings.length && !byLead.some((list) => list.length);
   $("sync-prev").disabled = $("sync-next").disabled = !state.events.length;
@@ -280,7 +282,7 @@ function syncEvent(step, target) {
   $("sync-info").textContent =
     `${outside ? "窗外" : "共同事件"} ${state.index + 1}/${events.length} · ${labelOf(e)} ${e.start.toFixed(3)}–${e.end.toFixed(3)} s`;
   $("sync-names").textContent =
-    `组内命中 ${Math.round(e.share * 100)}% · 导联占比，非概率`;
+    `${e.area}组内初筛 ${Math.round(e.share * 100)}% · 非概率`;
   syncMap();
   if (step) centerOnEvent(e);
 }
@@ -299,15 +301,37 @@ function centerOnEvent(e) {
   }
   timeline();
 }
+function localMuscle(event) {
+  return event?.emg && syncReview.byLead[channel].find(e =>
+    e.type === "muscle" && e.start <= event.peak && event.peak < e.end);
+}
 function syncMap() {
   if (!syncReview || syncReview.index < 0) return;
   const event = syncReview.events[syncReview.index];
-  $("ocular-note").hidden = !event?.ocular;
+  $("ocular-note").hidden = !event;
+  $("ocular-note").dataset.laneType = event ? laneOf(event) : "";
+  if (event?.emg) {
+    const m = event.emg;
+    const evidence = m.lane === "muscle" ? m.support + " 路具有同区宽频爆发支持" :
+      m.lane === "protect" ? "约 " + m.peak + " Hz 稳定峰，优先保留" : "肌电证据不足，保留复核";
+    const hit = localMuscle(event);
+    const selected = hit ? record.names[channel] + " · " + labelOf(hit) : "本路未命中";
+    $("ocular-note").textContent = "峰时 " + event.peak.toFixed(3) + " s · " + evidence + "（" + record.names[m.i] + "） · 所选 " + selected;
+    $("sync-lab").textContent = "复核 " + record.names[hit?.emg.lane === m.lane ? channel : m.i] + " ↗";
+  } else {
+    $("sync-lab").textContent = "复核此事件 ↗";
+  }
   if(event?.ocular) $("ocular-note").textContent = ocularText(event.ocular) +
     (event.ocular.supported ? " · 仍需排查慢波" : " · 眼电证据不足，保留复核");
   const panel = $("sync-physio");
   panel.parentElement.ontoggle = () => {
-    if(panel.parentElement.open) showEvidence(panel,record,channel,event,offset+windowSeconds/2);
+    if (!panel.parentElement.open) return;
+    if (!event && view === "detection" && channelEvents[eventIndex]) {
+      showEvidence(panel,record,channel,channelEvents[eventIndex]);
+      return;
+    }
+    const hit = localMuscle(event);
+    showEvidence(panel,record,channel,hit ? {...event,emg:hit.emg} : event,offset+windowSeconds/2);
   };
   panel.parentElement.ontoggle();
   showMontage($("sync-map"), record, syncReview.byLead, event, channel, (i) => {
@@ -356,7 +380,8 @@ $("sync-lab").onclick = () => {
   if (!e) return;
   if ($("viewer").classList.contains("expanded")) expand(false);
   const leads = peakLeads(syncReview.byLead, e);
-  if (!leads.includes(channel) && leads.length) chooseLead(leads[0]);
+  if (e.emg && localMuscle(e)?.emg.lane !== e.emg.lane) chooseLead(e.emg.i);
+  else if (!leads.includes(channel) && leads.length) chooseLead(leads[0]);
   centerOnEvent(e);
   navigate("lab", e);
 };
@@ -371,7 +396,7 @@ function updateDetection() {
       (el.textContent = view === "spectrum" ? "dB (" + unit + "²/Hz)" : unit),
   );
   $("detections").hidden = !active;
-  $("sync-review").hidden = record.channels.length === 1;
+  $("sync-review").hidden = record.channels.length === 1 && !active;
   if (!syncReview) {
     const pending = scanLeads(record);
     syncReview.ready = pending;
@@ -383,7 +408,7 @@ function updateDetection() {
   const isReference = record.types[channel] !== "EEG";
   if (!eventCache.has(raw) && syncReview && !isReference) {
     channelEvents = [];
-    $("pending-count").textContent = $("blink-count").textContent = $("muscle-count").textContent = "";
+    $("protect-count").textContent = $("high-count").textContent = $("pending-count").textContent = $("blink-count").textContent = $("muscle-count").textContent = "";
     $("event-status").textContent = "正在检测本路…";
     $("prev-event").disabled = $("next-event").disabled = true;
     return;
@@ -398,10 +423,14 @@ function updateDetection() {
   const pending = channelEvents.filter(e=>laneOf(e)==="uncertain").length;
   $("blink-count").textContent = `疑似眼电 ${blinkCount-pending} 处`;
   $("pending-count").textContent = `低频待查 ${pending} 处`;
+  const count = lane => channelEvents.filter(e=>laneOf(e)===lane).length;
+  $("high-count").textContent = syncReview?.warnings.some(w => w.channel === channel)
+    ? "高频待查 " + count("high") + " 处 · 持续报警" : "高频待查 " + count("high") + " 处";
+  $("protect-count").textContent = "节律保护 " + count("protect") + " 处";
   $("muscle-count").textContent =
     record.fs < 80
       ? "肌电需 ≥ 80 Hz"
-      : `疑似肌电 ${channelEvents.length - blinkCount} 处`;
+      : `疑似肌电 ${count("muscle")} 处`;
   $("prev-event").disabled = $("next-event").disabled = !channelEvents.length;
   $("event-status").textContent = isReference
     ? "请选择 EEG 通道"
@@ -435,6 +464,7 @@ function stepEvent(step) {
         : channelEvents.findLastIndex((e) => e.start < offset)
       : (eventIndex + step + count) % count;
   highlightEvent(next < 0 ? (step > 0 ? 0 : count - 1) : next);
+  if (!syncReview?.events.length) syncMap();
   const event = channelEvents[eventIndex];
   offset = (event.start + event.end - windowSeconds) / 2;
   timeline();
@@ -478,7 +508,7 @@ function redrawConfig() {
   $("review-card").hidden = !automatic;
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
-  $("review-warning").textContent = warnings.length + " 路持续高频提示，自动清洗将跳过这些导联。请复核电极与设备噪声。";
+  $("review-warning").textContent = warnings.length + " 路持续高频提示，自动清洗需同类独立参考支持。请复核电极与设备噪声。";
   $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
   const problem = ica ? icaProblem(record) : targeted ? targetProblem(config, record)
     : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
@@ -574,8 +604,7 @@ function showSummary() {
   $("clean-summary").hidden = !auditLog;
   if (!auditLog) return;
   const {groups, affected, changed, skipped, shared} = auditLog;
-  const eyeCount = shared.filter(e=>e.type==="blink").length;
-  const pending = shared.filter(e=>e.ocular?.supported===false).length;
+  const count = lane => shared.filter(e=>laneOf(e)===lane).length;
   const powers = groups.filter(g=>g.outputPower);
   const changes = Object.keys(auditLog.policy.bandsHz).map(k=>{
     const sum = get=>powers.reduce((a,g)=>a+get(g)[k],0);
@@ -595,7 +624,7 @@ function showSummary() {
     ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值`
     : "保留原始波形 · " + why.title;
   $("clean-notes").textContent =
-    `共同标记 · 眼电 ${eyeCount-pending} / 待查 ${pending} / 肌电 ${shared.length-eyeCount} · 跳过 ${skipped.length} 路 · ${detail}`;
+    `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")} · 跳过 ${skipped.length} 路 · ${detail}`;
 }
 $("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
   stacked = false;
@@ -1239,7 +1268,7 @@ $("guides").innerHTML = [
   ],
   [
     "检查信号与指标",
-    "「伪迹检测」用两个在 BLINK 和 BREAD 实录上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。蓝色为眼电证据不足的低频待查事件。展开空间与生理证据可查看七项线索。用箭头逐段核对标记，再决定是否写入修复。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
+    "「伪迹检测」用两个在 BLINK 和 BREAD 实录上训练的分类器标记原始信号中的疑似眨眼和肌电，分别以橙色和紫色显示。蓝色为低频待查，黄色为高频待查，绿色为节律保护。展开空间与生理证据可核对肌电分级和 TCN 噪信比。用箭头逐段核对标记，再决定是否写入修复。切换到频谱分析可查看功率谱密度。合成示例以已知参考信号计算信噪比提升，上传数据则显示移除分量的 RMS。RMS 衰减为处理前后均方根幅值的相对下降。",
   ],
   [
     "复核与保真实验",

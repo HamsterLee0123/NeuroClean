@@ -1,9 +1,9 @@
-import { reviewSpatial, showEvidence, ocularText } from "./spatial.js";
+import { reviewSpatial, showEvidence, ocularText, muscleText } from "./spatial.js";
 import { jointEvidence } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
-import { sharedEvents, detectArtifacts } from "./detector.js";
+import { sharedEvents, scanChannel } from "./detector.js";
 import { waveScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
 import {
@@ -305,10 +305,14 @@ export function openLab(
       if (shared) await shared.ready;
       if (session !== key || id !== runId) return;
       if (!shared) {
-        const byLead = record.channels.map((x, i) =>
-          record.types[i] === "EEG" ? detectArtifacts(x, fs) : [],
-        );
-        shared = { byLead, events: reviewSpatial(record,byLead,sharedEvents(byLead,record)) };
+        const warnings = [];
+        const byLead = record.channels.map((x, i) => {
+          if (record.types[i] !== "EEG") return [];
+          const {events,muscleWarning} = scanChannel(x,fs);
+          if (muscleWarning != null) warnings.push({channel:i, muscleCoverage:muscleWarning});
+          return events;
+        });
+        shared = { byLead, warnings, events: reviewSpatial(record,byLead,sharedEvents(byLead,record)) };
       }
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
       const baseEvidence = jointEvidence(record,shared.byLead,ch,start,start+8);
@@ -319,10 +323,12 @@ export function openLab(
       const events = markers(raw, fs, shared.byLead[ch], start);
       const lanes = [
         ["疑似眼电", "#b55509"], ["疑似肌电", "#7541b8"],
-        ["低频待查", "#426792"], ["振幅质控", "#08766f"],
+        ["低频待查", "#426792"], ["振幅质控", "#62667a"],
+        ["高频待查", "#b58101"], ["节律保护", "#087657"],
       ];
       for (const e of events) {
-        e.lane = e.score === null ? 3 : e.ocular ? (e.ocular.supported ? 0 : 2) : 1;
+        e.lane = e.score === null ? 3 : e.ocular ? (e.ocular.supported ? 0 : 2) :
+          e.emg?.lane === "protect" ? 5 : e.emg?.lane === "muscle" ? 1 : 4;
         e.label = e.lane === 3 ? (e.type === "异常振幅" ? "高振幅" : "疑似平直") : lanes[e.lane][0];
       }
       const candidateCount = events.filter(e => e.score !== null).length;
@@ -461,11 +467,15 @@ export function openLab(
         fmt(start + e.start, 3) + "–" + fmt(start + e.end, 3) + " s";
       const choice = (m) =>
         m === null ? "待复核" : m === 0 ? "保留原样" : methods[m];
+      // The full-window reconstructions are independent of manual review.
+      const residuals = [2, 3].map(i => waves[0].map((v,j) => v-waves[i][j]));
+      const deltaScale = waveScale(residuals, false).radius;
+      const uv = v => v > 0 && v < .001 ? "＜0.001" : v.toFixed(3);
       function traces() {
         let ys = inject ? waves : [...waves, reviewed];
         if (difference)
           ys = ys.map((y, i) => (i ? waves[0].map((v, j) => v - y[j]) : y));
-        el("diff").textContent = difference ? "返回处理波形" : "查看移除分量";
+        el("diff").textContent = difference ? "返回处理波形" : "放大查看差值";
         el("source").textContent = difference
           ? "首行为输入，其余为输入减输出。各行独立缩放，标尺见左侧，不能直接比较高度。"
           : sourceNote;
@@ -479,7 +489,7 @@ export function openLab(
         );
         if (!difference && centers.some(Boolean))
           el("source").textContent += " 各轨按窗居中，仅改变显示。";
-        const top = 110, height = top + ys.length * 70 + 32;
+        const top = 6 + lanes.length * 26, height = top + ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
           height +
@@ -502,9 +512,7 @@ export function openLab(
           svg += `<text x="4" y="${y+14}" font-weight="600" fill="${color}">${label}</text>
             <rect x="81" y="${y}" width="776" height="18" rx="4" fill="#efeff6"/>`;
         });
-        if (warning)
-          svg += `<text x="90" y="44" fill="#554568" font-size="12">本路全程命中覆盖 ${fmt(warning.muscleCoverage * 100,1)}%，暂停定位 · 请核查持续高频来源</text>`;
-        el("source").textContent += ` 点击本路色块定位。振幅质控仅提示，连续半秒窗合并。区域共同候选（其他导联也可能命中）共 ${common.length} 个，不叠加到本路。`;
+        el("source").textContent += ` 点击本路色块定位，空白处正常保留。振幅质控仅提示，连续半秒窗合并。区域共同候选（其他导联也可能命中）共 ${common.length} 个，不叠加到本路。`;
         ys.forEach((y, j) => {
           const mid = top + 35 + j * 70;
           const unit = difference ? waveScale([y], false).radius : peak;
@@ -557,16 +565,32 @@ export function openLab(
           svg +
           '<text x="4" y="' +
           (height - 10) +
-          '" fill="#6c6687">±' +
+          '" fill="#6c6687">' +
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
         const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-y[i])**2,0)/x.length);
         const input = waves[0];
+        const selection = events[selected];
+        const a = selection ? Math.round(selection.start*100) : 0;
+        const b = selection ? Math.round(selection.end*100) : input.length;
+        const applied = reviewed.some((v,j)=>Math.abs(v-input[j])>1e-9);
+        el("preview-note").textContent = "CNN-T / CNN-F 为整窗候选，差值图共用 ±" + deltaScale + " µV 标尺。"
+          + (inject ? "注入对照只读。" : applied ? "审核结果展示选段预览，写入工作台须单独确认。" : "当前审核结果与输入相同。选中事件后可预览局部修复。");
         el("deltas").innerHTML = [2,3].map(i => {
           const error = truth ? rms(waves[i],truth) - rms(input,truth) : null;
           const note = error == null ? "无干净参考，无法判断改善" :
             "参考 RMSE " + (error > 0 ? "+" : "") + error.toFixed(3) + " µV";
-          return `<div><b>${methods[i]}</b> 全窗改动 RMS ${rms(waves[i],input).toFixed(3)} µV
-            <span class="${error>0 ? 'worse' : ''}">${note}</span></div>`;
+          const d = residuals[i-2];
+          const points = Array.from(d,(v,j)=>j+","+fmt(32-30*v/deltaScale,2)).join(" ");
+          const maximum = Math.max(...d.subarray(a,b).map(Math.abs));
+          const change = d.every(v => Math.abs(v)<1e-9) ? "与输入一致（差值 ＜ 10⁻⁹ µV）" :
+            "全窗差值 RMS " + uv(rms(waves[i],input)) + " µV";
+          return `<div><b style="color:${colors[i]}">${methods[i]}</b> ${change}
+            <svg viewBox="0 0 800 64" preserveAspectRatio="none" role="img" aria-label="${methods[i]} 输入减候选">
+              <path d="M0 32H800" stroke="#d3cfea"/>
+              ${selection ? `<rect x="${a}" width="${b-a}" height="64" fill="${colors[i]}" opacity=".13"/>` : ""}
+              <polyline points="${points}" fill="none" stroke="${colors[i]}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <span class="${error>0 ? 'worse' : ''}">${selection?"选段":"全窗"}最大差值 ${uv(maximum)} µV · ${note}</span></div>`;
         }).join("");
       }
       function explain() {
@@ -595,7 +619,7 @@ export function openLab(
               s.R,
             ].map((v) => (v === null ? null : Number(v.toFixed(4)))),
           ),
-          counts: ["疑似眼电", "疑似肌电", "高振幅", "疑似平直", "低频待查"].map(
+          counts: ["疑似眼电", "疑似肌电", "高振幅", "疑似平直", "低频待查", "高频待查", "节律保护"].map(
             (t) => events.filter((e) => e.label === t).length,
           ),
           reviewed: decisions.filter((m) => m !== null).length,
@@ -637,7 +661,7 @@ export function openLab(
           : (focus?.local ? null : focus) || inWindow[0];
         const panel = el("physio");
         panel.parentElement.ontoggle = () => {
-          if(panel.parentElement.open) showEvidence(panel,record,ch,e ? {ocular:e.ocular,peak:group?.peak,start:start+e.start,end:start+e.end} : group,start+4);
+          if(panel.parentElement.open) showEvidence(panel,record,ch,e ? {ocular:e.ocular,emg:e.emg,peak:group?.peak,start:start+e.start,end:start+e.end} : group,start+4);
         };
         panel.parentElement.ontoggle();
         showMontage(el("map"), record, shared.byLead, group, ch, i => {
@@ -657,6 +681,8 @@ export function openLab(
                   fmt(e.score, 3) +
                   "（阈值 0.5）")
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
+        if (!inject && e?.emg)
+          el("evidence").textContent += " · " + muscleText(e.emg) + "。展开证据查看 TCN。";
         if (!inject && e?.ocular) {
           const o = e.ocular;
           el("evidence").textContent += " · " + ocularText(o) +
@@ -668,13 +694,13 @@ export function openLab(
           el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
         if (warning && !inject)
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
-            "%，已暂停肌电定位。请核查持续高频来源。";
+            "%，仅定位超过本路背景阈值的高频候选。请核查持续高频来源。";
         el("actions").hidden = inject || e?.score == null;
         el("write").hidden = !onConfirm || inject || e?.score == null;
         if (!el("write").hidden) {
           const a = Math.round(e.start * 100), b = Math.round(e.end * 100);
           const guard = selective.guard;
-          const conflict = guard.conflict.subarray(a, b).some(Boolean);
+          const conflict = e.emg?.lane === "protect" || guard.conflict.subarray(a, b).some(Boolean);
           const supported = evidence.filter(row =>
             row.type === (e.type === "疑似眼电" ? "blink" : "muscle") &&
             row.start < start + e.end && row.end > start + e.start);
@@ -858,7 +884,7 @@ export function openLab(
           stats,
           notes,
           detectors:
-            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。眼电复核需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且呈额前优势（仅双额导联时仅看同步），否则列为低频待查。额前优势按事件前后各扩 0.25 s、5 Hz 低通后的峰峰值中位数比较 Fp/AF 与 C/P/PO/O，两组各至少两路。用于空间复核和自动清洗筛查，未经独立验证。半秒峰峰值 >150 或 <0.1 μV 仅作质控。",
+            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。眼电复核需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且呈额前优势（仅双额导联时仅看同步），否则列为低频待查。额前优势按事件前后各扩 0.25 s、5 Hz 低通后的峰峰值中位数比较 Fp/AF 与 C/P/PO/O，两组各至少两路。用于空间复核和自动清洗筛查，未经独立验证。高频事件对照导联背景、宽带爆发、额颞位置、EMG 与稳定谱峰。TCN 按需显示，不决定颜色。半秒峰峰值 >150 或 <0.1 μV 仅作质控。",
           muscleLocalizationPaused: warning?.muscleCoverage ?? null,
           regionalEvents: common,
           events: events.map((e, i) => ({

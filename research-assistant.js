@@ -4,5 +4,5 @@
 // summary 包含 topic、baseline、lowHz、highHz、methods、counts、reviewed。
 // methods 依次为输入、带通、CNN-T、CNN-F。每行依次为 RRMSE、Pearson r、ΔSNR (dB)、
 // Delta/Theta/Alpha/Sigma/Beta 相对功率变化 (dB)、C、R。缺失项为 null。
-// counts 依次为疑似眼电、疑似肌电、高振幅、疑似平直、低频待查的区间数。
+// counts 依次为疑似眼电、疑似肌电、高振幅、疑似平直、低频待查、高频待查、节律保护的区间数。
 export const explainSummary = null;

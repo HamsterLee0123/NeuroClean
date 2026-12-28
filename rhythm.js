@@ -123,9 +123,10 @@ export function rhythms(x, frames = stft(x)) {
 export function protect(input, full, start, evidence, candidates) {
   const support = new Uint8Array(input.length),
     rhythm = new Uint8Array(input.length);
-  for (const { start: from, end: to, supported } of evidence) {
+  for (const { start: from, end: to, supported, emg } of evidence) {
     const a = Math.max(0, Math.round((from - start) * 100)),
       b = Math.round((to - start) * 100);
+    if (emg?.lane === "protect") rhythm.fill(1, a, b);
     for (let j = a; j < Math.min(b, input.length); j++)
       support[j] |= supported ? 1 : 2;
   }

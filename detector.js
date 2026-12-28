@@ -1,3 +1,4 @@
+import { measureMuscle, muscleBackground } from "./muscle.js";
 import { compactRows, positions } from "./electrodes.js";
 import { extractWindows, score } from "./model/features.js";
 import { realDetector } from "./model/real-detector.js";
@@ -9,11 +10,11 @@ export function detectArtifacts(raw, fs) {
 export function scanChannel(raw, fs) {
   const windows = extractWindows(raw, fs);
   const events = [];
-  for (const type of fs < 80 ? ["blink"] : ["blink", "muscle"]) {
+  function collect(type, threshold = null) {
     let active = null;
     for (const { features, start, end } of windows) {
       const confidence = score(features, realDetector[type].weights);
-      if (confidence < 0.5) {
+      if (confidence < 0.5 || (threshold != null && Math.expm1(features[4]) <= threshold)) {
         active = null;
       } else if (active) {
         active.end = end;
@@ -24,15 +25,26 @@ export function scanChannel(raw, fs) {
       }
     }
   }
+  collect("blink");
+  const eyeCount = events.length;
+  if (fs >= 80) collect("muscle");
   // Sustained high-band activation cannot reliably localize muscle bursts.
   // An exploratory abstention rule, not an estimate of true contamination.
   const seconds = raw.length / fs;
   const coverage = events.reduce((s,e) =>
     s + (e.type === "muscle" ? e.end - e.start : 0), 0) / seconds;
   const saturated = seconds >= 8 && coverage >= .8;
+  if (events.length > eyeCount) {
+    const baseline = muscleBackground(windows, seconds);
+    if (saturated) {
+      // In an almost continuous alarm, localize only excursions above background.
+      events.length = eyeCount;
+      collect("muscle", baseline.threshold);
+    }
+    measureMuscle(raw, fs, baseline, events.slice(eyeCount));
+  }
   return {
-    events: (saturated ? events.filter(e => e.type !== "muscle") : events)
-      .sort((a,b) => a.start - b.start),
+    events: events.sort((a,b) => a.start - b.start),
     muscleWarning: saturated ? coverage : null,
   };
 }

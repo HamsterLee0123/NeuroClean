@@ -1,3 +1,7 @@
+import {laneOf} from "./spatial.js";
+const colorsByLane = {blink:"#d76226",uncertain:"#426792",muscle:"#8250c9",high:"#d69a0b",protect:"#15825e"};
+const eventColor = e => colorsByLane[laneOf(e)];
+
 import { waveScale } from "./scale.js";
 import { spectrum } from "./signal.js";
 const gridColor = "#e9e6f1",
@@ -84,7 +88,7 @@ export function drawCharts({
       if (event.end <= offset || event.start >= offset + span) return;
       const x1 = left + w * Math.max(0, (event.start - offset) / span);
       const x2 = left + w * Math.min(1, (event.end - offset) / span);
-      const color = event.ocular?.supported===false ? "#426792" : event.type === "blink" ? "#d76226" : "#8250c9";
+      const color = eventColor(event);
       ctx.fillStyle = color + (eventIndex === i ? "35" : "1c");
       ctx.fillRect(x1, top, x2 - x1, h);
       ctx.fillStyle = color;
@@ -219,7 +223,7 @@ function shade(ctx, events, offset, span, left, w, top, height, local) {
     if (e.end <= offset) continue;
     const x = (Math.max(0, e.start - offset) * w) / span;
     const width = Math.min(w, ((e.end - offset) * w) / span) - x;
-    const color = e.ocular?.supported===false ? "#426792" : e.type === "blink" ? "#df741d" : "#8450ca";
+    const color = eventColor(e);
     ctx.fillStyle = color + (local ? "36" : "19");
     ctx.fillRect(left + x, top, width, height);
     ctx.fillStyle = color + (local ? "dd" : "66");

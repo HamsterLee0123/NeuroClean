@@ -1,3 +1,5 @@
+import { muscleLane } from "./muscle.js";
+import { noiseEstimate } from "./noise-tcn.js";
 import { positions } from "./electrodes.js";
 import { electrodeLayout, firstEndingAfter } from "./detector.js";
 import { trace, correlation } from "./joint.js";
@@ -18,10 +20,111 @@ const corr = (x, y) => correlation(x, y, 0, x.length);
 const usable = (r, i) =>
   !r.qc?.[i]?.flags.some((f) => /平直|削顶|量程/.test(f));
 export const laneOf = (e) =>
-  e.type === "blink" && !e.ocular?.supported ? "uncertain" : e.type;
+  e.type === "muscle"
+    ? (e.emg?.lane ?? "high")
+    : e.type === "blink" && !e.ocular?.supported
+      ? "uncertain"
+      : e.type;
 export const labelOf = (e) =>
-  ({ blink: "疑似眼电", uncertain: "低频待查", muscle: "疑似肌电" })[laneOf(e)];
+  ({
+    blink: "疑似眼电",
+    uncertain: "低频待查",
+    muscle: "疑似肌电",
+    high: "高频待查",
+    protect: "节律保护",
+  })[laneOf(e)];
 
+function reviewMuscle(record, layout, byLead, events) {
+  const { channels, fs, types } = record;
+  const ref = types.indexOf("EMG");
+  const local = byLead.map((list) => list.filter((e) => e.type === "muscle"));
+  local.forEach((list, i) => {
+    const edge = /^(FP[12]|AF[78]|F[78]|FT[78]|T[78])$/.test(layout[i]?.id);
+    for (const e of list) {
+      const m = { ...e.emg, edge, r: null };
+      if (ref >= 0 && usable(record, ref)) {
+        const center = (e.start + e.end) / 2;
+        const a = Math.max(0, Math.round((center - 0.5) * fs)),
+          b = Math.round((center + 0.5) * fs);
+        const envelope = (j) => trace(channels[j].subarray(a, b), fs, "muscle");
+        m.r = corr(envelope(i), envelope(ref));
+      }
+      m.lane = usable(record, i) ? muscleLane(m) : "high";
+      e.emg = m;
+      e.label = labelOf(e);
+    }
+  });
+  for (const e of events) {
+    if (e.type !== "muscle") continue;
+    const hits = local.flatMap((list, i) => {
+      const h = list[firstEndingAfter(list, e.peak)];
+      return layout[i] && h && h.start <= e.peak ? [{ i, ...h.emg }] : [];
+    });
+    const purple = hits.filter((h) => h.lane === "muscle");
+    const supported = purple.filter((h) =>
+      purple.some((k) => k.i !== h.i && layout[k.i].area === layout[h.i].area),
+    );
+    const example =
+      supported[0] ||
+      hits.find((h) => h.lane === "protect") ||
+      hits.find((h) => h.lane === "high") ||
+      hits[0];
+    e.emg = {
+      ...example,
+      lane: supported.length
+        ? "muscle"
+        : example?.lane === "protect"
+          ? "protect"
+          : "high",
+      support: supported.length,
+    };
+    e.label = labelOf(e);
+  }
+}
+
+export function muscleText(m) {
+  const threshold =
+    m.threshold == null
+      ? "不足 8 秒，基线不可用"
+      : "高频 RMS " +
+        fmt(m.level, 2) +
+        " µV · 本路背景 " +
+        fmt(m.base, 1) +
+        " µV · 爆发阈值 " +
+        fmt(m.threshold, 2) +
+        " µV";
+  return [
+    threshold,
+    m.edge ? "额颞边缘导联" : "无边缘位置支持",
+    m.burst ? "短时增强" : "未满足爆发条件",
+    m.broad ? "宽频分布" : "宽频证据不足",
+    m.r == null ? "无有效 EMG 参考" : "EMG 包络 r " + fmt(m.r),
+    m.peak ? "稳定峰约 " + m.peak + " Hz，优先保留" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+// On demand only. NSR is contextual evidence, never a probability or a time mask.
+export function muscleEstimate(x, fs, center) {
+  const size = Math.round(2 * fs);
+  if (fs < 125 || x.length < size) return "需至少 125 Hz 和 2 秒记录";
+  const a = Math.max(
+    0,
+    Math.min(x.length - size, Math.round((center - 1) * fs)),
+  );
+  const db = noiseEstimate(
+    resample(x.subarray(a, a + size), fs, 250, 125),
+  )?.emg;
+  return Number.isFinite(db)
+    ? fmt(db, 1) +
+        " dB · " +
+        fmt(a / fs) +
+        "–" +
+        fmt((a + size) / fs) +
+        " s · 噪信比估计，非概率"
+    : "无法估计";
+}
 // Retain the original classifier output and time boundaries. Resolve coincident
 // candidates together so signals are filtered once per shared time interval.
 export function reviewSpatial(record, byLead, events) {
@@ -112,6 +215,7 @@ export function reviewSpatial(record, byLead, events) {
       e.label = labelOf(e);
     }
   }
+  reviewMuscle(record, layout, byLead, events);
   return events;
 }
 
@@ -247,6 +351,13 @@ export function showEvidence(root, record, ch, event, time) {
     ],
     ["Alpha · PO / O", rhythm],
   ];
+  if (event?.emg) {
+    const i = event.emg.i ?? ch;
+    rows.unshift(
+      ["高频复核 · " + names[i], muscleText(event.emg)],
+      ["TCN 肌电 · " + names[i], muscleEstimate(channels[i], fs, center)],
+    );
+  }
   root.replaceChildren();
   const note = document.createElement("p");
   note.textContent =
