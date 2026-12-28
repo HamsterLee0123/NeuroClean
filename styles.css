@@ -1202,28 +1202,19 @@ dialog::backdrop {
   opacity: 1;
   transform: translate(-50%, 0);
 }
-body.expanded {
-  overflow: hidden;
+/* Keep results in the document flow when widening the workbench. */
+@media (min-width: 741px) {
+  #workspace-page .work-grid:has(#viewer.expanded) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #workspace-page .work-grid:has(#viewer.expanded) .controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
-body.expanded:before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background: #241c4278;
-  z-index: 9;
-  backdrop-filter: blur(3px);
-}
-.viewer.expanded {
-  position: fixed;
-  z-index: 10;
-  inset: 5vh 4vw;
-  box-shadow: 0 10px 60px #241c4236;
-}
-.viewer.expanded .plots {
-  min-height: 0;
-}
-.viewer.expanded .plot-block {
-  min-height: 85px;
+@media (max-width: 740px) {
+  #expand { display: none }
 }
 .template-link {
   color: var(--primary);
@@ -1646,9 +1637,6 @@ footer {
   .history-row time {
     display: none;
   }
-  .viewer.expanded {
-    inset: 1vh 1vw;
-  }
   .viewer-head {
     height: 54px;
     min-height: 54px;
@@ -1956,12 +1944,6 @@ footer {
   }
 }
 @media (max-height: 560px) and (orientation: landscape) {
-  .viewer.expanded {
-    overflow-y: auto;
-  }
-  .viewer.expanded .plots {
-    min-height: 240px;
-  }
 }
 
 /* Acquisition quality and channel review */
@@ -3119,13 +3101,6 @@ dialog:has(#ica-review) {
 }
 #lead-panel {
   flex: 1;
-}
-#viewer.expanded #lead-panel {
-  overflow: auto;
-  min-height: 160px;
-}
-#viewer.expanded {
-  overflow-y: auto;
 }
 @media (max-width: 620px) {
   #lead-tools,

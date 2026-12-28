@@ -276,7 +276,7 @@ function syncEvent(step, target) {
   $("sync-info").textContent =
     `${outside ? "窗外" : "共同事件"} ${state.index + 1}/${events.length} · 疑似${e.type === "blink" ? "眼电" : "肌电"} ${e.start.toFixed(3)}–${e.end.toFixed(3)} s`;
   $("sync-names").textContent =
-    `组内命中 ${Math.round(e.share * 100)}% · 浅色为共同事件，深色为本路命中`;
+    `组内命中 ${Math.round(e.share * 100)}% · 在伪迹检测中查看本路命中`;
   syncMap();
   if (step) centerOnEvent(e);
 }
@@ -359,7 +359,7 @@ function updateDetection() {
       (el.textContent = view === "spectrum" ? "dB (" + unit + "²/Hz)" : unit),
   );
   $("detections").hidden = !active;
-  $("sync-review").hidden = !active || record.channels.length === 1;
+  $("sync-review").hidden = record.channels.length === 1;
   if (!syncReview) {
     const pending = scanLeads(record);
     syncReview.ready = pending;
@@ -1195,28 +1195,11 @@ function importFile(files = [], current = null, initial = {}) {
 $("inspect").onclick = () => importFile([], record);
 function expand(on) {
   $("viewer").classList.toggle("expanded", on);
-  document.body.classList.toggle("expanded", on);
+  $("expand").setAttribute("aria-expanded", String(on));
   $("expand").innerHTML = icon(on ? "minimize" : "expand");
   $("expand").setAttribute("aria-label", on ? "收起信号视图" : "展开信号视图");
   $("expand").title = on ? "收起信号视图" : "展开信号视图";
-  for (const el of [
-    document.querySelector(".topbar"),
-    document.querySelector(".hero"),
-    document.querySelector(".controls"),
-    document.querySelector(".metrics"),
-    document.querySelector(".delivery"),
-    document.querySelector("footer"),
-  ])
-    el.inert = on;
-  if (on) {
-    $("viewer").setAttribute("role", "dialog");
-    $("viewer").setAttribute("aria-modal", "true");
-    $("viewer").setAttribute("aria-label", "信号对比");
-  } else {
-    $("viewer").removeAttribute("role");
-    $("viewer").removeAttribute("aria-modal");
-  }
-  $("expand").focus();
+  $("viewer").scrollIntoView({ block: "start" });
   draw();
 }
 $("guides").innerHTML = [
