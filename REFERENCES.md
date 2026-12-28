@@ -70,7 +70,7 @@ Tou SLJ, He M, Oshiro SY, Das P, Purdon PL. [ICA-S³M: switching state-space mod
 
 **相关度高 · 可选实测**　核对范围为摘要、训练与推理代码、权重。
 
-有独立眨眼数据、ERP 和 55 人拼写任务验证，可核对预训练模型和代码。与选择性去噪直接相关。原文主要用小波去除眨眼，未验证本项目 CNN 或睡眠分期。本站 100 Hz 输入的肌电触发很少，仅作为手动开启的对照。
+有独立眨眼数据、ERP 和 55 人拼写任务验证，可核对预训练模型和代码。与选择性去噪直接相关。原文主要用小波去除眨眼，未验证本项目 CNN 或睡眠分期。本站 100 Hz 输入的肌电触发很少，故工作台对低于 125 Hz 的记录只初筛。合格导联使用 TCN 配合局部标记，实验室仍可手动开启对照。
 
 Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Multi-head noise regression for single-channel EEG: estimating ocular and muscle contamination to guide artifact removal](https://doi.org/10.1088/1741-2552/ae541d). Journal of Neural Engineering, 2026. [作者代码](https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression)
 

@@ -2,7 +2,7 @@ import { electrodeLayout } from "./detector.js";
 import { zeroPhase } from "./artifacts.js";
 
 // Zero-lag Pearson correlation. A flat signal supplies no evidence.
-function correlation(x, y, a, b) {
+export function correlation(x, y, a, b) {
   let sx = 0,
     sy = 0;
   for (let i = a; i < b; i++) {

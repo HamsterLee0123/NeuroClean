@@ -66,7 +66,7 @@
       <div class="hero-content">
         <h1 id="hero-title"><span>EEG</span> 智能去噪工作台</h1>
         <p id="hero-description">
-          标记疑似伪迹，检查去噪后还保留了哪些脑电节律。
+          本地分析多导联脑电，查看哪些片段被修改，哪些被保留。
         </p>
         <div id="hero-actions">
           <button id="hero-import"><i data-icon="upload"></i>导入 EEG 数据</button>
@@ -89,7 +89,7 @@
               <div class="panel-title">
                 <span class="title-pack"
                   ><i data-icon="database"></i>
-                  <h3>数据输入</h3></span
+                  <h3><span class="step-no">01</span>导入 EEG</h3></span
                 ><button id="examples" class="text-btn" title="选择实录或合成示例">
                   示例库<i data-icon="arrow-up-right"></i>
                 </button>
@@ -123,13 +123,6 @@
                   <span>时长</span><b id="duration">61 <small>s</small></b>
                 </div>
               </div>
-              <button id="open-lab" class="qc-link">
-                <i data-icon="sparkles"></i>保真实验室<span>对照 CNN-T / F</span
-                ><i data-icon="arrow-right"></i>
-              </button>
-              <button id="try-conflict" class="qc-link">
-                <i data-icon="pulse"></i>慢波冲突示例<span>节律保护</span><i data-icon="arrow-right"></i>
-              </button>
               <button id="switch-segment" class="qc-link" hidden>
                 切换片段<i data-icon="arrow-right"></i>
               </button>
@@ -142,7 +135,7 @@
               <div class="panel-title">
                 <span class="title-pack"
                   ><i data-icon="sliders"></i>
-                  <h3>去噪配置</h3></span
+                  <h3><span class="step-no">02</span>智能清洗</h3></span
                 ><button
                   id="reset"
                   class="icon-btn reset"
@@ -152,16 +145,22 @@
                   <i data-icon="reset"></i>
                 </button>
               </div>
-              <div class="mode-families" role="group" aria-label="处理方式">
-                <button data-method="review">推荐处理</button>
-                <button data-method="bandpass" id="basic">基础预处理</button>
-              </div>
               <div id="review-card">
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
-                <p>先看伪迹证据与节律冲突，再预览 CNN-F。确认后只改当前导联的选中片段。</p>
-                <button class="text-btn" id="open-research">查看模型对照 ↗</button>
+                <p>自动检查眼电和肌电。证据不足、节律冲突或风险检查未通过时保留输入。</p>
+                <small>实验性 · 生成可撤销的候选结果</small>
               </div>
+              <details id="expert-tools">
+                <summary>高级设置</summary>
+                <div class="mode-families">
+                  <button data-method="auto">智能清洗</button>
+                  <button data-method="bandpass" id="basic">基础预处理</button>
+                </div>
+                <div class="mode-families">
+                  <button data-method="ica">ICA 复核</button>
+                  <button data-method="ecg">ECG 回归</button>
+                </div>
               <div id="basic-tools" hidden>
                 <div class="mode-families">
                   <button data-method="bandpass">带通滤波</button>
@@ -170,13 +169,6 @@
                 <p id="basic-note"></p>
                 <button id="check-leads" class="text-btn">检查坏导联 ↗</button>
               </div>
-              <details id="expert-tools">
-                <summary>专家处理</summary>
-                <div class="mode-families">
-                  <button data-method="ica">ICA 复核</button>
-                  <button data-method="ecg">ECG 回归</button>
-                </div>
-              </details>
               <div id="ica-guide" hidden>
                 <strong>浏览器本地计算 · 无需安装</strong>
                 <p>先分离成分，再勾选并预览。确认后才从整段 EEG 扣除所选成分。</p>
@@ -235,11 +227,23 @@
                 style="--pct: 85%"
               />
               <div class="range-ends"><span>轻度</span><span>强力</span></div>
+              </details>
               <button class="primary-btn" id="run">
-                <i data-icon="sparkles"></i><span>复核候选片段</span
+                <i data-icon="sparkles"></i><span>一键智能清洗</span
                 ><i data-icon="arrow-right"></i>
               </button>
               <button class="outline-btn" id="cancel-run" hidden>取消处理</button>
+              <details id="study-links">
+                <summary>研究工具</summary>
+              <button id="open-lab" class="qc-link">
+                <i data-icon="sparkles"></i>保真实验室<span>对照 CNN-T / F</span
+                ><i data-icon="arrow-right"></i>
+              </button>
+              <button id="try-conflict" class="qc-link">
+                <i data-icon="pulse"></i>慢波冲突示例<span>节律保护</span><i data-icon="arrow-right"></i>
+              </button>
+                <button class="qc-link" id="open-research">查看模型对照 ↗</button>
+              </details>
             </section>
           </aside>
           <div class="analysis">
@@ -247,23 +251,17 @@
               <div class="panel-title viewer-head">
                 <span class="title-pack"
                   ><i data-icon="wave"></i>
-                  <h3>信号对比</h3>
+                  <h3><span class="step-no">03</span>查看结果</h3>
                   <span class="viewer-status">
                     <em></em
                     ><span id="result-status" aria-live="polite">准备中</span>
                   </span>
                 </span>
-                <div class="export-tools">
-                  <button id="export" class="outline-btn">
-                    <i data-icon="download"></i>导出结果</button
-                  ><select aria-label="导出格式" id="export-type">
-                    <option>CSV</option>
-                    <option>TSV</option>
-                    <option value="EDF+" title="16 位量化，记录时间为导出时间">
-                      EDF+
-                    </option>
-                  </select>
-                </div>
+                <button id="undo" class="text-btn" disabled>撤销处理</button>
+              </div>
+              <div id="clean-summary" hidden>
+                <div><strong id="clean-count"></strong><p id="clean-notes"></p><p id="clean-power"></p></div>
+                <button class="text-btn" id="audit">查看决策依据 ↗</button>
               </div>
               <div id="progress-line" hidden><div></div></div>
               <div id="last-run" hidden></div>
@@ -403,7 +401,7 @@
                   </div>
                 </div>
                 <small
-                  >每路自动居中、独立缩放，同路两条波形共用倍率。点击波形放大。</small
+                  >色带表示输入筛查标记，实际修改见决策记录。各路独立缩放，点击放大。</small
                 >
               </div>
               <div id="axis-hint" hidden></div>
@@ -476,6 +474,21 @@
                   </button>
                 </div>
               </div>
+            </section>
+            <section class="card delivery">
+              <h3><span class="step-no">04</span>导出</h3>
+              <button id="report" class="text-btn" disabled>导出报告 · JSON</button>
+                <div class="export-tools">
+                  <button id="export" class="outline-btn">
+                    <i data-icon="download"></i>导出数据</button
+                  ><select aria-label="导出格式" id="export-type">
+                    <option>CSV</option>
+                    <option>TSV</option>
+                    <option value="EDF+" title="16 位量化，记录时间为导出时间">
+                      EDF+
+                    </option>
+                  </select>
+                </div>
             </section>
             <div class="metrics">
               <div class="metric">
@@ -829,12 +842,12 @@
                 <p>MLP 给每个频点预测保留比例，256 点 FFT，网络宽度 129→32→16→129。轻量 1D-CNN 与 U-Net 都估计残差，前者用膨胀卷积，后者经两次降采样与跳跃连接恢复时间细节。</p>
                 <details><summary>卷积与外部 TCN 参数</summary>
                   <p>轻量 CNN 和 U-Net 各 5 层，隐藏通道 6，核长 9。CNN 膨胀率为 1、2、4、2、1，U-Net 用两倍平均池化和最近邻上采样。二者及 MLP 优化波形 MSE。</p>
-                  <p>论文 TCN [7] 仅作可选外部检测对照。作者使用 EEGdenoiseNet 混合信号，未用于自训或确认写入。输入 125 Hz × 2 秒，6 个 32 通道残差块，核长 5，膨胀率 1 至 32 逐层翻倍。眼电或肌电估计噪信比达到阈值才开门，默认 0 dB。</p>
+                  <p>论文 TCN [7] 用于工作台自动清洗的检测和实验室的可选对照。其作者用 EEGdenoiseNet 混合信号训练，权重与自训模型分开。输入 125 Hz × 2 秒，6 个 32 通道残差块，核长 5，膨胀率 1 至 32 逐层翻倍。眼电或肌电估计噪信比达到阈值才开门，默认 0 dB。</p>
                 </details>
               </section>
               <section><h3>04　空间证据与节律保护</h3>
                 <code>G = A × S × (1 − R)<br>y<sub>gate</sub> = x + fade(G) × (ŷ − x)</code>
-                <p>实验门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。工作台由人决定，确认后只写入该导联该段的 CNN-F 残差，边界余弦渐变。</p>
+                <p>实验门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。工作台智能清洗使用独立的实验规则，另需通过 TCN 和候选风险检查。实验室仍可人工选段。</p>
                 <details><summary>相关阈值、ICA 与心电回归</summary>
                   <p>同区同步导联相关中位数 ≥ 0.65 且无低相关参考（|r| &lt; 0.25），或独立参考相关 ≥ 0.65（眼电取绝对值）。检查 Alpha、慢周期和纺锤样候选。共同事件需同区至少两路同时命中，不能推断所有电极都受污染。</p>
                   <p>浏览器 FastICA 从当前时间起取最多 120 秒拟合，靠近末尾时前移。1 Hz 高通后按有效秩做 PCA 白化，快速模式取前 12 维以内，完整模式使用全部有效维度，逐个估计独立成分。预览使用 S = W(X − μ)，其中 μ 为拟合窗口的原始均值。确认后扣除所选成分的投影，保留其余信号。同步心电回归用 y(t) = x(t) − αβr(t)，α 为强度，β 为回归系数。时延回归使用 r(t − τ)，在记录的前后两半分别搜索 0–300 ms 的最大绝对相关。时延差 ≤20 ms、共同延迟下两半 |r| 均 ≥0.15、斜率同号且相差不超过两倍才处理。需要同步 ECG、至少 100 Hz 和 8 秒，阈值仅供研究。</p>
@@ -857,7 +870,7 @@
           </article>
           <article class="card" id="study-findings">
             <h2>睡眠分期能否保留？</h2>
-            <p>Sleep-EDF · 10 人、9,913 个 30 秒片段，按人分五折。左图沿用原始 EEG 训练的分期器，右图在每折用相应处理后的 EEG 重新训练。下方实验用全窗去噪，与工作台人工选段的效果分开解读。</p>
+            <p>Sleep-EDF · 10 人、9,913 个 30 秒片段，按人分五折。左图沿用原始 EEG 训练的分期器，右图在每折用相应处理后的 EEG 重新训练。下方实验用全窗去噪，不能代表工作台自动清洗的效果。</p>
             <div id="study-charts"></div>
             <p id="study-conclusion"></p>
             <details><summary>随机森林参数与五分类指标</summary>

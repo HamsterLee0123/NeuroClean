@@ -3646,3 +3646,37 @@ body:has(#electrodes[open]) {overflow:hidden}
   #research-page .method-grid code {font-size:12px}
 }
 #review-warning { color:#974008; }
+
+.step-no {
+  margin-right: 8px;
+  color: var(--primary);
+  font: 600 13px var(--mono);
+}
+#workspace-page .title-pack:has(.step-no) > i {display:none}
+#review-card small {color:var(--primary-hover)}
+#study-links {margin-top:14px; font-size:13px; color:var(--secondary)}
+#study-links summary {cursor:pointer}
+#clean-summary, .delivery {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  padding:14px 20px;
+}
+.delivery h3 {margin-right:auto; font-size:17px}
+#clean-summary {background:var(--subtle);color:var(--primary-hover);font-size:13px}
+#clean-summary div {flex:1 1 240px}
+#clean-summary p {margin-top:4px;color:var(--secondary);line-height:1.55}
+#report:disabled, #undo:disabled {opacity:.5;cursor:default}
+.audit-body {font-size:13px;line-height:1.7;color:var(--secondary);overflow-wrap:anywhere}
+.audit-body p {margin:8px 0}
+.audit-body input,.audit-body select {padding:6px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink);max-width:125px}
+.audit-body form {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#audit-answer {border-radius:8px;padding:12px;background:var(--subtle);margin:12px 0}
+.audit-item {display:block;width:100%;text-align:left;padding:9px 0;border-top:1px solid var(--line);color:var(--primary-hover)}
+.audit-item:hover {background:var(--subtle)}
+@media(max-width:580px){
+  .delivery,#clean-summary {padding:12px}
+  .delivery .export-tools {margin-left:auto}
+  #viewer .viewer-head {flex-wrap:wrap;gap:4px;height:auto;padding-block:10px}
+}

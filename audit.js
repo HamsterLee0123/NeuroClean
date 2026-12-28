@@ -1,0 +1,193 @@
+const labels = {
+  unsupported: "缺少同区或独立参考支持",
+  mixed: "眼电与肌电线索重叠",
+  weak: "TCN 未达阈值或无法估计",
+  rhythm: "节律冲突，保留",
+  rollback: "候选未通过检查，整组回退",
+  apply: "通过实验性检查，局部校正",
+};
+const reason = {
+  reference: "眼电参考相关未下降",
+  spatial: "导联相关变化偏大",
+  peak: "峰值增幅",
+  eog: "眼电估计未下降",
+  emg: "肌电估计未下降",
+};
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "—");
+
+function explain(group, e) {
+  const w = group.windows.find((w) => w.start === e.window);
+  const type = e.type === "blink" ? "眼电" : "肌电";
+  const lines = [
+    type +
+      "候选 · " +
+      fmt(e.start) +
+      "–" +
+      fmt(e.end) +
+      " s · " +
+      labels[e.reason],
+  ];
+  lines.push(
+    "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
+  );
+  if (e.rhythms) lines.push("候选节律 " + e.rhythms.join(" / "));
+  if (w) {
+    const k = e.type === "blink" ? "eog" : "emg";
+    lines.push("TCN " + type + "噪信比 " + fmt(w.before?.[k]) + " dB");
+  } else lines.push("未进入候选去噪");
+  if (["rollback", "apply"].includes(e.reason)) {
+    const { db, failed } = group.guard;
+    lines.push(
+      "候选组功率变化（dB） " +
+        Object.entries(db)
+          .map(([k, v]) => k + " " + fmt(v))
+          .join(" · "),
+    );
+    if (w?.after)
+      lines.push(
+        "候选后 TCN " +
+          type +
+          "噪信比 " +
+          fmt(w.after[e.type === "blink" ? "eog" : "emg"]) +
+          " dB",
+      );
+    if (e.eogRawR)
+      lines.push("眼电原波形相关 " + e.eogRawR.map(fmt).join(" → "));
+    if (e.maxPeerShift != null)
+      lines.push("同区最大相关变化 " + fmt(e.maxPeerShift));
+    if (failed.length)
+      lines.push(
+        "触发回退 " +
+          [...new Set(failed)].map((k) => reason[k] || k).join("、"),
+      );
+  }
+  return lines.join("。");
+}
+
+export function inspectAudit(log, record, channel, time, dialog, locate) {
+  dialog(
+    "清洗决策记录",
+    `<div class="audit-body">
+    <p>选择导联和当前片段内的时间，查询处理依据。数值来自本次计算。— 表示无数据。</p>
+    <form id="audit-form"><label>导联 <select id="audit-lead"></select></label>
+    <label>时间（秒） <input type="number" required min="0" step="any" id="audit-time"></label>
+    <button class="text-btn">查询原因</button></form>
+    <div id="audit-answer" role="status"></div>
+    <label>决策片段 <select id="audit-filter"><option value="">全部</option></select></label>
+    <div id="audit-list"></div><button id="audit-more" class="text-btn">继续查看</button>
+    <p>点击片段定位波形。相邻子段可能属于同一事件。功率按 8 秒上下文比较单组候选与输入，不代表真实神经保真误差。完整记录见 JSON 报告。</p>
+    </div>`,
+  );
+  const lead = $("audit-lead"),
+    when = $("audit-time"),
+    filter = $("audit-filter");
+  record.types.forEach((t, i) => {
+    if (t === "EEG") lead.add(new Option(record.names[i], i));
+  });
+  if (record.types[channel] === "EEG") lead.value = channel;
+  when.max = (record.channels[0].length - 1) / record.fs;
+  when.value = Math.min(time, Number(when.max));
+  function query() {
+    const ch = Number(lead.value),
+      t = Number(when.value);
+    const skip = log.skipped.find((s) => s.ch === ch);
+    const hits = log.groups
+      .filter((g) => g.ch === ch)
+      .flatMap((g) =>
+        g.rows
+          .filter((e) => e.start <= t && t < e.end)
+          .map((e) => explain(g, e)),
+      );
+    const frame = log.tcn[ch]
+      .filter(
+        (w) =>
+          w.sample <= t * record.fs &&
+          t * record.fs < w.sample + Math.round(2 * record.fs),
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(a.sample / record.fs + 1 - t) -
+          Math.abs(b.sample / record.fs + 1 - t),
+      )[0];
+    const sample = Math.floor(t * record.fs);
+    const changed = log.ranges.some(
+      (r) => r.ch === ch && sample >= r.first && sample < r.end,
+    );
+    const scores = frame?.nsr;
+    const detail = scores
+      ? " 最近窗 TCN 估计（dB）眼电 " +
+        fmt(scores.eog) +
+        "，肌电 " +
+        fmt(scores.emg) +
+        "。"
+      : "";
+    $("audit-answer").textContent = skip
+      ? "仅标记，未清洗。" + skip.flags.join("、")
+      : (changed ? "此采样点已修改。" : "此采样点保留输入。") +
+        (hits.join(" ｜ ") ||
+          "本路此时没有进入复核的局部标记，保留输入。不能据此排除伪迹。") +
+        detail;
+  }
+  $("audit-form").onsubmit = (ev) => {
+    ev.preventDefault();
+    query();
+  };
+  lead.onchange = query;
+  when.oninput = () => {
+    $("audit-answer").textContent = "点击查询原因更新结果。";
+  };
+  query();
+  if (log.skipped.length) {
+    const skip = document.createElement("details"),
+      head = document.createElement("summary");
+    head.textContent = "仅标记的导联 · " + log.skipped.length + " 路";
+    skip.append(
+      head,
+      log.skipped
+        .map((s) => record.names[s.ch] + "（" + s.flags.join("、") + "）")
+        .join("、"),
+    );
+    $("audit-answer").after(skip);
+  }
+  const all = log.groups
+    .flatMap((g) => g.rows.map((e) => ({ g, e })))
+    .sort((a, b) => a.e.start - b.e.start);
+  for (const k of Object.keys(labels)) {
+    const count = all.filter((x) => x.e.reason === k).length;
+    if (count) filter.add(new Option(labels[k] + " · " + count, k));
+  }
+  if (log.affected) filter.value = "apply";
+  let rows, shown;
+  function more() {
+    for (const { g, e } of rows.slice(shown, shown + 12)) {
+      const b = document.createElement("button");
+      b.className = "audit-item";
+      b.textContent =
+        record.names[g.ch] +
+        " · " +
+        fmt(e.start) +
+        "–" +
+        fmt(e.end) +
+        " s · " +
+        (e.type === "blink" ? "眼电" : "肌电") +
+        " · " +
+        labels[e.reason];
+      b.onclick = () => {
+        $("modal").close();
+        locate(g.ch, e);
+      };
+      $("audit-list").append(b);
+    }
+    shown += 12;
+    $("audit-more").hidden = shown >= rows.length;
+  }
+  $("audit-more").onclick = more;
+  filter.onchange = () => {
+    shown = 0;
+    $("audit-list").replaceChildren();
+    rows = filter.value ? all.filter((x) => x.e.reason === filter.value) : all;
+    more();
+  };
+  filter.onchange();
+}

@@ -1,3 +1,4 @@
+import { autoClean } from "./auto-clean.js";
 import { laggedECG } from "./cardiac.js";
 import { deepDenoise } from "./preservation.js";
 import { makeArtifactProcessor } from "./artifacts.js";
@@ -7,10 +8,12 @@ export const windowModels = ["T", "F", "mlp", "cnn", "unet"];
 
 // The worker and the in-page path execute exactly the same DSP and metrics.
 export async function processRecord(
-  { record, config, model },
+  { record, config, model, scan },
   onProgress,
   beforeChannel,
 ) {
+  if (config.mode === "auto")
+    return autoClean(record, scan, onProgress, beforeChannel);
   const started = performance.now();
   const clean = [];
   const lags = [];

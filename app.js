@@ -1,3 +1,4 @@
+import { inspectAudit } from "./audit.js";
 import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
@@ -10,7 +11,7 @@ import { processRecord, tryWorker } from "./engine.js";
 import { artifactTypes, targetProblem } from "./artifacts.js";
 import { demo, samples, conflictDemo, calculateMetrics } from "./signal.js";
 import { readRecording } from "./formats.js";
-import { showInspector, countFlags } from "./inspector.js";
+import { showInspector, countFlags, reportData } from "./inspector.js";
 import { inspect } from "./quality.js";
 import { icon, icons } from "./icons.js";
 import { drawCharts, drawLeads } from "./chart.js";
@@ -28,6 +29,7 @@ const nice = (n) => Number(n.toFixed(2)).toString();
 const clock = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function methodName(config) {
+  if (config.mode === "auto") return "智能清洗 · 实验性";
   if (config.mode === "ica")
     return (
       (config.mne ? "ICA · MNE " + config.mne : "浏览器 FastICA") +
@@ -47,7 +49,8 @@ function methodName(config) {
     })
     .join(" + ");
 }
-let mode = "review";
+let mode = "auto";
+let auditLog = null;
 const resting = await readRecording([
   new File([Uint8Array.from(atob(restingEDF), c => c.charCodeAt(0))], "S001R02.edf"),
 ]);
@@ -73,7 +76,7 @@ const duration = () => record.channels[0].length / record.fs;
 function settings() {
   const config = {
     mode: mode === "ecg" ? "targeted" : mode,
-    strength: Number($("strength").value),
+    strength: mode === "auto" ? 100 : Number($("strength").value),
   };
   if (mode === "ica") config.fullRank = $("ica-size").value === "full";
   if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
@@ -355,7 +358,7 @@ function updateDetection() {
       (el.textContent = view === "spectrum" ? "dB (" + unit + "²/Hz)" : unit),
   );
   $("detections").hidden = !active;
-  $("sync-review").hidden = view === "spectrum" || record.channels.length === 1;
+  $("sync-review").hidden = !active || record.channels.length === 1;
   if (!syncReview) {
     const pending = scanLeads(record);
     syncReview.ready = pending;
@@ -432,7 +435,7 @@ function redrawConfig() {
   const config = settings();
   const targeted = config.mode === "targeted";
   const basic = mode === "bandpass" || mode === "targeted";
-  const ica = mode === "ica", review = mode === "review";
+  const ica = mode === "ica", automatic = mode === "auto";
   all("[data-method]").forEach(button => {
     button.disabled = busy;
     button.setAttribute("aria-pressed", button.id === "basic" ? basic : button.dataset.method === mode);
@@ -457,21 +460,23 @@ function redrawConfig() {
       l.name + " " + (l.ms === null ? "证据不足，保留" : nice(l.ms) + " ms")
     ).join(" ｜ ");
   }
-  $("review-card").hidden = !review;
+  $("review-card").hidden = !automatic;
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
-  $("review-warning").textContent = warnings.length + " 路持续高频，暂停肌电标记与修复。请检查电极、设备噪声或持续肌肉活动。";
+  $("review-warning").textContent = warnings.length + " 路持续高频提示，自动清洗将跳过这些导联。请复核电极与设备噪声。";
   $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
   const problem = ica ? icaProblem(record) : targeted ? targetProblem(config, record)
-    : !review ? "" : record.fs < 100 || duration() < 8 ? "复核需 ≥100 Hz、至少 8 秒，可用基础预处理。"
-    : !syncReview || syncReview.index < 0 ? "正在标记疑似眼电与肌电…"
-    : !syncReview.byLead.some(list => list.length) ? "暂无可处理片段，保留输入。" : "";
-  $("review-note").textContent = (applied?.mode === "review" ? methodName(applied) + " · " : "") +
-    (problem || (syncReview?.events.length ? syncReview.events.length + " 个共同事件" : "仅有单路候选"));
+    : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
+  $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
+    ? "仅标记 · 自动清洗需 ≥125 Hz、至少 8 秒"
+    : "眼电与肌电筛查 · 保真风险检查");
+  $("report").disabled = busy || !outputSignals();
+  $("undo").disabled = busy || !clean;
+  $("audit").disabled = busy;
   $("ica-guide").hidden = !ica;
   $("ica-limit").textContent = ica ? problem : "";
   for (const el of all(".strength-label,#strength,.range-ends"))
-    el.hidden = ica || review;
+    el.hidden = ica || automatic;
   const selected = artifactTypes.filter((type) =>
     config.targets?.includes(type.id),
   );
@@ -485,7 +490,7 @@ function redrawConfig() {
   $("strength").style.setProperty("--pct", config.strength + "%");
   $("run").disabled = busy || Boolean(problem);
   const label = {
-    review: "复核候选片段",
+    auto: "一键智能清洗",
     ica: "拟合并复核 ICA",
     bandpass: "运行带通滤波",
     targeted: mode === "ecg" ? "运行心电回归" : "运行专项去噪",
@@ -496,16 +501,16 @@ function redrawConfig() {
   if (!busy) {
     const matches =
       applied?.mode === config.mode &&
-      (review || (ica ? !!applied.fullRank === config.fullRank : applied?.strength === config.strength)) &&
-      (review || ica || methodName(applied) === methodName(config));
+      (automatic || (ica ? !!applied.fullRank === config.fullRank : applied?.strength === config.strength)) &&
+      (automatic || ica || methodName(applied) === methodName(config));
     const changed = !!clean && !matches;
     $("last-run").hidden = !changed;
     if (changed) {
-      const strength = applied.mode === "ica" ? "" : " · " + applied.strength + "%";
+      const strength = ["auto","ica"].includes(applied.mode) ? "" : " · " + applied.strength + "%";
       $("last-run").textContent = "当前显示与导出仍为上次结果（" + methodName(applied) + strength + "）。运行去噪后更新。";
     }
     $("viewer").dataset.status = (clean ? matches : record.beforeECG) ? "ready" : "pending";
-    setStatus(clean ? (matches ? "去噪完成" : "配置已修改") : record.beforeECG ? "心电已校正" : "等待处理");
+    setStatus(clean ? (matches ? (auditLog ? (auditLog.changed ? "候选已生成" : "保留输入") : "处理完成") : "配置已修改") : record.beforeECG ? "心电已校正" : "等待处理");
   }
 }
 function timeline() {
@@ -550,7 +555,55 @@ function pause() {
   $("play").setAttribute("aria-label", "播放信号");
   $("play").title = "播放信号";
 }
+function showSummary() {
+  $("clean-summary").hidden = !auditLog;
+  if (!auditLog) return;
+  const {groups, affected, changed, skipped, shared} = auditLog;
+  const eyeCount = shared.filter(e=>e.type==="blink").length;
+  const powers = groups.filter(g=>g.outputPower);
+  const changes = Object.keys(auditLog.policy.bandsHz).map(k=>{
+    const sum = get=>powers.reduce((a,g)=>a+get(g)[k],0);
+    const db = 10*Math.log10((sum(g=>g.outputPower)+1e-10)/(sum(g=>g.guard.input)+1e-10));
+    return k+" "+(db>0?"+":"")+metricText(db);
+  });
+  $("clean-power").textContent = powers.length ? "处理窗总功率变化（dB） · "+changes.join("　") : "";
+  const failed = groups.filter(g=>g.guard?.failed.length).length;
+  $("clean-count").textContent = changed
+    ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值`
+    : "保留全部输入 · 没有通过检查的修改";
+  $("clean-notes").textContent =
+    `共同标记 · 眼电 ${eyeCount} / 肌电 ${shared.length-eyeCount} · 跳过 ${skipped.length} 路 · 回退 ${failed} 组`;
+}
+$("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
+  stacked = false;
+  $("compare-ecg").checked = false;
+  setComparison();
+  document.querySelector('[data-view="wave"]').click();
+  chooseLead(i);
+  centerOnEvent({peak:(e.start+e.end)/2,type:e.type});
+});
+$("undo").onclick = () => {
+  if (busy || !clean) return;
+  clean = metrics = applied = auditLog = null;
+  $("compare-ecg").checked = false;
+  setComparison();
+  setProcessing(false);
+  updateMetrics();
+  notify(record.beforeECG ? "已恢复导入时校正后的输入。" : "已撤销本次处理，恢复工作台输入。");
+};
+$("report").onclick = () => {
+  const report = {
+    schema:"NeuroClean-QC-1", exportedAt:new Date().toISOString(),
+    input:reportData(record), processing:applied, metrics, decisions:auditLog,
+    notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。guard 为单组候选风险检查，rollback 未写入。无真值时不能推断神经活动保留率。"
+  };
+  download(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"NeuroClean-QC.json");
+};
+function metricText(x) {
+  return x!==0 && Math.abs(x)<.1 ? x.toPrecision(2) : x.toFixed(1);
+}
 function updateMetrics() {
+  showSummary();
   const m = metrics,
     isDemo = !!record.reference;
   $("metric-name").textContent = isDemo ? "信噪比提升" : "移除分量 RMS";
@@ -563,10 +616,10 @@ function updateMetrics() {
   );
   $("metric-snr").textContent = m
     ? isDemo
-      ? `${m.improvement >= 0 ? "+" : ""}${m.improvement.toFixed(1)}`
-      : m.removed.toFixed(1)
+      ? `${m.improvement >= 0 ? "+" : ""}${metricText(m.improvement)}`
+      : metricText(m.removed)
     : "—";
-  $("metric-rms").textContent = m ? m.attenuation.toFixed(1) : "—";
+  $("metric-rms").textContent = m ? metricText(m.attenuation) : "—";
   $("metric-time").textContent = applied?.mode === "review" ? "—" : m ? m.seconds.toFixed(2) : "—";
 }
 function prepareRecord(record) {
@@ -608,6 +661,7 @@ function loadRecord(next, result = null) {
   clean = result?.clean ?? null;
   metrics = result?.metrics ?? null;
   applied = result?.config ?? null;
+  auditLog = result?.log ?? null;
   offset = 0;
   const limit = Math.min(60, duration());
   const sizes = [0.5, 1, 2, 5, 10, 20, 30].filter((s) => s < limit);
@@ -636,9 +690,9 @@ function loadRecord(next, result = null) {
       $("ecg-channel").value = applied.ecgChannel;
   }
   mode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
-    : ["bandpass", "targeted", "ica"].includes(applied?.mode) ? applied.mode : "review";
-  $("expert-tools").open = mode === "ica" || mode === "ecg";
-  if (applied) $("strength").value = applied.strength;
+    : ["bandpass", "targeted", "ica"].includes(applied?.mode) ? applied.mode : "auto";
+  $("expert-tools").open = mode !== "auto";
+  $("strength").value = applied && mode !== "auto" ? applied.strength : 85;
   $("channel").innerHTML = record.names
     .map((n, i) => `<option value="${i}">${html(n)}</option>`)
     .join("");
@@ -680,27 +734,15 @@ function setProcessing(value) {
   $("export").disabled = value || !outputSignals();
   redrawConfig();
 }
-function openCandidate() {
-  if (syncReview.events.length && eventIndex < 0) return $("sync-lab").click();
-  const lists = syncReview.byLead;
-  const ch = lists[channel].length ? channel : lists.findIndex(list => list.length);
-  if (ch < 0) return;
-  const hit = lists[ch][eventIndex] || lists[ch].find(e => e.end > offset) || lists[ch][0];
-  if (ch !== channel) chooseLead(ch);
-  const focus = { ...hit, peak: (hit.start + hit.end) / 2, local: true };
-  centerOnEvent(focus);
-  navigate("lab", focus);
-}
-
 function createWorker() {
-  return new Worker(new URL("./worker.js?v=4", import.meta.url), {
+  return new Worker(new URL("./worker.js?v=5", import.meta.url), {
     type: "module",
     credentials: "same-origin",
   });
 }
 
 async function run() {
-  if (mode === "review") return openCandidate();
+  if (busy || (mode === "auto" && (!syncReview || syncReview.index < 0))) return;
   const config = settings();
   if (config.mode === "ica") {
     if (icaProblem(record)) return;
@@ -742,6 +784,10 @@ async function run() {
         record: { ...source, events: undefined, beforeECG: undefined },
         config,
       };
+      if (config.mode === "auto") {
+        const {byLead, events, warnings} = syncReview;
+        payload.scan = {byLead, events, warnings};
+      }
       if (workerAvailable) {
         result = await tryWorker(createWorker, payload, signal, progress);
         if (signal.aborted) return;
@@ -759,7 +805,9 @@ async function run() {
       }
       if (signal.aborted) return;
     }
+    $("lead-source").value = "both";
     clean = result.clean;
+    auditLog = result.log ?? null;
     if ($("compare-ecg").checked) {
       $("compare-ecg").checked = false;
       setComparison();
@@ -783,11 +831,12 @@ async function run() {
 }
 
 async function storeResult(source, result, config) {
+  const message = result.log ? (result.log.changed ? "候选已生成" : "未修改输入") : "处理完成";
   try {
     await saveEntry({ id: crypto.randomUUID(), time: Date.now(), record: source, ...result, config });
-    notify("去噪完成，结果已保存到处理记录。");
+    notify(message + "，已保存到处理记录。");
   } catch {
-    notify("去噪完成。本地存储不可用，可导出本次结果。");
+    notify(message + "。本地存储不可用，请导出报告。");
   }
   if (!$("history-page").hidden) renderHistory();
 }
@@ -802,9 +851,10 @@ function applyReview(source, segment, samples) {
   clean = (prior.length ? clean : record.channels).slice();
   clean[ch] = clean[ch].slice();
   clean[ch].set(samples, from);
+  auditLog = null;
   applied = { mode: "review", strength: 100, segments: [...prior, segment] };
   metrics = calculateMetrics(record, clean);
-  mode = "review";
+  mode = "auto";
   $("expert-tools").open = false;
   $("compare-ecg").checked = false;
   setComparison();
@@ -935,7 +985,7 @@ function navigate(route, focus = null) {
   const titles = {
     workspace: [
       "<span>EEG</span> 智能去噪工作台",
-      "标记疑似伪迹，检查去噪后还保留了哪些脑电节律。",
+      "本地分析多导联脑电，查看哪些片段被修改，哪些被保留。",
     ],
     lab: route === "conflict" ? ["慢波与眨眼", "合成示例 · 打开「节律保护」，检查第 4 秒附近的重叠区间。"] : example
       ? ["眨眼去噪对照", "点击额区和枕区电极，对比同一次合成眨眼。"]
@@ -971,7 +1021,7 @@ function navigate(route, focus = null) {
 function dialog(title, body) {
   $("modal").classList.toggle(
     "pixel-dialog",
-    !["导入 EEG 数据", "数据检查", "ICA 成分复核"].includes(title),
+    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录"].includes(title),
   );
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;
@@ -1137,6 +1187,7 @@ function expand(on) {
     document.querySelector(".hero"),
     document.querySelector(".controls"),
     document.querySelector(".metrics"),
+    document.querySelector(".delivery"),
     document.querySelector("footer"),
   ])
     el.inert = on;
@@ -1157,8 +1208,8 @@ $("guides").innerHTML = [
     "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
-    "推荐处理与基础预处理",
-    "推荐处理先标记疑似眼电和肌电。采样率 ≥100 Hz、至少 8 秒时可进入复核，点击「预览此段」，核对节律冲突，再确认写入 CNN-F。记录其他位置保留。基础预处理提供约 1–40 Hz 带通、工频与专项算法，应用于整段 EEG。专家处理提供 ICA 和同步 ECG 回归。",
+    "智能清洗 · 实验性",
+    "全段初筛后，对通过质检的导联运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每 4 秒一组，在 8 秒上下文评估，若目标估计未下降、任一频带功率变化超过 3 dB、去均值峰值增加超过 20%、同区相关变化超过 0.25 或强眼电参考相关未减弱，整组回退。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
   ],
   [
     "多通道与共同事件",
@@ -1166,7 +1217,7 @@ $("guides").innerHTML = [
   ],
   [
     "网页 ICA 复核",
-    "展开「专家处理 → ICA 复核」，点击「拟合并复核 ICA」。浏览器在当前设备进行计算，至少需要 2 路 EEG 和 10 秒连续数据。快速模式最多分离 12 个成分，完整模式按有效秩分离。先在 1 Hz 高通副本上拟合，再切换预览导联查看原始波形与重建结果。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
+    "展开「高级设置 → ICA 复核」，点击「拟合并复核 ICA」。浏览器在当前设备进行计算，至少需要 2 路 EEG 和 10 秒连续数据。快速模式最多分离 12 个成分，完整模式按有效秩分离。先在 1 Hz 高通副本上拟合，再切换预览导联查看原始波形与重建结果。结合成分波形和独立 EOG、ECG 参考判断，确认后才从整段 EEG 排除所选成分。短片段或记录中途电极移位可能让结果不可靠。",
   ],
   [
     "检查信号与指标",
@@ -1293,13 +1344,13 @@ setTargets(["blink"]);
 all("[data-method]").forEach(button => {
   button.onclick = () => {
     mode = button.dataset.method;
-    if (!["ica", "ecg"].includes(mode)) $("expert-tools").open = false;
+    if (mode === "auto") $("expert-tools").open = false;
     redrawConfig();
   };
 });
 $("expert-tools").ontoggle = () => {
-  if (!$("expert-tools").open && !busy && (mode === "ica" || mode === "ecg")) {
-    mode = "review";
+  if (!$("expert-tools").open && mode !== "auto") {
+    mode = "auto";
     redrawConfig();
   }
 };
@@ -1310,7 +1361,7 @@ $("reset").onclick = () => {
   $("strength").value = 85;
   $("ica-size").value = "quick";
   $("ecg-method").value = "sync";
-  mode = "review";
+  mode = "auto";
   $("expert-tools").open = false;
   setTargets(["blink"]);
   $("mains-hz").value = "50";
