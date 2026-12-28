@@ -1,3 +1,4 @@
+import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
 import { icaProblem, reviewICA } from "./ica.js";
@@ -47,7 +48,13 @@ function methodName(config) {
     .join(" + ");
 }
 let mode = "review";
-let record = demo(),
+const resting = await readRecording([
+  new File([Uint8Array.from(atob(restingEDF), c => c.charCodeAt(0))], "S001R02.edf"),
+]);
+// The EDF pads 10-10 electrode labels with dots.
+resting.names = resting.names.map(name => name.replace(/\.+$/, ""));
+resting.physionet = true;
+let record = resting,
   clean = null,
   metrics = null,
   applied = null,
@@ -644,8 +651,9 @@ function loadRecord(next, result = null) {
   $("switch-segment").onclick = null;
   $("file-state").textContent = seg
     ? `第 ${seg.number}/${seg.count} 段 · 起点 ${nice(record.origin)} s`
+    : record.physionet ? "PhysioNet 实录 · 闭眼静息"
     : record.sample
-      ? "示例数据已加载"
+      ? "合成示例已加载"
       : "本地文件已加载";
   $("sample-rate").innerHTML = nice(record.fs) + " <small>Hz</small>";
   $("channel-count").innerHTML = record.names.length + " <small>ch</small>";
@@ -973,13 +981,16 @@ function dialog(title, body) {
 function showSamples() {
   dialog(
     "选择示例数据",
-    `<p class="dialog-text">以下为含已知干净参考信号的合成 EEG，可用于比较降噪效果。</p>${samples.map((s) => `<button class="sample-choice ${record.sample === s.id ? "current" : ""}" data-sample="${s.id}"><i class="sample-icon"></i><div><b>${s.name}</b><small>${s.description}</small></div><span>${s.seconds} s</span>${icon("arrow-right")}</button>`).join("")}`,
+    `<button class="sample-choice ${record.physionet ? "current" : ""}" data-sample="real">
+      <i class="sample-icon"></i><div><b>实录 · 闭眼静息</b><small>S001R02 · 64 路 · 160 Hz · 无干净参考</small></div><span>61 s</span>${icon("arrow-right")}</button>
+    <p class="dialog-text">Schalk (2009) · <a href="https://doi.org/10.13026/C28G6P" target="_blank" rel="noopener">PhysioNet EEGMMIDB 1.0.0</a> · <a href="https://opendatacommons.org/licenses/by/1-0/" target="_blank" rel="noopener">ODC-By 1.0</a></p>
+    <p class="dialog-text">以下为含已知干净参考信号的合成 EEG，可用于比较降噪效果。</p>${samples.map((s) => `<button class="sample-choice ${record.sample === s.id ? "current" : ""}" data-sample="${s.id}"><i class="sample-icon"></i><div><b>${s.name}</b><small>${s.description}</small></div><span>${s.seconds} s</span>${icon("arrow-right")}</button>`).join("")}`,
   );
   all("[data-sample]").forEach(
     (b) =>
       (b.onclick = () => {
         $("modal").close();
-        loadRecord(demo(b.dataset.sample));
+        loadRecord(b.dataset.sample === "real" ? resting : demo(b.dataset.sample));
       }),
   );
 }

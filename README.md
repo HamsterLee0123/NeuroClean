@@ -6,6 +6,12 @@
 
 **NC-Real-1** 的两个检测器和五个重建模型均从头使用实录训练。训练不叠加噪声，不使用生成式样本。演示信号和模拟注入仅用于展示或压力测试。去噪监督来自传统算法估计，缺少同步无伪迹真值。
 
+## 默认实录
+
+工作台默认加载 Schalk, G. (2009). [EEG Motor Movement/Imagery Dataset v1.0.0](https://doi.org/10.13026/C28G6P). PhysioNet. 数据按 [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/) 提供。[S001R02.edf](https://physionet.org/files/eegmmidb/1.0.0/S001/S001R02.edf) 是闭眼静息基线，64 路、160 Hz、61 秒。完整 EDF 以 Base64 内嵌在 assets/S001R02.js，显示时去除导联名末尾的填充点。原文件 SHA-256 为 `31a95e0a880e6c3d89960d9d62c144f24cc4e9f5d7e93c7f864ef61cd49e847e`。
+
+实录无配对干净参考，也没有独立 ECG 通道。需要已知参考波形时可从示例库选择标明合成的数据。
+
 ## 启动网站
 
 打开网页或双击离线 HTML 就能在「专家处理 → ICA 复核」中拟合、预览和移除成分。无需安装 Python、启动服务或填写 API 密钥。ICA 运算在浏览器内完成，EEG 不会上传。
