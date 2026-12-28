@@ -2626,7 +2626,7 @@ footer {
   width: 100%;
   min-width: 570px;
 }
-#lab-traces rect {
+#lab-traces rect[data-mark] {
   cursor: pointer;
 }
 .lab-range {

@@ -119,3 +119,33 @@ export function jointEvidence(record, byLead, ch, start, end) {
   }
   return rows.sort((a, b) => a.start - b.start);
 }
+
+// Lab review only. Compare the same low-pass window across electrodes.
+// Regional synchrony alone can reflect shared neural rhythms.
+export function ocularReview(record, rows, start, end) {
+  const {fs, channels} = record;
+  const hits = rows.filter(r => r.type === "blink" && r.start < end && r.end > start);
+  const layout = electrodeLayout(record);
+  const a = Math.max(0, Math.round((start - .25) * fs));
+  const b = Math.round((end + .25) * fs);
+  function amplitude(pattern) {
+    const values = [];
+    layout.forEach((sensor,i) => {
+      if (!sensor || !pattern.test(sensor.id)) return;
+      const y = trace(channels[i].subarray(a,b),fs,"blink");
+      const range = Math.max(...y) - Math.min(...y);
+      if (range >= .1) values.push(range);
+    });
+    if (values.length < 2) return null;
+    values.sort((x,y) => x-y);
+    return (values[(values.length-1)>>1] + values[values.length>>1])/2;
+  }
+  const front = amplitude(/^(FP|AF)[Z0-9]/);
+  const back = amplitude(/^(C|P|PO|O)[Z0-9]/);
+  const dominant = front != null && back != null && front > back;
+  const supported = hits.length > 0 && hits.every(r =>
+    Math.abs(r.reference?.r) >= .65 || (dominant && r.supported));
+  const refs = hits.map(r => r.reference?.r).filter(Number.isFinite);
+  return { supported, front, back, regional: hits.length > 0 && hits.every(r => r.spatial >= .65),
+    minAbsEOG: refs.length === hits.length && hits.length ? Math.min(...refs.map(Math.abs)) : null };
+}

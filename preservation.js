@@ -316,13 +316,16 @@ export function markers(raw, fs, detections = detectArtifacts(raw, fs), start = 
     const a = raw.slice(i, i + width);
     if (a.length < width * 0.9) break;
     const range = Math.max(...a) - Math.min(...a);
-    if (range > 150 || range < 0.1)
-      events.push({
-        start: i / fs,
-        end: (i + a.length) / fs,
-        type: range > 150 ? "异常振幅" : "疑似平直",
-        score: null,
-      });
+    if (range > 150 || range < 0.1) {
+      const type = range > 150 ? "异常振幅" : "疑似平直";
+      const last = events.at(-1);
+      if (last?.type === type && last.end === i / fs) {
+        last.end = (i + a.length) / fs;
+        last.windows++;
+      } else {
+        events.push({start: i / fs, end: (i + a.length) / fs, type, windows: 1, score: null});
+      }
+    }
   }
   return events
     .sort((a, b) => a.start - b.start)

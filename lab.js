@@ -1,4 +1,4 @@
-import { jointEvidence } from "./joint.js";
+import { jointEvidence, ocularReview } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
@@ -310,11 +310,24 @@ export function openLab(
         shared = { byLead, events: sharedEvents(byLead, record) };
       }
       const common = shared.events.filter(e => e.end > start && e.start < start + 8);
-      const evidence = inject ? [] : jointEvidence(record,shared.byLead,ch,start,start+8);
+      const baseEvidence = jointEvidence(record,shared.byLead,ch,start,start+8);
+      const evidence = inject ? [] : baseEvidence;
       const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, evidence, waves, truth, inject,
         base: inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
+      const lanes = [
+        ["疑似眼电", "#b55509"], ["疑似肌电", "#7541b8"],
+        ["低频待查", "#426792"], ["振幅质控", "#08766f"],
+      ];
+      for (const e of events) {
+        if (e.type === "疑似眼电")
+          e.ocular = ocularReview(record, baseEvidence, start + e.start, start + e.end);
+        e.lane = e.score === null ? 3 : e.ocular ? (e.ocular.supported ? 0 : 2) : 1;
+        e.label = e.lane === 3 ? (e.type === "异常振幅" ? "高振幅" : "疑似平直") : lanes[e.lane][0];
+      }
+      const candidateCount = events.filter(e => e.score !== null).length;
+      const warning = shared.warnings?.find(w => w.channel === ch);
       const outputs = [...waves.slice(1), ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
       const names = [...methods.slice(1), "MLP", "1D-CNN", "U-Net"];
       const keys = Object.keys(bands);
@@ -373,7 +386,7 @@ export function openLab(
       const sourceNote =
         (inject
           ? "图中已加入正向模拟眼电，虚线为注入前信号。"
-          : "彩色区域为输入信号上的疑似伪迹。") + "各行共享相同振幅标尺。";
+          : "上方分轨标注本路输入。") + "各行共享相同振幅标尺。";
       el("base").textContent = "频带功率相对" + base + " · dB";
       el("band-note").textContent =
         "中线为 0 dB，左减右增。" +
@@ -467,7 +480,7 @@ export function openLab(
         );
         if (centers.some(Boolean))
           el("source").textContent += " 各轨按窗居中，仅改变显示。";
-        const height = ys.length * 70 + 32;
+        const top = 110, height = top + ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
           height +
@@ -485,15 +498,16 @@ export function openLab(
             '">' +
             Number((start + i).toFixed(2)) +
             "</text>";
-        for (const e of common) {
-          const left = Math.max(0, e.start - start),
-            right = Math.min(8, e.end - start);
-          svg += `<rect pointer-events="none" x="${81 + 97 * left}" y="3" width="${97 * (right - left)}" height="${height - 34}" fill="${e.type === "blink" ? "#df741d" : "#8450ca"}" fill-opacity=".12"/>`;
-        }
-        if (common.length)
-          el("source").textContent += ` 浅色带标出 ${common.length} 个区域共同事件，描边表示本路选区。`;
+        lanes.forEach(([label,color], i) => {
+          const y = 4 + i * 26;
+          svg += `<text x="4" y="${y+14}" font-weight="600" fill="${color}">${label}</text>
+            <rect x="81" y="${y}" width="776" height="18" rx="4" fill="#efeff6"/>`;
+        });
+        if (warning)
+          svg += `<text x="90" y="44" fill="#554568" font-size="12">本路全程命中覆盖 ${fmt(warning.muscleCoverage * 100,1)}%，暂停定位 · 请核查持续高频来源</text>`;
+        el("source").textContent += ` 点击本路色块定位。振幅质控仅提示，连续半秒窗合并。区域共同候选（其他导联也可能命中）共 ${common.length} 个，不叠加到本路。`;
         ys.forEach((y, j) => {
-          const mid = 35 + j * 70;
+          const mid = top + 35 + j * 70;
           const path = (a, center) =>
             Array.from(
               a,
@@ -529,30 +543,13 @@ export function openLab(
             '" stroke-width="1.4"/>';
         });
         events.forEach((e, i) => {
-          const color =
-            e.type === "疑似眼电"
-              ? "#ef902f"
-              : e.type === "疑似肌电"
-                ? "#9058d0"
-                : "#c34d60";
-          svg +=
-            '<rect data-mark="' +
-            i +
-            '" x="' +
-            (81 + 97 * e.start) +
-            '" y="3" width="' +
-            Math.max(2, 97 * (e.end - e.start)) +
-            '" height="' +
-            (height - 34) +
-            '" fill="' +
-            color +
-            '" fill-opacity=".13" stroke="' +
-            (selected === i ? color : "none") +
-            '"><title>' +
-            e.type +
-            " · " +
-            stamp(e) +
-            "</title></rect>";
+          const color = lanes[e.lane][1], x = 81 + 97 * e.start;
+          const width = Math.max(2, 97 * (e.end - e.start));
+          if (selected === i)
+            svg += `<rect x="${x}" y="${top}" width="${width}" height="${height-top-32}" fill="${color}" fill-opacity=".07" stroke="${color}" stroke-dasharray="4 3"/>`;
+          svg += `<rect data-mark="${i}" x="${x}" y="${5+26*e.lane}" width="${width}" height="16" rx="2"
+            fill="${color}" stroke="${selected === i ? "#221e3c" : "white"}" stroke-width="${selected === i ? 2 : 1}">
+            <title>${e.label} · ${stamp(e)}</title></rect>`;
         });
         el("traces").innerHTML =
           svg +
@@ -566,10 +563,10 @@ export function openLab(
         answerId++;
         tips.audit =
           "当前窗口共 " +
-          events.length +
-          " 个标记，" +
+          candidateCount +
+          " 个待辨别候选，另有 " + (events.length - candidateCount) + " 段振幅质控。已复核 " +
           decisions.filter((m) => m !== null).length +
-          " 个已复核。" +
+          " 个候选。" +
           (events.length
             ? "先看峰峰值和邻近节律，再核对 EOG 等参考导联。疑似肌电与异常振幅不能直接按眼电修复。"
             : "未触发检测规则仍可能存在伪迹。");
@@ -588,8 +585,8 @@ export function openLab(
               s.R,
             ].map((v) => (v === null ? null : Number(v.toFixed(4)))),
           ),
-          counts: ["疑似眼电", "疑似肌电", "异常振幅", "疑似平直"].map(
-            (t) => events.filter((e) => e.type === t).length,
+          counts: ["疑似眼电", "疑似肌电", "高振幅", "疑似平直", "低频待查"].map(
+            (t) => events.filter((e) => e.label === t).length,
           ),
           reviewed: decisions.filter((m) => m !== null).length,
         };
@@ -605,10 +602,8 @@ export function openLab(
         traces();
         explain();
         el("counter").textContent =
-          decisions.filter((m) => m === null).length +
-          " / " +
-          events.length +
-          " 待复核";
+          events.filter((e,i) => e.score !== null && decisions[i] === null).length +
+          " 待复核 · " + (events.length - candidateCount) + " 段质控";
         el("list").innerHTML =
           events
             .map(
@@ -617,12 +612,12 @@ export function openLab(
                 i +
                 '" aria-pressed="' +
                 (i === selected) +
-                '"><strong>' +
-                e.type +
+                '"><strong style="color:' + lanes[e.lane][1] + '">' +
+                e.label +
                 "</strong> " +
                 stamp(e) +
                 "<span>" +
-                choice(decisions[i]) +
+                (e.score === null ? "仅提示" : choice(decisions[i])) +
                 "</span></button>",
             )
             .join("") || "<p>此窗未检测到可疑区间。可切换导联或时间窗。</p>";
@@ -643,17 +638,26 @@ export function openLab(
               (e.score === null
                 ? "半秒峰峰值阈值（>150 或 <0.1 μV）"
                 : (e.type === "疑似眼电" ? "低频起伏" : "高频能量") +
-                  " · 逻辑回归分数 " +
+                  " · 逻辑回归事件峰值分数 " +
                   fmt(e.score, 3) +
                   "（阈值 0.5）")
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
+        if (!inject && e?.ocular) {
+          const o = e.ocular;
+          el("evidence").textContent += " · " + (o.regional ? "同区同步" : "同区支持不足") +
+            (o.minAbsEOG == null ? " · 无有效 EOG 参考" : " · EOG 最小 |r| " + fmt(o.minAbsEOG,2)) +
+            (o.front == null || o.back == null ? " · 布局不足以比较额前优势" :
+              " · 5 Hz 低通峰峰值中位数，额前 " + fmt(o.front,1) + " / 中央及后部 " + fmt(o.back,1) + " µV") +
+            (o.supported ? "。仍需排查慢波。" : "。眼电证据不足，暂不建议修复。");
+        }
+        if (!inject && e?.score === null)
+          el("evidence").textContent += " · " + e.windows + " 个质控窗。仅提示振幅，无法据此归因眼电或肌电。";
         if (e && selective.guard?.conflict.subarray(Math.round(e.start*100), Math.round(e.end*100)).some(Boolean))
           el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
-        const warning = shared.warnings?.find(w => w.channel === ch);
         if (warning && !inject)
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
             "%，已暂停肌电定位。请核查持续高频来源。";
-        el("actions").hidden = inject || !e;
+        el("actions").hidden = inject || e?.score == null;
         el("write").hidden = !onConfirm || inject || e?.score == null;
         if (!el("write").hidden) {
           const a = Math.round(e.start * 100), b = Math.round(e.end * 100);
@@ -662,12 +666,12 @@ export function openLab(
           const supported = evidence.filter(row =>
             row.type === (e.type === "疑似眼电" ? "blink" : "muscle") &&
             row.start < start + e.end && row.end > start + e.start);
-          const weak = !supported.length || supported.some(row => !row.supported);
+          const weak = e.ocular?.supported === false || !supported.length || supported.some(row => !row.supported);
           const risk = weak || conflict;
           const overlap = events.some((other, i) => i !== selected && decisions[i] != null &&
             other.start < e.end && other.end > e.start);
           el("range").textContent = title + " · " + stamp(e) + " · 仅写入此段";
-          el("caution").textContent = (weak ? "部分时段缺少空间或参考支持。" : "有同区或独立参考支持。") +
+          el("caution").textContent = (weak ? "部分时段的来源证据不足。" : "有同区或独立参考支持。") +
             (conflict ? "与候选节律重叠，建议保留。" : "") +
             (overlap ? "请先撤销重叠的复核决定。" : "仅 CNN-F 预览可写入。");
           el("check").hidden = !risk;
@@ -705,7 +709,7 @@ export function openLab(
           action: undo ? "撤销" : "审核",
           index: selected,
           range: stamp(events[selected]),
-          type: events[selected].type,
+          type: events[selected].label,
           from,
           to,
           time: new Date().toISOString(),
@@ -835,12 +839,15 @@ export function openLab(
           stats,
           notes,
           detectors:
-            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。半秒峰峰值 >150 或 <0.1 μV 提示异常。",
+            "眼电与肌电使用 BLINK 眨眼标注和 BREAD 任务弱标签分别训练的逻辑回归，阈值 0.5。眼电复核要求各子段有 EOG |r| ≥ 0.65，或同区支持并呈额前优势，否则列为低频待查。额前优势按事件前后各扩 0.25 s、5 Hz 低通后的峰峰值中位数比较 Fp/AF 与 C/P/PO/O，两组各至少两路。仅用于实验室复核，未经独立验证。半秒峰峰值 >150 或 <0.1 μV 仅作质控。",
+          muscleLocalizationPaused: warning?.muscleCoverage ?? null,
           regionalEvents: common,
           events: events.map((e, i) => ({
             ...e,
+            detectorLabel: e.type,
+            type: e.label,
             interval: stamp(e),
-            decision: choice(decisions[i]),
+            decision: e.score === null ? "仅提示" : choice(decisions[i]),
           })),
           history,
           methods,
@@ -909,11 +916,11 @@ export function openLab(
                   "<p>" +
                   e.interval +
                   " · " +
-                  e.type +
+                  e.label +
                   " · " +
                   fmt(e.peak, 1) +
-                  " μV · 分数 " +
-                  fmt(e.score, 3) +
+                  " μV · " +
+                  (e.score == null ? "振幅质控" : "事件峰值分数 " + fmt(e.score, 3)) +
                   " · " +
                   e.decision +
                   "</p>",
