@@ -1,6 +1,6 @@
 import {reviewSpatial, laneOf, labelOf, ocularText, showEvidence} from "./spatial.js";
 import { setupPython } from "./python-ui.js";
-import { inspectAudit } from "./audit.js";
+import { inspectAudit, explainUnchanged } from "./audit.js";
 import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
@@ -588,9 +588,12 @@ function showSummary() {
   const detail = counts ? (attempts.length ? "子段强度 " + counts.join(" / ") +
     " · 回退 " + attempts.filter(e=>!e.strength).length + " 段" : "无子段进入试算") :
     "回退 " + groups.filter(g=>g.guard?.failed.length).length + " 组";
+  const why = changed ? null : explainUnchanged(auditLog, record.types.filter(t => t === "EEG").length);
+  $("clean-reasons").textContent = why?.detail || "";
+  $("clean-reasons").hidden = !why?.detail;
   $("clean-count").textContent = changed
     ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值`
-    : "保留全部输入 · 没有通过检查的修改";
+    : "保留原始波形 · " + why.title;
   $("clean-notes").textContent =
     `共同标记 · 眼电 ${eyeCount-pending} / 待查 ${pending} / 肌电 ${shared.length-eyeCount} · 跳过 ${skipped.length} 路 · ${detail}`;
 }
@@ -851,7 +854,7 @@ async function run() {
 }
 
 async function storeResult(source, result, config) {
-  const message = result.log ? (result.log.changed ? "候选已生成" : "未修改输入") : "处理完成";
+  const message = result.log ? (result.log.changed ? "候选已生成" : "未修改输入 · " + explainUnchanged(result.log, source.types.filter(t => t === "EEG").length).title) : "处理完成";
   try {
     await saveEntry({ id: crypto.randomUUID(), time: Date.now(), record: source, ...result, config });
     notify(message + "，已保存到处理记录。");

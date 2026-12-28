@@ -162,3 +162,16 @@ test("a new 14 Hz spectral line is checked separately from waveform peak height"
   const y=x.map((v,i)=>v+.1*Math.sin(.28*Math.PI*i));
   assert.ok(riskCheck(x,y).newPeaks.includes(14));
 });
+
+import { explainUnchanged } from "../audit.js";
+test("zero changes distinguish skip, detection, evidence and rollback", () => {
+  const log = { skipped: [{flags:["持续高频"]}], groups:[] };
+  assert.match(explainUnchanged(log,1).title,/全部/);
+  assert.match(explainUnchanged(log,2).title,/未定位/);
+  const row = {reason:"weak"};
+  log.groups.push({rows:[row]});
+  assert.match(explainUnchanged(log,2).detail,/TCN/);
+  row.reason = "rollback";
+  row.attempts = [{failed:["residual"]},{failed:["residual"]}];
+  assert.match(explainUnchanged(log,2).detail,/降幅不足 1段/);
+});

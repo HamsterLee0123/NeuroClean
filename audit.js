@@ -230,3 +230,36 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
   };
   filter.onchange();
 }
+
+// Count each failure once per segment, even when all strengths failed.
+export function explainUnchanged({ skipped, groups }, eegCount) {
+  const rows = groups.flatMap(g => g.rows);
+  const tried = rows.filter(e => e.attempts?.length);
+  const counts = new Map();
+  const count = key => counts.set(key, (counts.get(key) || 0) + 1);
+  let title, unit;
+  if (tried.length) {
+    title = "已试算 " + tried.length + " 个子段，全部回退";
+    unit = "段";
+    for (const e of tried)
+      for (const k of new Set(e.attempts.flatMap(a => a.failed)))
+        count(reason[k] || k + " 频带功率变化超限");
+  } else if (rows.length) {
+    title = "候选未进入 CNN-F 试算";
+    unit = "段";
+    for (const e of rows)
+      count(e.ocular?.supported === false ? "眼电空间或参考证据不足" : labels[e.reason]);
+  } else {
+    title = skipped.length === eegCount ? "全部 EEG 导联跳过" : "可用导联未定位到局部候选";
+    unit = "路";
+  }
+  const summary = () => [...counts].sort((a,b) => b[1]-a[1]).slice(0,3)
+    .map(([k,n]) => k + " " + n + unit).join("、");
+  const detail = [summary()];
+  counts.clear();
+  unit = "路";
+  for (const s of skipped)
+    for (const flag of s.flags) count(flag.replace(/量程 \d+ 点/, "量程"));
+  if (counts.size) detail.push("跳过原因含 " + summary());
+  return { title, detail: detail.filter(Boolean).join("。") };
+}
