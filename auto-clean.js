@@ -1,8 +1,10 @@
-import { jointEvidence, correlation } from "./joint.js";
+import { jointEvidence, correlation, trace } from "./joint.js";
 import { rhythms } from "./rhythm.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import {
   bands,
+  spectrum,
+  bandPeak,
   deepDenoise,
   powers,
   resample,
@@ -12,7 +14,13 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-1",
+  id: "NC-auto-2",
+  strengths: [25, 50, 75, 100],
+  minReduction: { blink: 0.01, muscle: 0.01 },
+  maxSlopeRatio: 1.2,
+  durationTolerance: 0.2,
+  minShapeR: 0.95,
+  newPeakGainDb: 6,
   detector: version + " + TCN run 9",
   denoiser: version + " CNN-F",
   nsrDb: 0,
@@ -49,7 +57,18 @@ export function riskCheck(before, after) {
     (k) => !Number.isFinite(db[k]) || Math.abs(db[k]) > policy.maxChangeDb,
   );
   if (!(peakRatio <= policy.maxPeakRatio)) failed.push("peak");
-  return { input, candidate, db, peakRatio, failed };
+  const p = spectrum(before),
+    q = spectrum(after);
+  const newPeaks = [];
+  for (let k = 4; k < 120; k++) {
+    if (q[k] < 1e-9 || q[k] < p[k] * 10 ** (policy.newPeakGainDb / 10))
+      continue;
+    const found = bandPeak(q, [k / 4, (k + 1) / 4]);
+    if (found && !bandPeak(p, [Math.max(1, k - 1) / 4, (k + 2) / 4]))
+      newPeaks.push(k / 4);
+  }
+  if (newPeaks.length) failed.push("newPeak");
+  return { input, candidate, db, peakRatio, newPeaks, failed };
 }
 
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
@@ -58,7 +77,79 @@ function nsr(x, fs, pos) {
   return noiseEstimate(resample(segment, fs, 250, 125));
 }
 
-function assess(record, ch, byLead, from, to, log, out) {
+// These measurements do not use either network's output scores.
+function effect(raw, trial, fs, a, b, e, channels, base) {
+  const x = trace(raw, fs, e.type),
+    y = trace(trial, fs, e.type);
+  const left = Math.max(0, a - Math.round(0.25 * fs));
+  const right = Math.min(raw.length, b + Math.round(0.25 * fs));
+  const level = (z) => {
+    const v = z.subarray(a, b);
+    const center =
+      e.type === "blink" ? v.reduce((s, t) => s + t, 0) / v.length : 0;
+    return Math.sqrt(v.reduce((s, t) => s + (t - center) ** 2, 0) / v.length);
+  };
+  const before = level(x),
+    after = level(y);
+  const reduction = before > 1e-9 ? 1 - after / before : null;
+  const failed = [];
+  if (!(reduction >= policy.minReduction[e.type])) failed.push("residual");
+  const peer = (i) => channels[i].subarray(base, base + raw.length);
+  let reference = null;
+  if (e.reference) {
+    const ref = trace(peer(e.reference.index), fs, e.type);
+    reference = [
+      correlation(x, ref, left, right),
+      correlation(y, ref, left, right),
+    ];
+    const [r, s] = reference;
+    if (
+      Math.abs(r) >= policy.spatialR &&
+      (!Number.isFinite(s) || Math.abs(s) >= Math.abs(r))
+    )
+      failed.push("reference");
+  }
+  let maxPeerShift = 0;
+  for (const p of e.others) {
+    const ref = peer(p.index);
+    const r = correlation(raw, ref, left, right),
+      s = correlation(trial, ref, left, right);
+    if (r != null && s == null) failed.push("spatial");
+    if (r != null && s != null)
+      maxPeerShift = Math.max(maxPeerShift, Math.abs(s - r));
+  }
+  if (maxPeerShift > policy.maxPeerShift) failed.push("spatial");
+  let slope = 0,
+    original = 0;
+  for (let i = Math.max(1, a); i < Math.min(raw.length, b + 1); i++) {
+    slope = Math.max(slope, Math.abs(trial[i] - trial[i - 1]));
+    original = Math.max(original, Math.abs(raw[i] - raw[i - 1]));
+  }
+  if (slope > policy.maxSlopeRatio * original) failed.push("boundary");
+  return { before, after, reduction, reference, maxPeerShift, failed };
+}
+
+function contextCheck(x, y, originalRhythms) {
+  const guard = riskCheck(x, y);
+  const candidates = rhythms(y);
+  for (const r of originalRhythms) {
+    const match = candidates.find(
+      (t) => t.type === r.type && t.a < r.b && t.b > r.a,
+    );
+    const shape = correlation(x, y, r.a, r.b);
+    if (
+      !match ||
+      !(shape >= policy.minShapeR) ||
+      Math.abs((match.b - match.a) / (r.b - r.a) - 1) > policy.durationTolerance
+    ) {
+      guard.failed.push("morphology");
+      break;
+    }
+  }
+  return guard;
+}
+
+function assess(record, ch, byLead, from, to, log, out, recent) {
   const { fs, channels } = record,
     raw = channels[ch];
   const start = Math.max(
@@ -83,9 +174,9 @@ function assess(record, ch, byLead, from, to, log, out) {
     else if (rows.some((b) => b.type !== e.type && overlap(b, e)))
       e.reason = "mixed";
   }
-  if (rows.every((e) => e.reason)) return;
+
   const input = resample(slice, fs);
-  const candidates = rhythms(input);
+  const candidates = rows.every((e) => e.reason) ? [] : rhythms(input);
   // Use the nearest 2 s window for each local mark, never the whole bin as a mask.
   const split = [];
   for (const e of rows) {
@@ -129,70 +220,111 @@ function assess(record, ch, byLead, from, to, log, out) {
       const head = e.type === "blink" ? "eog" : "emg";
       if (!Number.isFinite(w.before?.[head]) || w.before[head] < policy.nsrDb)
         part.reason = "weak";
+      else frame.alarm = "corroborated";
     }
   }
+  for (const e of split)
+    e.evidence = !e.reason
+      ? "supported"
+      : e.reason === "unsupported" &&
+          !(e.reference && Number.isFinite(e.reference.r)) &&
+          !e.others.length
+        ? "uncertain"
+        : "conflict";
   group.rows = split;
   const active = split.filter((e) => !e.reason);
   if (!active.length) return;
   const candidate = deepDenoise(slice, fs, { mode: "F", strength: 100 });
-  const trial = slice.slice();
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
+  const view = out.subarray(base, base + n);
+  const context = { base, input, candidates, view, group, accepted: [] };
+  // Keep only contexts that a later write can still affect.
+  while (recent.length && recent[0].base + n <= Math.round(from * fs))
+    recent.shift();
+  recent.push(context);
   for (const e of active) {
     const a = Math.round(e.start * fs) - base,
       b = Math.round(e.end * fs) - base;
-    for (let t = a; t < b; t++) {
-      const m =
-        (1 -
-          Math.cos(Math.PI * Math.min(1, (t - a) / fade, (b - 1 - t) / fade))) /
-        2;
-      trial[t] += m * (candidate[t] - slice[t]);
-    }
-  }
-  // Compare the actual tapered proposal, not the unmasked network prediction.
-  group.guard = riskCheck(input, resample(trial, fs));
-  for (const w of group.windows) {
-    const hits = active.filter((e) => e.window === w.start);
-    if (!hits.length) continue;
-    w.after = nsr(trial, fs, w.pos);
-    for (const e of hits) {
-      const head = e.type === "blink" ? "eog" : "emg";
-      if (!Number.isFinite(w.after?.[head]) || w.after[head] >= w.before[head])
-        group.guard.failed.push(head);
-    }
-  }
-  for (const e of active) {
-    const a = Math.max(0, Math.round((e.start - 0.25) * fs) - base);
-    const b = Math.min(n, Math.round((e.end + 0.25) * fs) - base);
-    const pair = (i) => {
-      const peer = channels[i].subarray(base, base + n);
-      return [correlation(slice, peer, a, b), correlation(trial, peer, a, b)];
-    };
-    if (e.type === "blink" && e.reference) {
-      e.eogRawR = pair(e.reference.index);
-      const [r, s] = e.eogRawR;
-      if (
-        Math.abs(r) >= 0.65 &&
-        (!Number.isFinite(s) || Math.abs(s) >= Math.abs(r))
-      )
-        group.guard.failed.push("reference");
-    }
-    const shifts = e.others
-      .map((p) => pair(p.index))
-      .filter((v) => v.every(Number.isFinite))
-      .map(([r, s]) => Math.abs(r - s));
-    if (shifts.length) {
-      e.maxPeerShift = Math.max(...shifts);
-      if (e.maxPeerShift > policy.maxPeerShift)
-        group.guard.failed.push("spatial");
-    }
-  }
-  const rollback = group.guard.failed.length > 0;
-  for (const e of active) {
-    e.reason = rollback ? "rollback" : "apply";
-    if (!rollback) {
-      const a = Math.round(e.start * fs),
-        b = Math.round(e.end * fs);
-      out.set(trial.subarray(a - base, b - base), a);
+    const head = e.type === "blink" ? "eog" : "emg";
+    const w = group.windows.find((w) => w.start === e.window);
+    const initial = nsr(view, fs, w.pos)?.[head];
+    e.attempts = [];
+    e.reason = "rollback";
+    for (const strength of policy.strengths) {
+      // Only the new interval is speculative. Previous edits remain in view.
+      for (let t = a; t < b; t++) {
+        const m =
+          (1 -
+            Math.cos(
+              Math.PI * Math.min(1, (t - a) / fade, (b - 1 - t) / fade),
+            )) /
+          2;
+        view[t] = slice[t] + (strength / 100) * m * (candidate[t] - slice[t]);
+      }
+      const check = effect(slice, view, fs, a, b, e, channels, base);
+      const attempt = { strength, ...check };
+      e.attempts.push(attempt);
+      if (!attempt.failed.length) {
+        attempt.nsrAfter = nsr(view, fs, w.pos)?.[head];
+        if (!(
+          Number.isFinite(initial) &&
+          Number.isFinite(attempt.nsrAfter) &&
+          attempt.nsrAfter < Math.min(initial, w.before[head])
+        ))
+          attempt.failed.push(head);
+      }
+      const updates = [];
+      if (!attempt.failed.length) {
+        for (const c of recent) {
+          if (c.base + n <= base + a || (c !== context && !c.accepted.length))
+            continue;
+          const guard = contextCheck(
+            c.input,
+            resample(c.view, fs),
+            c.candidates,
+          );
+          if (c === context) {
+            attempt.db = guard.db;
+            attempt.newPeaks = guard.newPeaks;
+            attempt.failed.push(...guard.failed);
+          } else if (guard.failed.length) attempt.failed.push("neighbor");
+          updates.push([c, guard]);
+          // Recheck earlier accepted events whose local evidence or TCN window overlaps.
+          for (const prior of c.accepted) {
+            if (Math.max(prior.end + 0.25, prior.window + 2) <= e.start)
+              continue;
+            const i = Math.round(prior.start * fs) - c.base;
+            const j = Math.round(prior.end * fs) - c.base;
+            const old = effect(
+              raw.subarray(c.base, c.base + n),
+              c.view,
+              fs,
+              i,
+              j,
+              prior,
+              channels,
+              c.base,
+            );
+            const frame = c.group.windows.find((w) => w.start === prior.window);
+            const k = prior.type === "blink" ? "eog" : "emg";
+            const residual = nsr(c.view, fs, frame.pos)?.[k];
+            if (
+              old.failed.length ||
+              !Number.isFinite(residual) ||
+              residual >= frame.before[k]
+            )
+              attempt.failed.push("neighbor");
+          }
+        }
+      }
+      if (!attempt.failed.length) {
+        e.strength = strength;
+        e.reason = "apply";
+        context.accepted.push(e);
+        for (const [c, guard] of updates) c.group.guard = guard;
+        break;
+      }
+      view.set(slice.subarray(a, b), a);
     }
   }
 }
@@ -214,6 +346,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
     ranges: [],
     changed: 0,
     affected: 0,
+    outsideMaskChanged: 0,
   };
   const byLead = scan.byLead.map((list, ch) => {
     if (types[ch] !== "EEG") return [];
@@ -235,7 +368,12 @@ export async function autoClean(record, scan, progress, yieldPage) {
     const frames = log.tcn[ch];
     for (let j = 0; ; j++) {
       const sample = Math.min(final, Math.round(j * fs));
-      frames.push({ sample, nsr: nsr(raw, fs, sample) });
+      const value = nsr(raw, fs, sample);
+      const frame = { sample, nsr: value };
+      // The frame alone does not localize an artifact.
+      if (value && (value.eog >= policy.nsrDb || value.emg >= policy.nsrDb))
+        frame.alarm = "window-only";
+      frames.push(frame);
       if (performance.now() - last > 90) {
         progress((i + (0.75 * sample) / final) / eligible.length);
         if (yieldPage) await yieldPage();
@@ -243,18 +381,32 @@ export async function autoClean(record, scan, progress, yieldPage) {
       }
       if (sample === final) break;
     }
+    const recent = [];
     const cores = new Set();
     for (const e of list)
       for (let t = Math.floor(e.start / 4) * 4; t < e.end; t += 4) cores.add(t);
     const firstGroup = log.groups.length;
-    for (const t of cores) {
+    for (const t of [...cores].sort((a, b) => a - b)) {
       if (performance.now() - last > 90) {
         progress((i + 0.75 + (0.25 * t) / seconds) / eligible.length);
         if (yieldPage) await yieldPage();
         last = performance.now();
       }
-      assess(record, ch, byLead, t, Math.min(t + 4, seconds), log, clean[ch]);
+      assess(
+        record,
+        ch,
+        byLead,
+        t,
+        Math.min(t + 4, seconds),
+        log,
+        clean[ch],
+        recent,
+      );
     }
+    const accepted = log.groups
+      .slice(firstGroup)
+      .flatMap((g) => g.rows.filter((e) => e.reason === "apply"));
+    let cursor = 0;
     let changed = 0;
     for (let t = 0; t < raw.length;) {
       if (raw[t] === clean[ch][t]) {
@@ -265,6 +417,18 @@ export async function autoClean(record, scan, progress, yieldPage) {
       while (t < raw.length && raw[t] !== clean[ch][t]) t++;
       log.ranges.push({ ch, first, end: t });
       changed += t - first;
+      while (
+        cursor < accepted.length &&
+        Math.round(accepted[cursor].end * fs) <= first
+      )
+        cursor++;
+      const event = accepted[cursor];
+      if (
+        !event ||
+        first < Math.round(event.start * fs) ||
+        t > Math.round(event.end * fs)
+      )
+        throw Error("清洗修改超出授权分段，已中止输出。");
     }
     log.changed += changed;
     if (changed) log.affected++;

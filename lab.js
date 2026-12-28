@@ -468,7 +468,7 @@ export function openLab(
           ys = ys.map((y, i) => (i ? waves[0].map((v, j) => v - y[j]) : y));
         el("diff").textContent = difference ? "返回处理波形" : "查看移除分量";
         el("source").textContent = difference
-          ? "首行为输入，其余各行为输入减去对应输出（μV）。"
+          ? "首行为输入，其余为输入减输出。各行独立缩放，标尺见左侧，不能直接比较高度。"
           : sourceNote;
         el("truth").hidden = !truth || inject || difference;
         el("truth").textContent = showTruth ? "隐藏干净参考" : "叠加干净参考";
@@ -478,13 +478,13 @@ export function openLab(
           truth && !difference ? [...ys, truth] : ys,
           !inject || difference,
         );
-        if (centers.some(Boolean))
+        if (!difference && centers.some(Boolean))
           el("source").textContent += " 各轨按窗居中，仅改变显示。";
         const top = 110, height = top + ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
           height +
-          '" role="img" aria-label="同一标尺的 8 秒脑电对照" font-size="13" font-family="sans-serif">';
+          '" role="img" aria-label="8 秒脑电对照" font-size="13" font-family="sans-serif">';
         for (let i = 0; i <= 8; i++)
           svg +=
             '<path stroke="#e5e3ef" d="M' +
@@ -508,13 +508,16 @@ export function openLab(
         el("source").textContent += ` 点击本路色块定位。振幅质控仅提示，连续半秒窗合并。区域共同候选（其他导联也可能命中）共 ${common.length} 个，不叠加到本路。`;
         ys.forEach((y, j) => {
           const mid = top + 35 + j * 70;
+          const unit = difference ? waveScale([y], false).radius : peak;
+          if (difference)
+            svg += `<text x="4" y="${mid+21}" fill="#66657e" font-size="11">±${Number(unit.toPrecision(4))} µV</text>`;
           const path = (a, center) =>
             Array.from(
               a,
               (v, i) =>
                 fmt(81 + i * 0.97, 1) +
                 "," +
-                fmt(mid - ((v - center) * 30) / peak, 1),
+                fmt(mid - ((v - center) * 30) / unit, 1),
             ).join(" ");
           svg +=
             '<path stroke="#e5e3ef" d="M81 ' +
@@ -537,7 +540,7 @@ export function openLab(
               '" fill="none" stroke="#9490ac" stroke-dasharray="3 3"/>';
           svg +=
             '<polyline points="' +
-            path(y, centers[j]) +
+            path(y, difference ? 0 : centers[j]) +
             '" fill="none" stroke="' +
             colors[j] +
             '" stroke-width="1.4"/>';
@@ -556,8 +559,16 @@ export function openLab(
           '<text x="4" y="' +
           (height - 10) +
           '" fill="#6c6687">±' +
-          Number(peak.toPrecision(6)) +
-          " μV</text></svg>";
+          (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
+        const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-y[i])**2,0)/x.length);
+        const input = waves[0];
+        el("deltas").innerHTML = [2,3].map(i => {
+          const error = truth ? rms(waves[i],truth) - rms(input,truth) : null;
+          const note = error == null ? "无干净参考，无法判断改善" :
+            "参考 RMSE " + (error > 0 ? "+" : "") + error.toFixed(3) + " µV";
+          return `<div><b>${methods[i]}</b> 全窗改动 RMS ${rms(waves[i],input).toFixed(3)} µV
+            <span class="${error>0 ? 'worse' : ''}">${note}</span></div>`;
+        }).join("");
       }
       function explain() {
         answerId++;
@@ -698,6 +709,13 @@ export function openLab(
           : "本窗人工修复移除分量 RMS " +
             fmt(Math.sqrt(removed / 800)) +
             " μV。未审核处保留原样。重叠时保留优先。";
+        if (!inject && e && e.score !== null) {
+          const a = Math.round(e.start*100), b = Math.round(e.end*100);
+          const delta = reviewed.slice(a,b).map((v,i)=>Math.abs(v-waves[0][a+i]));
+          const selectedNote = decisions[selected] == null ? "选择方法后点击「预览此段」。" :
+            "选段最大改动 " + Math.max(0,...delta).toFixed(3) + " µV。";
+          el("impact").textContent = selectedNote + " " + el("impact").textContent;
+        }
         el("undo").disabled = !history.some(
           (a) => a.action === "审核" && !a.undone,
         );

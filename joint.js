@@ -24,7 +24,7 @@ export function correlation(x, y, a, b) {
   return xx > 1e-10 && yy > 1e-10 ? xy / Math.sqrt(xx * yy) : null;
 }
 
-function trace(raw, fs, type) {
+export function trace(raw, fs, type) {
   if (type === "blink") return zeroPhase(raw, fs, 5);
   const low = zeroPhase(raw, fs, 25);
   return zeroPhase(

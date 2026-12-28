@@ -47,7 +47,7 @@ test("Auto-clean logs TCN, leaves raw data, references, rejected and unmarked sa
         Math.round(row.end * d.fs),
       );
     }
-  assert.ok(seen.has("rollback") && seen.has("rhythm") && log.changed > 0);
+  assert.ok(seen.has("rollback") && seen.has("rhythm"));
   let n = 0;
   clean.forEach((x, i) =>
     x.forEach((v, j) => {
@@ -136,4 +136,29 @@ test("500/1000 Hz preserve the original grid, triggers and the uncovered tail", 
       });
     }
   }
+});
+
+test("adaptive guard accepts the first passing strength and preserves the rest", async () => {
+  const fs=256;
+  const x=demo("blink").reference[0].slice(0,fs*8).map((v,i)=>
+    v-120*Math.exp(-Math.abs(i/fs-2.18)/(i/fs<2.18 ? .025 : .15)));
+  const rec=inspect({fs,names:["Fp1","Fp2"],channels:[x,x.slice()],units:["μV","μV"]});
+  const {clean,log}=await autoClean(rec,screen(rec),()=>{});
+  const accepted=log.groups.flatMap(g=>g.rows).filter(r=>r.reason==="apply");
+  assert.ok(log.changed>0 && accepted.length>0);
+  for (const r of accepted) {
+    assert.equal(r.strength,25);
+    assert.equal(r.attempts.length,1);
+    assert.ok(r.attempts[0].reduction >= log.policy.minReduction[r.type]);
+  }
+  assert.equal(log.outsideMaskChanged,0);
+  clean[0].forEach((v,i)=>{
+    if (!accepted.some(r=>i>=Math.round(r.start*fs)&&i<Math.round(r.end*fs))) assert.equal(v,x[i]);
+  });
+});
+
+test("a new 14 Hz spectral line is checked separately from waveform peak height",()=>{
+  const x=Float64Array.from({length:800},(_,i)=>Math.sin(.2*Math.PI*i));
+  const y=x.map((v,i)=>v+.1*Math.sin(.28*Math.PI*i));
+  assert.ok(riskCheck(x,y).newPeaks.includes(14));
 });

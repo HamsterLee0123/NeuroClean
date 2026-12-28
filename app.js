@@ -77,7 +77,7 @@ const duration = () => record.channels[0].length / record.fs;
 function settings() {
   const config = {
     mode: mode === "ecg" ? "targeted" : mode,
-    strength: mode === "auto" ? 100 : Number($("strength").value),
+    strength: mode === "auto" ? "adaptive" : Number($("strength").value),
   };
   if (mode === "ica") config.fullRank = $("ica-size").value === "full";
   if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
@@ -568,12 +568,16 @@ function showSummary() {
     return k+" "+(db>0?"+":"")+metricText(db);
   });
   $("clean-power").textContent = powers.length ? "处理窗总功率变化（dB） · "+changes.join("　") : "";
-  const failed = groups.filter(g=>g.guard?.failed.length).length;
+  const attempts = groups.flatMap(g=>g.rows).filter(e=>e.attempts);
+  const counts = auditLog.policy.strengths?.map(s=>s+"% × "+attempts.filter(e=>e.strength===s).length);
+  const detail = counts ? (attempts.length ? "子段强度 " + counts.join(" / ") +
+    " · 回退 " + attempts.filter(e=>!e.strength).length + " 段" : "无子段进入试算") :
+    "回退 " + groups.filter(g=>g.guard?.failed.length).length + " 组";
   $("clean-count").textContent = changed
     ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值`
     : "保留全部输入 · 没有通过检查的修改";
   $("clean-notes").textContent =
-    `共同标记 · 眼电 ${eyeCount} / 肌电 ${shared.length-eyeCount} · 跳过 ${skipped.length} 路 · 回退 ${failed} 组`;
+    `共同标记 · 眼电 ${eyeCount} / 肌电 ${shared.length-eyeCount} · 跳过 ${skipped.length} 路 · ${detail}`;
 }
 $("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
   stacked = false;
@@ -596,7 +600,7 @@ $("report").onclick = () => {
   const report = {
     schema:"NeuroClean-QC-1", exportedAt:new Date().toISOString(),
     input:reportData(record), processing:applied, metrics, decisions:auditLog,
-    notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。guard 为单组候选风险检查，rollback 未写入。无真值时不能推断神经活动保留率。"
+    notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。attempts 为分档试算，guard 记录已接受修改的上下文检查，rollback 未写入。无真值时不能推断神经活动保留率。"
   };
   download(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"NeuroClean-QC.json");
 };
@@ -944,7 +948,7 @@ async function renderHistory() {
       ? list
           .map(
             (e, i) =>
-              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${html(methodName(e.config))} · 强度 ${e.config.strength}% · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
+              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${html(methodName(e.config))} · 强度 ${e.config.strength === "adaptive" ? "自适应" : html(e.config.strength)+"%"} · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
           )
           .join("")
       : `<div class="empty-state">尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
@@ -1222,7 +1226,7 @@ $("guides").innerHTML = [
   ],
   [
     "智能清洗 · 实验性",
-    "全段初筛后，对通过质检的导联运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每 4 秒一组，在 8 秒上下文评估，若目标估计未下降、任一频带功率变化超过 3 dB、去均值峰值增加超过 20%、同区相关变化超过 0.25 或强眼电参考相关未减弱，整组回退。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
+    "全段初筛后，对通过质检的导联运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
   ],
   [
     "多通道与共同事件",

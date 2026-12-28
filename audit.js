@@ -3,11 +3,16 @@ const labels = {
   mixed: "眼电与肌电线索重叠",
   weak: "TCN 未达阈值或无法估计",
   rhythm: "节律冲突，保留",
-  rollback: "候选未通过检查，整组回退",
+  rollback: "候选未通过检查，保留输入",
   apply: "通过实验性检查，局部校正",
 };
 const reason = {
-  reference: "眼电参考相关未下降",
+  reference: "强参考相关未下降",
+  residual: "局部污染指标降幅不足",
+  newPeak: "出现新谱峰",
+  morphology: "节律形态或时长变化",
+  boundary: "局部斜率增大",
+  neighbor: "与已通过的邻段组合后未通过",
   spatial: "导联相关变化偏大",
   peak: "峰值增幅",
   eog: "眼电估计未下降",
@@ -31,12 +36,42 @@ function explain(group, e) {
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
   );
+  if (e.evidence)
+    lines.push(
+      "证据分级 · " +
+        {
+          supported: "联合支持",
+          uncertain: "单独报警，未确认",
+          conflict: "证据冲突或不足",
+        }[e.evidence],
+    );
   if (e.rhythms) lines.push("候选节律 " + e.rhythms.join(" / "));
   if (w) {
     const k = e.type === "blink" ? "eog" : "emg";
     lines.push("TCN " + type + "噪信比 " + fmt(w.before?.[k]) + " dB");
   } else lines.push("未进入候选去噪");
-  if (["rollback", "apply"].includes(e.reason)) {
+  if (e.attempts) {
+    const metric = e.type === "blink" ? "低频波动" : "高频包络";
+    lines.push(e.strength ? "采用 " + e.strength + "% 强度" : "各档均未通过");
+    for (const a of e.attempts) {
+      const outcome = a.failed.length
+        ? [...new Set(a.failed)].map((k) => reason[k] || k).join("、")
+        : "通过";
+      lines.push(
+        a.strength +
+          "% · " +
+          metric +
+          "降幅 " +
+          (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
+          (a.reference ? " · 参考 r " + a.reference.map(fmt).join(" → ") : "") +
+          (a.nsrAfter == null
+            ? ""
+            : " · 试算后 NSR " + fmt(a.nsrAfter) + " dB") +
+          " · " +
+          outcome,
+      );
+    }
+  } else if (["rollback", "apply"].includes(e.reason)) {
     const { db, failed } = group.guard;
     lines.push(
       "候选组功率变化（dB） " +
@@ -76,7 +111,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     <div id="audit-answer" role="status"></div>
     <label>决策片段 <select id="audit-filter"><option value="">全部</option></select></label>
     <div id="audit-list"></div><button id="audit-more" class="text-btn">继续查看</button>
-    <p>点击片段定位波形。相邻子段可能属于同一事件。功率按 8 秒上下文比较单组候选与输入，不代表真实神经保真误差。完整记录见 JSON 报告。</p>
+    <p>点击片段定位波形。相邻子段可能属于同一事件。按强度从低到高试算，首个通过即停止。降幅为局部信号指标，NSR 为估计噪信比，均不能证明神经信号完整保留。完整记录见 JSON 报告。</p>
     </div>`,
   );
   const lead = $("audit-lead"),
@@ -126,7 +161,9 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
       ? "仅标记，未清洗。" + skip.flags.join("、")
       : (changed ? "此采样点已修改。" : "此采样点保留输入。") +
         (hits.join(" ｜ ") ||
-          "本路此时没有进入复核的局部标记，保留输入。不能据此排除伪迹。") +
+          (scores && Math.max(scores.eog, scores.emg) >= log.policy.nsrDb
+            ? "只有 TCN 窗口报警，局部依据不足，标记为不确定并保留。"
+            : "没有进入复核的局部标记。不能据此排除伪迹。")) +
         detail;
   }
   $("audit-form").onsubmit = (ev) => {
@@ -172,7 +209,8 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         " s · " +
         (e.type === "blink" ? "眼电" : "肌电") +
         " · " +
-        labels[e.reason];
+        labels[e.reason] +
+        (e.strength ? " · " + e.strength + "%" : "");
       b.onclick = () => {
         $("modal").close();
         locate(g.ch, e);

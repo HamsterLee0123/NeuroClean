@@ -3747,3 +3747,14 @@ body:has(#electrodes[open]) {overflow:hidden}
   .py-row { gap: 6px }
   #python-page .outline-btn { padding: 0 7px; font-size: 12px }
 }
+#lab-deltas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr));
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+#lab-deltas div { background: var(--subtle); border-radius: 7px; padding: 8px 12px }
+#lab-deltas b { color: var(--primary); margin-right: 5px }
+#lab-deltas span { display:block; color:var(--muted) }
+#lab-deltas .worse { color:#af3d58 }

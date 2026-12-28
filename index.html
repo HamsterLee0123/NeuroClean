@@ -234,7 +234,7 @@
               <div id="review-card">
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
-                <p>自动检查眼电和肌电。证据不足、节律冲突或风险检查未通过时保留输入。</p>
+                <p>分段检查眼电和肌电。从 25% 到 100% 逐档试算，采用首个通过检查的强度。证据不足或节律冲突时保留原样。</p>
                 <small>实验性 · 生成可撤销的候选结果</small>
               </div>
               <details id="expert-tools">
@@ -672,6 +672,7 @@
                 <span id="lab-scale"></span>
               </div>
               <div id="lab-traces"></div>
+              <div id="lab-deltas" aria-live="polite"></div>
               <div class="lab-range">
                 <button id="lab-prev" class="text-btn">← 前一窗</button
                 ><input
