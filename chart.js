@@ -2,10 +2,11 @@ import {laneOf} from "./spatial.js";
 const colorsByLane = {blink:"#d76226",uncertain:"#426792",muscle:"#8250c9",high:"#d69a0b",protect:"#15825e"};
 const eventColor = e => colorsByLane[laneOf(e)];
 
-import { waveScale } from "./scale.js";
+import { waveScale, sharedScale, changes } from "./scale.js";
 import { spectrum } from "./signal.js";
 const gridColor = "#e9e6f1",
   mono = '11px "Liberation Mono", Consolas, monospace';
+const amplitude = v => v === 0 ? "0" : Math.abs(v) < .001 ? v.toExponential(2) : Number(v.toFixed(3)).toString();
 const compact = (n) => Number(n.toFixed(3)).toString();
 export function drawCharts({
   record,
@@ -18,6 +19,7 @@ export function drawCharts({
   shared = [],
   events = [],
   eventIndex = -1,
+  difference = false, summarize,
 }) {
   const series = [record.channels[channel], clean?.[channel]];
   const first = Math.min(series[0].length - 1, Math.floor(offset * record.fs));
@@ -30,24 +32,30 @@ export function drawCharts({
         ? spectrum(v, record.fs, offset, span)
         : v.subarray(first, end)),
   );
+  if (summarize) {
+    const [input, output] = values, stats = changes(input, output);
+    const unit = record.units?.[channel] ?? "μV";
+    summarize(stats.count
+      ? `本窗修改 ${stats.count} / ${input.length} 点 · 差值 RMS ${amplitude(stats.rms)} ${unit} · 最大 ${amplitude(stats.peak)} ${unit}`
+      : "本窗逐点相同 · 修改 0 点", stats.count);
+    if (difference) values[1] = Float64Array.from(input, (v,i)=>v-output[i]);
+  }
   const control = document.getElementById("wave-axis");
   control.hidden = spectral;
   const voltage = record.units?.[channel] === "μV";
-  const { centers, radius } = waveScale(
-    values,
-    !spectral && voltage && control.value === "auto",
-  );
+  const auto = !spectral && voltage && control.value === "auto";
+  const { centers, radius } = difference ? waveScale([values[0]], auto) : sharedScale(values,auto);
+  if (difference) centers.push(0);
+  const scales = [radius, difference ? waveScale([values[1]],false).radius : radius];
   const note = document.getElementById("axis-hint");
-  note.hidden = !centers.some(Boolean);
+  note.hidden = !difference && !centers.some(Boolean);
   if (!note.hidden)
-    note.textContent =
+    note.textContent = difference ? "下图为输入减输出，按差值独立缩放。零线表示未修改。" :
       "已按窗口居中 · 刻度为实际电压，两图同倍率。若偏移持续，请核对单位和参考电极。";
-  const labels = centers.map((center) =>
+  const labels = centers.map((center,index) =>
     spectral
       ? ["40", "-20", "-80"]
-      : [center + radius, center, center - radius].map((v) =>
-          String(Number(v.toFixed(radius < 0.1 ? 4 : radius < 1 ? 2 : 1))),
-        ),
+      : [center + scales[index], center, center - scales[index]].map(amplitude),
   );
   values.forEach((v, index) => {
     const canvas = document.getElementById(index ? "clean-plot" : "raw-plot");
@@ -66,8 +74,8 @@ export function drawCharts({
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.font = mono;
-    const yMax = spectral ? 40 : centers[index] + radius;
-    const yMin = spectral ? -80 : centers[index] - radius;
+    const yMax = spectral ? 40 : centers[index] + scales[index];
+    const yMin = spectral ? -80 : centers[index] - scales[index];
     const left = Math.max(
         32,
         ...labels.flat().map((s) => Math.ceil(ctx.measureText(s).width) + 10),
@@ -205,7 +213,7 @@ export function drawCharts({
       ctx.beginPath();
       ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      const msg = `${v[pos].toFixed(1)} ${spectral ? "dB/Hz" : (record.units?.[channel] ?? "μV")}`;
+      const msg = `${amplitude(v[pos])} ${spectral ? "dB/Hz" : (record.units?.[channel] ?? "μV")}`;
       const tw = ctx.measureText(msg).width + 10,
         tx = Math.max(left, Math.min(width - tw, x + 6));
       ctx.fillStyle = "#30294d";
@@ -246,6 +254,7 @@ export function drawLeads({
   hover,
   review,
   detection,
+  difference = false, summarize,
 }) {
   const el = (id) => document.getElementById("lead-" + id);
   const total = record.names.length;
@@ -286,8 +295,8 @@ export function drawLeads({
   el("count").textContent = (scrolling ? "上下滚动 · " : "") + `${start + 1}–${end} / ${total} 路 · ${eeg} EEG`;
   el("prev").disabled = all || start === 0;
   el("next").disabled = all || end === total;
-  el("source").hidden = !clean;
-  const source = clean ? el("source").value : "raw";
+  el("source").hidden = !clean || difference;
+  const source = difference ? "clean" : clean ? el("source").value : "raw";
   el("clean").hidden = source === "raw";
   el("panel").querySelector(".trace-label").hidden = source === "clean";
   const width = canvas.clientWidth, height = pitch * rows + 26;
@@ -336,6 +345,7 @@ export function drawLeads({
     to = from + Math.round(span * record.fs);
   if (review)
     shade(ctx, review.events, offset, span, left, w, 4, rows * pitch, false);
+  let edited = 0, changed = 0;
   for (const [idx, i] of leads.entries()) {
     const y = 4 + pitch * (idx + 0.5);
     if (review)
@@ -354,13 +364,23 @@ export function drawLeads({
       record.channels[i].subarray(from, to),
       clean?.[i].subarray(from, to),
     ];
-    const { centers, radius } = waveScale(series, true);
+    const count = clean && changes(...series).count;
+    if (count) {edited++; changed+=count;}
+    if (difference) {
+      series[1] = Float64Array.from(series[0],(v,j)=>v-series[1][j]);
+      series[0] = null;
+    }
+    const { centers, radius } = difference ? waveScale(series, false) : sharedScale(series,true);
     ctx.textAlign = "left";
     ctx.fillStyle = i === channel ? "#ebe7fa" : "#f8f7fb";
     ctx.fillRect(0, y - pitch / 2, left - 4, pitch - 2);
     ctx.fillStyle = i === channel ? "#5235a2" : "#373454";
     ctx.font = "bold 12px sans-serif";
-    ctx.fillText(record.names[i], 5, y - 7, left - 13);
+    ctx.fillText(record.names[i], 5, y - 7, left - (clean ? 28 : 13));
+    if (clean) {
+      ctx.fillStyle = count ? "#b13264" : "#696580";
+      ctx.fillText(count ? "Δ" : "＝", left - 22, y - 7);
+    }
     ctx.font = mono;
     ctx.fillStyle = "#696580";
     ctx.fillText(
@@ -373,7 +393,27 @@ export function drawLeads({
     ctx.fillRect(left, y, w, 1);
     series.forEach((v, j) => {
       if (!v || (!j && source === "clean") || (j && source === "raw")) return;
+      if (source === "both" && j && !count) return;
       const scale = (pitch / 2 - 3) / radius;
+      const overlay = source === "both" && j;
+      if (overlay) {
+        // Only draw the output over changed intervals. The rail stays visible
+        // when a genuine correction is smaller than one vertical pixel.
+        ctx.save();
+        ctx.beginPath();
+        ctx.fillStyle = "#c4476a";
+        for (let k=0; k<v.length;) {
+          if (series[0][k]===v[k]) { k++; continue; }
+          const first = k;
+          while (k<v.length && series[0][k]!==v[k]) k++;
+          const x = left + first*w/v.length;
+          const width = Math.max(1,(k-first)*w/v.length);
+          ctx.fillRect(x,y-pitch/2+4,width,2);
+          ctx.rect(x,y-pitch/2,width,pitch);
+        }
+        ctx.clip();
+        ctx.setLineDash([5,3]);
+      }
       ctx.strokeStyle = j ? "#c4476a" : "#595f9c";
       ctx.beginPath();
       // Draw each pixel's range so narrow peaks survive time zoom-out.
@@ -400,7 +440,14 @@ export function drawLeads({
             y - (v[t] - centers[j]) * scale,
           );
       ctx.stroke();
+      if (overlay) ctx.restore();
     });
+  }
+  if (summarize) {
+    const legend = difference ? "输入减输出，各路独立缩放" :
+      source === "both" ? "蓝线输入 · 红虚线输出 · 红条标出改动处" : "Δ 有改动 · ＝ 相同";
+    summarize(edited ? `本窗 Δ ${edited}/${rows} 路 · 修改 ${changed} 点 · ${legend}` :
+      "所示 " + rows + " 路本窗逐点相同 · 修改 0 点", changed);
   }
   ctx.fillStyle = "#b47538";
   for (const e of record.events || []) {

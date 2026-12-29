@@ -1,6 +1,6 @@
 import {reviewSpatial, laneOf, labelOf, ocularText, showEvidence} from "./spatial.js";
 import { setupPython } from "./python-ui.js";
-import { inspectAudit, explainUnchanged } from "./audit.js";
+import { labels as decisionLabels, inspectAudit, explainUnchanged } from "./audit.js";
 import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
@@ -108,7 +108,53 @@ let stacked = true;
 function outputSignals() {
   return clean ?? (record.beforeECG ? record.channels : null);
 }
+let changeIndex = 0;
+function compareWindow(signals) {
+  const visible = signals.clean && view !== "spectrum";
+  $("wave-changes").hidden = !visible;
+  const diff = visible && $("wave-difference").getAttribute("aria-pressed") === "true";
+  $("wave-difference").textContent = diff ? "返回对比" : "查看差值";
+  const compare = $("compare-ecg").checked;
+  all(".output-title").forEach(el => el.textContent = diff ? "差值 · 输入 − 输出" : compare ? "心电校正后" : "去噪信号");
+  if (!visible) return;
+  signals.difference = diff;
+  const audit = compare ? null : auditLog;
+  $("wave-jump").hidden = !audit?.ranges?.length;
+  signals.summarize = (text, changed) => {
+    if (!changed && audit) {
+      const skip = audit.skipped.find(s=>s.ch===channel);
+      const reasons = new Set();
+      for (const group of audit.groups) {
+        if (group.ch !== channel) continue;
+        for (const e of group.rows)
+          if (e.start < offset+windowSeconds && e.end > offset && decisionLabels[e.reason] && e.reason !== "apply")
+            reasons.add(decisionLabels[e.reason]);
+      }
+      text += " · " + record.names[channel] + "：" + (skip?.flags.join("、") || [...reasons].slice(0,2).join("、") || "本窗无校正记录");
+    }
+    $("wave-count").textContent = text;
+  };
+}
+$("wave-difference").onclick = () => {
+  const b = $("wave-difference");
+  b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+  draw();
+};
+$("wave-jump").onclick = () => {
+  const ranges = auditLog?.ranges;
+  if (!ranges?.length) return;
+  const target = ranges[changeIndex++ % ranges.length];
+  $("wave-difference").setAttribute("aria-pressed","true");
+  stacked = false;
+  hover = null;
+  chooseLead(target.ch);
+  pause();
+  offset = target.first/record.fs-windowSeconds/2;
+  timeline();
+};
 function setComparison() {
+  changeIndex = 0;
+  $("wave-difference").setAttribute("aria-pressed","false");
   const compare = $("compare-ecg").checked;
   const input = compare ? "校正前" : record.beforeECG ? "心电校正后" : "原始信号";
   const output = compare ? "心电校正后" : "去噪信号";
@@ -143,6 +189,7 @@ function draw() {
       const signals = $("compare-ecg").checked
         ? { record: { ...record, channels: record.beforeECG }, clean: record.channels }
         : { record, clean };
+      compareWindow(signals);
       if (multi) {
         $("axis-hint").hidden = true;
         drawLeads({
@@ -866,7 +913,9 @@ async function run() {
       }
       if (signal.aborted) return;
     }
+    changeIndex = 0;
     $("lead-source").value = "both";
+    $("wave-difference").setAttribute("aria-pressed","false");
     clean = result.clean;
     auditLog = result.log ?? null;
     if ($("compare-ecg").checked) {

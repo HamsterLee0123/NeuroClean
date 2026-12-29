@@ -1,6 +1,6 @@
 import { labelOf, muscleText } from "./spatial.js";
 import { qualityAt, qcLabels } from "./quality.js";
-const labels = {
+export const labels = {
   localQC: "局部质检保护，保留输入",
   persistent: "持续高频，参考或配对证据不足",
   protectedPeak: "稳定频谱峰，优先保留",

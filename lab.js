@@ -8,7 +8,7 @@ import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
 import { sharedEvents, scanChannel } from "./detector.js";
-import { waveScale } from "./scale.js";
+import { waveScale, changes, sharedScale } from "./scale.js";
 import { explainSummary } from "./research-assistant.js";
 import {
   version,
@@ -376,7 +376,8 @@ export function openLab(
       }
       const candidateCount = events.filter(e => e.score !== null).length;
       const warning = shared.warnings?.find(w => w.channel === ch);
-      const outputs = [...waves.slice(1), cnn(waves[0], "T", mix.models), cnn(waves[0], "F", mix.models),
+      const mixed = ["T","F"].map(kind => cnn(waves[0], kind, mix.models));
+      const outputs = [...waves.slice(1), ...mixed,
         ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
       const names = [...benchNames, "MLP", "1D-CNN", "U-Net"];
       const keys = Object.keys(bands);
@@ -519,11 +520,18 @@ export function openLab(
       const choice = (m) =>
         m === null ? "待复核" : m === 0 ? "保留原样" : methods[m];
       // The full-window reconstructions are independent of manual review.
-      const residuals = [2, 3].map(i => waves[0].map((v,j) => v-waves[i][j]));
-      const deltaScale = waveScale(residuals, false).radius;
+      const useMix = () => el("weights").value === "mix";
       const uv = v => v > 0 && v < .001 ? "＜0.001" : v.toFixed(3);
       function traces() {
-        let ys = inject ? waves : [...waves, reviewed];
+        const input = waves[0], selection = events[selected];
+        const a = selection ? Math.min(input.length-1, Math.round(selection.start*100)) : 0;
+        const b = selection ? Math.max(a+1, Math.round(selection.end*100)) : input.length;
+        const preview = useMix() ? [input, waves[1], ...mixed] : waves;
+        const residuals = preview.slice(2).map(y => input.map((v,j)=>v-y[j]));
+        const deltaScale = waveScale(residuals, false).radius;
+        let ys = inject || useMix() ? preview : [...preview, reviewed];
+        const range = y => Math.max(...y.subarray(a,b)) - Math.min(...y.subarray(a,b));
+        el("focus").textContent = (selection ? stamp(selection) : "整窗") + " · 输入峰峰值 " + fmt(range(input)) + " μV";
         if (difference)
           ys = ys.map((y, i) => (i ? waves[0].map((v, j) => v - y[j]) : y));
         el("diff").textContent = difference ? "返回处理波形" : "放大查看差值";
@@ -532,14 +540,18 @@ export function openLab(
           : sourceNote;
         el("truth").hidden = !truth || inject || difference;
         el("truth").textContent = showTruth ? "隐藏干净参考" : "叠加干净参考";
+        if (!difference && !showTruth) el("source").textContent += " CNN 行灰色虚线为输入。";
         if (!difference && showTruth && !inject)
           el("source").textContent += " 灰色虚线是合成干净参考。";
-        const { centers, radius: peak } = waveScale(
-          truth && !difference ? [...ys, truth] : ys,
-          !inject || difference,
-        );
-        if (!difference && centers.some(Boolean))
-          el("source").textContent += " 各轨按窗居中，仅改变显示。";
+        // Bandpass removes DC. Keep it separate while sharing the input
+        // origin across both CNNs, reviewed samples and the reference.
+        const rows = truth && !difference ? [...ys, truth] : ys;
+        const { centers, radius } = sharedScale(rows.filter((_,i)=>i!==1), !inject && !difference);
+        const band = waveScale([ys[1]], !inject && !difference);
+        centers.splice(1,0,band.centers[0]);
+        const peak = Math.max(radius, band.radius);
+        if (centers.some(Boolean))
+          el("source").textContent += " 输入与 CNN 共用显示原点，带通单独居中。";
         const top = 6 + lanes.length * 26, height = top + ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
@@ -591,6 +603,8 @@ export function openLab(
                 ? "模拟污染"
                 : methods[j]) +
             "</text>";
+          if (!difference && !showTruth && (j===2 || j===3))
+            svg += `<polyline points="${path(input, centers[0])}" fill="none" stroke="#77738a" stroke-dasharray="3 3"/>`;
           if (showTruth && !difference)
             svg +=
               '<polyline points="' +
@@ -619,29 +633,26 @@ export function openLab(
           '" fill="#6c6687">' +
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
 
-        const input = waves[0];
-        const selection = events[selected];
-        const a = selection ? Math.round(selection.start*100) : 0;
-        const b = selection ? Math.round(selection.end*100) : input.length;
-        const applied = reviewed.some((v,j)=>Math.abs(v-input[j])>1e-9);
-        el("preview-note").textContent = "CNN-T / CNN-F 为整窗候选，差值图共用 ±" + deltaScale + " µV 标尺。"
-          + (inject ? "注入对照只读。" : applied ? "审核结果展示选段预览，写入工作台须单独确认。" : "当前审核结果与输入相同。选中事件后可预览局部修复。");
+        const applied = reviewed.some((v,j)=>v!==input[j]);
+        const guidance = useMix() ? "混合训练仅预览，审核和保真分析仍用 NC-Real-1。" :
+          inject ? "注入对照只读。" : applied ? "审核结果仅预览已选段，未写入工作台。" : "审核结果尚无改动。";
+        el("preview-note").textContent = "CNN-T / CNN-F 显示整窗推理，差值小图共用 ±" + deltaScale + " μV。" + guidance;
         el("deltas").innerHTML = [2,3].map(i => {
-          const error = truth ? rms(waves[i],truth) - rms(input,truth) : null;
+          const y = preview[i], d = residuals[i-2];
+          const error = truth ? rms(y,truth) - rms(input,truth) : null;
           const note = error == null ? "无干净参考，无法判断改善" :
-            "参考 RMSE " + (error > 0 ? "+" : "") + error.toFixed(3) + " µV";
-          const d = residuals[i-2];
+            "全窗参考 RMSE 变化 " + (error > 0 ? "+" : "") + error.toFixed(3) + " μV";
           const points = Array.from(d,(v,j)=>j+","+fmt(32-30*v/deltaScale,2)).join(" ");
-          const maximum = Math.max(...d.subarray(a,b).map(Math.abs));
-          const change = d.every(v => Math.abs(v)<1e-9) ? "与输入一致（差值 ＜ 10⁻⁹ µV）" :
-            "全窗差值 RMS " + uv(rms(waves[i],input)) + " µV";
-          return `<div><b style="color:${colors[i]}">${methods[i]}</b> ${change}
+          const stats = changes(input, y, a, b);
+          const change = !stats.count ? "逐点相同" : "差值 RMS " + uv(stats.rms) + " μV";
+          return `<div><b style="color:${colors[i]}">${methods[i]}</b> ${selection?"选段":"全窗"}${change}
+            <span>峰峰值 ${fmt(range(input))} → ${fmt(range(y))} μV</span>
             <svg viewBox="0 0 800 64" preserveAspectRatio="none" role="img" aria-label="${methods[i]} 输入减候选">
               <path d="M0 32H800" stroke="#d3cfea"/>
               ${selection ? `<rect x="${a}" width="${b-a}" height="64" fill="${colors[i]}" opacity=".13"/>` : ""}
               <polyline points="${points}" fill="none" stroke="${colors[i]}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
             </svg>
-            <span class="${error>0 ? 'worse' : ''}">${selection?"选段":"全窗"}最大差值 ${uv(maximum)} µV · ${note}</span></div>`;
+            <span class="${error>0 ? 'worse' : ''}">最大差值 ${uv(stats.peak)} μV · ${note}</span></div>`;
         }).join("");
       }
       function explain() {
@@ -746,8 +757,8 @@ export function openLab(
         if (warning && !inject)
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
             "%，同时筛查短时爆发和连续宽频活动。请核查持续高频来源。";
-        el("actions").hidden = inject || e?.score == null;
-        el("write").hidden = !onConfirm || inject || e?.score == null;
+        el("actions").hidden = useMix() || inject || e?.score == null;
+        el("write").hidden = useMix() || !onConfirm || inject || e?.score == null;
         if (!el("write").hidden) {
           const a = Math.round(e.start * 100), b = Math.round(e.end * 100);
           const guard = selective.guard;
@@ -772,7 +783,7 @@ export function openLab(
           el("repair").onchange = el("override").onchange = syncConfirm;
           syncConfirm();
           el("confirm").onclick = () => {
-            if (session !== key || id !== runId || el("confirm").disabled) return;
+            if (useMix() || session !== key || id !== runId || el("confirm").disabled) return;
             const { from, to, samples } = reviewedPatch(raw, fs, waves, e);
             onConfirm(record, { ch, from: first + from, to: first + to,
               type: e.type === "疑似眼电" ? "blink" : "muscle", conflict, weak }, samples);
@@ -794,7 +805,8 @@ export function openLab(
             "选段最大改动 " + Math.max(0,...delta).toFixed(3) + " µV。";
           el("impact").textContent = selectedNote + " " + el("impact").textContent;
         }
-        el("undo").disabled = !history.some(
+        if (useMix()) el("impact").textContent = "混合训练只读。切回 NC-Real-1 可继续审核。";
+        el("undo").disabled = useMix() || !history.some(
           (a) => a.action === "审核" && !a.undone,
         );
       }
@@ -813,6 +825,7 @@ export function openLab(
         decisions[selected] = to;
         redraw();
       }
+      el("weights").onchange = redraw;
       el("diff").onclick = () => {
         difference = !difference;
         traces();
@@ -922,6 +935,7 @@ export function openLab(
           end: start + 8,
           engine,
           model: version,
+          previewWeights: useMix() ? mix.version : version,
           lo,
           hi,
           inject,
@@ -959,7 +973,7 @@ export function openLab(
           [
             "time_s,input_uV,bandpass_uV,CNN_T_uV,CNN_F_uV" +
               (inject ? ",before_injection_uV" : ",reviewed_uV") + ",selective_uV,gate_active" + (selective.paper ? ",paper_uV,paper_active" : "") +
-              (selective.guard ? ",protected_uV,protected_active,rhythm_candidate,conflict,review_required" : ""),
+              (selective.guard ? ",protected_uV,protected_active,rhythm_candidate,conflict,review_required" : "") + ",mix_CNN_T_uV,mix_CNN_F_uV",
             ...Array.from(x, (v, i) =>
               [
                 start + i / 100,
@@ -968,6 +982,7 @@ export function openLab(
                 selective.output[i], selective.active[i],
                 ...(selective.paper ? [selective.paper.output[i], selective.paper.active[i]] : []),
                 ...(selective.guard ? [selective.guard.output[i],selective.guard.active[i],selective.guard.rhythm[i],selective.guard.conflict[i],selective.guard.review[i]] : []),
+                mixed[0][i], mixed[1][i],
               ].join(","),
             ),
           ].join("\n"),

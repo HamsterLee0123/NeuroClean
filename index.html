@@ -488,6 +488,11 @@
                   </button>
                 </div>
               </div>
+              <div id="wave-changes" hidden>
+                <span id="wave-count"></span>
+                <button id="wave-difference" class="text-btn" aria-pressed="false">查看差值</button>
+                <button id="wave-jump" class="text-btn" hidden>定位实际修改 →</button>
+              </div>
               <div id="lead-panel" hidden>
                 <div class="lab-title">
                   <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
@@ -506,7 +511,7 @@
                   </div>
                 </div>
                 <small
-                  >色带表示输入筛查标记，实际修改见决策记录。各路独立缩放，点击放大。</small
+                  >色带只表示输入筛查标记。各路独立缩放，点击放大。</small
                 >
               </div>
               <div id="axis-hint" hidden></div>
@@ -691,6 +696,15 @@
                 <h3><i data-icon="pulse"></i>同步波形</h3>
                 <button class="text-btn" id="lab-truth" hidden>叠加干净参考</button>
                 <button class="text-btn" id="lab-diff">放大查看差值</button><span id="lab-scale"></span>
+              </div>
+              <div class="cnn-controls">
+                <label>CNN 预览权重
+                  <select id="lab-weights">
+                    <option value="real">NC-Real-1 · 实录弱监督</option>
+                    <option value="mix">NC-Mix-1 · 受控混合训练（只读）</option>
+                  </select>
+                </label>
+                <small id="lab-focus"></small>
               </div>
               <p id="lab-preview-note"></p>
               <div id="lab-traces"></div>

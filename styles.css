@@ -3786,3 +3786,18 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 #eye2-panel details {border-top:1px solid var(--line);margin-top:16px;padding-top:14px;overflow-wrap:anywhere}
 #eye2-panel summary {cursor:pointer;font-weight:600;color:var(--primary)}
 @media(max-width:940px){#eye2-plot {grid-template-columns:100%}}
+
+#wave-changes, .cnn-controls {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px;
+  font-size:12px; line-height:1.55; color:var(--secondary);
+}
+#wave-changes {
+  margin:0 16px 10px; padding:7px 10px; border-radius:7px;
+  background:var(--subtle);
+}
+#wave-count {flex:1 1 240px; overflow-wrap:anywhere}
+#wave-changes button {font-size:12px}
+#wave-difference[aria-pressed=true] {text-decoration:underline}
+.cnn-controls {margin-top:10px;justify-content:space-between}
+#lab-page #lab-weights {max-width:100%;font-size:12px;height:32px;color:var(--primary)}
+#lab-focus {font-size:12px;font-family:var(--mono)}

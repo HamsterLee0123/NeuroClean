@@ -22,3 +22,31 @@ export function waveScale(series, auto = true) {
     ),
   };
 }
+
+// Compare native samples before any visual centering or pixel decimation.
+export function changes(input, output, from = 0, to = input.length) {
+  let count = 0,
+    peak = 0,
+    energy = 0;
+  for (let i = from; i < to; i++) {
+    const d = input[i] - output[i];
+    if (d !== 0) count++;
+    peak = Math.max(peak, Math.abs(d));
+    energy += d * d;
+  }
+  return { count, peak, rms: Math.sqrt(energy / (to - from)) };
+}
+
+// Overlay must use a single origin, even if the output lost its DC offset.
+export function sharedScale(series, auto) {
+  if (!auto || series.some((row) => !row)) return waveScale(series, auto);
+  let lo = Infinity,
+    hi = -Infinity;
+  for (const row of series)
+    for (const v of row) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+  const { centers, radius } = waveScale([[lo, hi]]);
+  return { centers: series.map(() => centers[0]), radius };
+}
