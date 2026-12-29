@@ -140,3 +140,8 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 - Couperus, Bukach & Reed (2025). [PURSUE N170 Face Perception，OpenNeuro ds007096 v1.0.0](https://doi.org/10.18112/openneuro.ds007096.v1.0.0)，CC0。三名参与者用于独立多导联流程检查。
 - Bailey et al. (2025). [EEG is better when cleaning effectively targets artifacts](https://doi.org/10.1016/j.clinph.2025.2111378). 针对眼动成分时段和肌电成分频率清理，关注任务效应与定位偏差。NeuroClean 采用传感器时间段门控，不能据此继承论文效果。与 [2] PyLossless 的区别在于自动回退和局部改写。两者均为方法学参照，本次实际多导联对照为 MNE FastICA。
 - [MNE-Python ICA API](https://mne.tools/stable/generated/mne.preprocessing.ICA.html) · [Sleep-EDF Expanded](https://physionet.org/content/sleep-edfx/).
+
+### NC-Eye-2 多导联眼电评测
+
+- Downey 等，[物理头模研究](https://doi.org/10.3390/s23198214)，[OpenNeuro ds004784](https://openneuro.org/datasets/ds004784)。使用 Brain、Eyes 和 GTdata，参考作者 compareToGT.m 的同步方式和源顺序。项目另定义投影系数变化，未使用 iCanClean。
+- [MNE EOGRegression 教程](https://mne.tools/stable/auto_tutorials/preprocessing/35_artifact_correction_regression.html)。离线对照调用 MNE 1.13.2 的 EOGRegression 和 ICA。[训练数据、划分与逐人结果](research/eye2/README.md)。

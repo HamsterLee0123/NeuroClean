@@ -64,7 +64,7 @@ def denoise(x, model):
 
 def epochs(root, subject, channel="EEG Fpz-Cz"):
     def file(suffix):
-        return next((root/'sleep-cassette').glob(f'SC40{subject}1*-{suffix}.edf'))
+        return next((root/'sleep-cassette').glob(f'SC4{subject:02d}1*-{suffix}.edf'))
     with pyedflib.EdfReader(str(file('PSG'))) as rec:
         i = rec.getSignalLabels().index(channel)
         assert rec.getPhysicalDimension(i) == 'uV'

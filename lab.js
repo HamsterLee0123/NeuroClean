@@ -1,3 +1,4 @@
+import { eye2Preview } from "./eye2-view.js";
 import { eyePreview } from "./eye-view.js";
 import { mix } from "./model/mix.js";
 import { curves } from "./model/mix-curves.js";
@@ -392,6 +393,7 @@ export function openLab(
       document.getElementById("eye-range").hidden=inject;
       document.getElementById("eye-live").hidden=inject;
       document.getElementById("eye-skip").hidden=!inject;
+      const eye2Report = eye2Preview(record, ch, first, inject);
       const eyeReport=inject?null:eyePreview(record,ch,first,download);
       const overlaps = (local, group) =>
         local.type === (group.type === "blink" ? "疑似眼电" : "疑似肌电") &&
@@ -928,6 +930,7 @@ export function openLab(
           peakNote,
           selective: selective.report,
           experimentalEye: eyeReport,
+          experimentalEye2: eye2Report,
           channelQuality: record.qc?.[ch] ?? null,
           references,
           bands,

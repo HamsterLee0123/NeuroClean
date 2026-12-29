@@ -677,6 +677,7 @@
           <div class="jump-links" role="group" aria-label="实验室分区">
             <button data-jump="review-section">波形复核</button>
             <button data-jump="eye-panel">眼电实验</button>
+            <button data-jump="eye2-panel">残留与失真</button>
             <button data-jump="lab-models">模型对比</button>
             <button data-jump="gate-panel">门控研究</button>
             <button id="downstream">下游验证 ↗</button>
@@ -767,6 +768,27 @@
                 <div><button class="text-btn" id="eye-export">下载决策 JSON</button> <button class="text-btn" id="eye-csv">导出四列波形 CSV</button></div>
               </div>
             </div>
+          </article>
+          <article class="card lab-scores" id="eye2-panel">
+            <div class="lab-title"><h3>眼电残留与信号失真 · NC-Eye-2</h3><span>外部评测 · 不随上传数据变化</span></div>
+            <div class="gate-options">
+              <label>测试记录 <select id="eye2-data">
+                <option value="A-phantom">物理头模 · Eyes</option>
+                <option value="A-human">PURSUE · A 组 5 人</option>
+                <option value="B-human">PURSUE · B 组 5 人</option>
+                <option value="B-phantom">物理头模 · B 探索性复测</option>
+              </select></label>
+              <label>对齐眼电残留 <select id="eye2-target">
+                <option>99%</option><option selected>98%</option><option>95%</option><option>90%</option><option>75%</option><option>50%</option>
+              </select></label>
+            </div>
+            <div id="eye2-plot"></div>
+            <p id="eye2-readout" aria-live="polite"></p>
+            <small>越靠左下越好。黑点为实测 Pareto 前沿，空心圆为各法原输出。虚线为目标残留，末列仅在曲线覆盖范围内插值。未达表示该方法没有可比点。</small>
+            <details><summary>用当前 8 秒试算 NC-Eye-2B</summary>
+              <p id="eye2-live"></p>
+              <small>独立试算使用本窗原参考的 100 Hz 副本，每 250 ms 定位，每 2 秒选强度。与离线评测的参考和滤波可能不同。肌电仅提示冲突。结果随实验 JSON 导出，不写回工作台。</small>
+            </details>
           </article>
           <article class="card lab-scores" id="lab-models">
             <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>

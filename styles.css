@@ -3774,3 +3774,15 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 #eye-strip button[aria-pressed="true"] {outline:2px solid #362669;outline-offset:2px;z-index:1}
 #eye-detail {background:var(--subtle);border-radius:7px;padding:12px;overflow-wrap:anywhere}
 #eye-panel .lab-title {flex-wrap:wrap}
+
+#eye2-panel .lab-title {flex-wrap:wrap}
+#eye2-panel .gate-options {margin:15px 0}
+#eye2-plot {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(390px,1fr);align-items:center;gap:20px}
+#eye2-plot svg {width:100%;background:var(--subtle);border-radius:8px}
+#eye2-plot .lab-overflow {margin:0}
+#eye2-plot th,#eye2-plot td {padding:12px 6px}
+#eye2-plot i {display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+#eye2-readout {padding:12px 14px;border-left:3px solid var(--primary);background:var(--subtle)}
+#eye2-panel details {border-top:1px solid var(--line);margin-top:16px;padding-top:14px;overflow-wrap:anywhere}
+#eye2-panel summary {cursor:pointer;font-weight:600;color:var(--primary)}
+@media(max-width:940px){#eye2-plot {grid-template-columns:100%}}

@@ -1,0 +1,164 @@
+[
+  {
+    "minR": 0.25,
+    "maxRisk": 0.6,
+    "minGain": 0.15,
+    "error": 44.80445474179313
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.3,
+    "minGain": 0.15,
+    "error": 44.945381359759935
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.6,
+    "minGain": 0.3,
+    "error": 45.078768302295174
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.3,
+    "minGain": 0.05,
+    "error": 45.082551396847116
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.6,
+    "minGain": 0.05,
+    "error": 45.20471605018584
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.6,
+    "minGain": 0.3,
+    "error": 45.43398160235003
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.3,
+    "minGain": 0.15,
+    "error": 45.4462569618497
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.6,
+    "minGain": 0.15,
+    "error": 45.65341657076343
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.3,
+    "minGain": 0.05,
+    "error": 45.779099923507395
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.6,
+    "minGain": 0.05,
+    "error": 45.89212022964731
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.3,
+    "minGain": 0.15,
+    "error": 46.49016647683101
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.6,
+    "minGain": 0.3,
+    "error": 46.71710284267607
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.6,
+    "minGain": 0.15,
+    "error": 46.82309754612641
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.3,
+    "minGain": 0.05,
+    "error": 46.85956742495823
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.6,
+    "minGain": 0.05,
+    "error": 46.85956742495823
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.3,
+    "minGain": 0.3,
+    "error": 46.880865151282656
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.3,
+    "minGain": 0.3,
+    "error": 47.60751794033737
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.15,
+    "minGain": 0.05,
+    "error": 48.19159613363629
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.15,
+    "minGain": 0.05,
+    "error": 48.45937693944188
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.3,
+    "minGain": 0.3,
+    "error": 48.581186427963225
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.15,
+    "minGain": 0.15,
+    "error": 48.79226240538512
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.15,
+    "minGain": 0.15,
+    "error": 49.06950011494084
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.15,
+    "minGain": 0.05,
+    "error": 49.077759377912166
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.15,
+    "minGain": 0.15,
+    "error": 49.53648922428073
+  },
+  {
+    "minR": 0.25,
+    "maxRisk": 0.15,
+    "minGain": 0.3,
+    "error": 50.07140793305256
+  },
+  {
+    "minR": 0.5,
+    "maxRisk": 0.15,
+    "minGain": 0.3,
+    "error": 50.297101684284144
+  },
+  {
+    "minR": 0.75,
+    "maxRisk": 0.15,
+    "minGain": 0.3,
+    "error": 50.36641525654874
+  }
+]
