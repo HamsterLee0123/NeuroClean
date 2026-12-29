@@ -746,9 +746,25 @@
           </div>
           <article class="card lab-scores" id="lab-models">
             <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
-            <p>相对本窗输入的功率变化（dB）。负值表示功率下降。改动小不代表去噪好。</p>
+            <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
             <div class="lab-overflow" id="lab-comparison"></div>
-            <small>CNN-T 与 CNN-F 使用相同的一维残差卷积结构。T 优化波形均方误差，F 另加 0.05 × 五频带对数功率误差。下方的逻辑回归与论文 TCN 负责判断污染，去噪由 CNN 完成。</small>
+            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。新权重仅在上表试算，不写入审核结果、门控或工作台。</small>
+            <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
+              <div class="gate-options">
+                <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
+                <label>对比方式 <select id="lab-dose">
+                  <optgroup label="固定校正强度"><option>强度 0%</option><option>强度 25%</option><option>强度 50%</option><option>强度 75%</option><option selected>强度 100%</option></optgroup>
+                  <optgroup label="匹配平均残留投影"><option>残留 90%</option><option>残留 80%</option><option>残留 70%</option><option>残留 60%</option><option>残留 50%</option></optgroup>
+                </select></label>
+              </div>
+            </div>
+            <p>固定基准 · EEGdenoiseNet 留出 128 对，0 dB。下图与当前导入的波形无关。越靠左，沿注入方向的残留越少。越靠下，五频带功率越接近添加污染前。</p>
+            <div class="mix-results">
+              <div id="lab-curve"></div>
+              <div class="lab-overflow" id="lab-benchmark" aria-live="polite"></div>
+            </div>
+            <small>圆点标出所选条件。按平均残留匹配时，每种方法统一缩放校正量，满强度仍达不到目标就标为「未达到」。匹配使用测试集均值，仅供事后比较。分片留出无法保证受试者独立。</small>
+            <p id="lab-mix-note"></p>
           </article>
           <article class="card lab-scores" id="gate-panel">
             <div class="lab-title">
@@ -916,7 +932,7 @@
       <section id="guide-page" class="page" hidden>
         <div class="guides" id="guides"></div>
         <details id="research-page" class="card guide-card">
-          <summary>机器学习方法与研究结果 <span>NC-Real-1</span></summary>
+          <summary>机器学习方法与研究结果 <span>NC-Real-1 · NC-Mix-1</span></summary>
           <div class="jump-links" role="group" aria-label="研究分区">
             <button data-jump="study-methods">算法与公式</button>
             <button data-jump="model-table">留出测试</button>
@@ -925,7 +941,7 @@
           </div>
           <article id="study-methods" class="card">
             <h2>哪些片段值得处理？</h2>
-            <p>自训模型只用实录。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
+            <p>工作台 NC-Real-1 使用实录弱监督训练。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
             <div class="method-grid">
               <section><h3>01　逻辑回归 · 标记疑似伪迹</h3>
                 <code>s = 1 / (1 + exp(−b − wᵀf))</code>
@@ -939,7 +955,8 @@
               </section>
               <section><h3>02　CNN-F · 预测要移除的成分</h3>
                 <code>ŷ = x − CNN(x)<br>L<sub>T</sub> = mean((ŷ − y)²)<br>L<sub>F</sub> = L<sub>T</sub> + 0.05 × mean<sub>b</sub> |ln P<sub>b</sub>(ŷ) − ln P<sub>b</sub>(y)|</code>
-                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。训练采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
+                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。工作台 NC-Real-1 采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
+                <p>实验室 NC-Mix-1 使用相同结构与损失，y 为混合前的 EEGdenoiseNet 实录片段。输入按 40% 眼电、40% 肌电、20% 无添加的概率采样，污染信噪比在 −5 到 +5 dB 均匀抽取。Adam 学习率 0.002，批量 64，训练 20 轮，按验证 MSE 选出 T 第 19 轮、F 第 16 轮。</p>
                 <details><summary>卷积参数与频带</summary>
                   <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。训练功率用 1 秒 Hann 窗，步长 0.5 秒，功率下限 10⁻⁶。</p>
                   <p>Delta 1–4、Theta 4–8、Alpha 8–13、Sigma 11–16、Beta 13–30 Hz，左闭右开。Alpha 与 Sigma 有重叠。</p>
@@ -977,13 +994,17 @@
             <div id="study-coverage" class="lab-overflow"></div>
             <p>BLINK 验证组在眨眼标记附近改动 0 点，范围外改动 29 点。旧留出组虽有改善，眼电和肌电对应频带的 RMS 降幅仍不足 1%。未改动无法证明保真。</p>
             <details><summary>独立参考对照与失败案例</summary>
-              <p>EEGdenoiseNet 的 2 秒单通道实录只用于测试。按已知比例混合，每项 32 对，表内为平均 RRMSE，越低越好。TCN 可能接触过原数据。完整工作台和 ICA 不适用于这些短窗。</p>
+              <p>此表为 NC-Real-1 旧基准。该版本仅在测试时使用 EEGdenoiseNet 的 2 秒实录。按已知比例混合，每项 32 对，表内为平均 RRMSE，越低越好。TCN 可能接触过原数据。完整工作台和 ICA 不适用于这些短窗。</p>
               <div id="study-controls" class="lab-overflow"></div>
               <p>把两种方法的平均噪声投影调到相同水平后，0 dB 肌电组的五频带平均绝对误差为带通 1.306 dB、CNN-F 1.274 dB。两者仍留有约 98.5% 的注入方向投影，不能据此声称降噪充分或 CNN-F 更优。</p>
               <div id="study-external" class="lab-overflow"></div>
               <p>PURSUE 独立任务实录含 29 路 EEG 和 3 路 EOG，3 人中仅 1 人有自动改动，另外两人保留输入。表中为每人 64 秒的等权平均。眼电相关取额极与垂直眼电的低频绝对相关。ERP 改变量取 PO7/PO8 刺激锁定平均波形与原始波形的 RMS 差。ICA 有两人首次未收敛，改用 12 个成分重试。同步和波形变化只能提示风险，不能证明神经来源。</p>
               <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/auto-validation.md" target="_blank" rel="noopener">查看对照方法、阈值与局限 ↗</a>
             </details>
+            <h3>NC-Mix-1 · 混合训练与保真风险</h3>
+            <p>在另取的 128 对 EEGdenoiseNet 留出片段上，0 dB 眼电的 CNN-F 全窗 RRMSE 从 0.979 降至 0.416，肌电从 0.986 降至 0.911，仍高于带通的 0.774。无添加时从 0.023 升至 0.145。已知眼电污染位置时，只修改该区域可把局部注入实验的全窗 RRMSE 从 0.557 降至 0.428。实际数据没有这种位置真值。</p>
+            <p>另取 PURSUE 3 人各 64 秒，全窗混合训练 CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。这两项都不能证明神经保真。实验权重暂不用于智能清洗。</p>
+            <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix.md" target="_blank" rel="noopener">训练、已知掩码与外部验证 ↗</a>
             <h3>五种重建模型 · 相对弱监督参考的 MSE</h3>
             <p id="study-counts"></p>
             <div id="study-table" class="lab-overflow"></div>

@@ -14,8 +14,8 @@ import numpy as np
 from scipy.signal import butter, sosfiltfilt, welch
 
 
-def run(x, fs, names, batch=False):
-    args = json.dumps(dict(fs=fs, names=names, batch=batch))
+def run(x, fs, names, batch=False, study=False):
+    args = json.dumps(dict(fs=fs, names=names, batch=batch, study=study))
     p = subprocess.run(
         ["node", "research/evaluate.mjs", args],
         input=x.astype("<f4").tobytes(),
@@ -54,22 +54,26 @@ def power(x, fs):
     )
 
 
-def controls(root):
+def sources(root):
     hashes = json.loads(Path("research/lab.json").read_text())["sha256"]
-
-    def draw(kind, seed):
+    parts = []
+    for seed, kind in enumerate(("EEG", "EOG", "EMG"), 4821):
         p = root / (kind + "_all_epochs.npy")
         assert hashlib.sha256(p.read_bytes()).hexdigest() == hashes[p.name]
         x = np.unique(np.load(p), axis=0)
         x = x[x.std(1) > 1e-8]
         np.random.default_rng(seed).shuffle(x)
-        x = x[int(0.9 * len(x)) :][:32]
-        return (x - x.mean(1, keepdims=True)) / x.std(1, keepdims=True)
+        x = (x - x.mean(1, keepdims=True)) / x.std(1, keepdims=True)
+        parts.append(np.split(x, [int(0.8 * len(x)), int(0.9 * len(x))]))
+    return tuple(zip(*parts))
 
-    ref = (15 * draw("EEG", 4821)).astype("f4")
+
+def controls(root):
+    _, _, test = sources(root)
+    ref = (15 * test[0][:32]).astype("f4")
     cases = {"identity": ref}
     for i, kind in enumerate(["EOG", "EMG"]):
-        v = draw(kind, 4822 + i)
+        v = test[i + 1][:32]
         for snr in (-5, 0, 5):
             cases[kind + str(snr)] = (ref + v * 15 * 10 ** (-snr / 20)).astype("f4")
     for key, x in cases.items():
@@ -109,12 +113,13 @@ def controls(root):
             print(json.dumps(row, allow_nan=False), flush=True)
 
 
-def external(root):
+def external(root, study=False, full=False):
     import mne
     from mne.preprocessing import ICA
 
     mne.set_log_level("ERROR")
-    for sid in ["1001", "1002", "1004"]:
+    subjects = ["1005", "1006", "1007"] if study else ["1001", "1002", "1004"]
+    for sid in subjects:
         file = root / (sid + "_eeg.set")
         raw = mne.io.read_raw_eeglab(file, preload=True)
         fs = int(raw.info["sfreq"])
@@ -123,10 +128,53 @@ def external(root):
         assert [s.upper() for s in names[29:]] == ["HEOG R", "HEOG L", "VEOG L"]
         with open(root / (sid + "_events.tsv")) as source:
             events = [
-                int(e["sample"])
+                (int(e["sample"]), int(e["value"]))
                 for e in csv.DictReader(source, delimiter="\t")
                 if e["value"].isdigit() and 1 <= int(e["value"]) <= 180
             ]
+        if full:
+            # PO7/8 only, full recordings. No spatial methods on a two-lead subset.
+            roi = ["PO7", "PO8"]
+            signal = (raw.get_data(picks=roi) * 1e6).astype("f4")
+            ys, _ = run(signal, fs, roi, batch="erp", study=True)
+            records = {}
+            # Post-hoc sensitivity check: use a shared low-pass for peak timing.
+            low = butter(4, 30, fs=fs, output="sos")
+            for key, y in ys.items():
+                by_code = {}
+                for lo in (1, 41, 101, 141):
+                    subset = [
+                        i
+                        for i, c in events
+                        if lo <= c < lo + 40 and 50 <= i < signal.shape[1] - 200
+                    ]
+                    epochs = np.stack([y[:, i - 50 : i + 200] for i in subset])
+                    trace = epochs.astype(float).mean((0, 1))
+                    trace -= trace[:50].mean()
+                    window = trace[120:151]
+                    smooth = sosfiltfilt(low, trace)[120:151]
+                    by_code[str(lo)] = dict(
+                        n=len(subset),
+                        meanUV=float(window.mean()),
+                        minMs=140 + 2 * int(window.argmin()),
+                        minMs30=140 + 2 * int(smooth.argmin()),
+                    )
+                records[key] = dict(
+                    codeGroups=by_code,
+                    contrastUV={
+                        f"{a}-{b}": by_code[a]["meanUV"] - by_code[b]["meanUV"]
+                        for a, b in [("1", "41"), ("101", "141")]
+                    },
+                )
+            print(
+                json.dumps(
+                    dict(subject=sid, samples=signal.shape[1], metrics=records),
+                    allow_nan=False,
+                ),
+                flush=True,
+            )
+            continue
+        events = [s for s, _ in events]
         start = events[0] - fs
         x = (1e6 * raw.get_data(start=start, stop=start + fs * 64)).astype("f4")
         assert x.shape == (32, fs * 64)
@@ -165,7 +213,7 @@ def external(root):
             else eeg
         )
         ms = (perf_counter() - begin) * 1000
-        ys, meta = run(x, fs, names)
+        ys, meta = run(x, fs, names, study=study)
         no_ref, off = run(eeg, fs, names[:29])
         ys["NC-noEOG"] = no_ref["NC"]
         ys["ICA"] = cleaned
@@ -207,4 +255,9 @@ def external(root):
 
 
 if __name__ == "__main__":
-    {"external": external, "controls": controls}[sys.argv[1]](Path(sys.argv[2]))
+    {
+        "external": external,
+        "controls": controls,
+        "external-mix": lambda root: external(root, True),
+        "erp": lambda root: external(root, True, True),
+    }[sys.argv[1]](Path(sys.argv[2]))

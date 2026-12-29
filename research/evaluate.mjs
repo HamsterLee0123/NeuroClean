@@ -6,7 +6,9 @@ import { scanChannel } from "../detector.js";
 import { noiseEstimate } from "../noise-tcn.js";
 import { deepDenoise, resample } from "../preservation.js";
 
-const { fs, names, batch } = JSON.parse(process.argv[2]);
+import { mix } from "../model/mix.js";
+
+const { fs, names, batch, study } = JSON.parse(process.argv[2]);
 const bytes = readFileSync(0);
 const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
 const n = data.length / names.length;
@@ -24,17 +26,28 @@ for (const mode of ["T", "F"]) {
   const y = channels.map((x) => deepDenoise(x, fs, { mode, strength: 100 }));
   emit(mode, y, start);
 }
-if (batch) {
-  // Two seconds cannot support spatial inference or the full eight-second guard.
+const mixed = {};
+if (study) {
+  for (const mode of ["T", "F"]) {
+    const start = performance.now();
+    mixed[mode] = channels.map((x) =>
+      deepDenoise(x, fs, { mode, strength: 100 }, mix.models),
+    );
+    emit("Mix-" + mode, mixed[mode], start);
+  }
+}
+if (batch === true) {
+  // Exploratory only. The published TCN may have seen EEGdenoiseNet.
   const start = performance.now();
-  const y = channels.map((x) => {
+  const y = channels.map((x, i) => {
     const v = noiseEstimate(resample(x, fs, 250, 125));
-    return v && Math.max(v.eog, v.emg) >= 0
-      ? deepDenoise(x, fs, { mode: "F", strength: 100 })
-      : x;
+    if (!v || Math.max(v.eog, v.emg) < 0) return x;
+    return study
+      ? mixed.F[i]
+      : deepDenoise(x, fs, { mode: "F", strength: 100 });
   });
-  emit("TCN-F", y, start);
-} else {
+  emit(study ? "TCN-Mix-F" : "TCN-F", y, start);
+} else if (!batch) {
   const start = performance.now();
   const r = inspect({ names, channels, fs, units: names.map(() => "μV") });
   const warnings = [];

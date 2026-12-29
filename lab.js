@@ -1,3 +1,5 @@
+import { mix } from "./model/mix.js";
+import { curves } from "./model/mix-curves.js";
 import { reviewSpatial, showEvidence, ocularText, muscleText } from "./spatial.js";
 import { jointEvidence } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
@@ -40,6 +42,45 @@ async function localPreprocess(body) {
 }
 for (const [name, [low, high]] of Object.entries(bands))
   el("band").add(new Option(`${name} · ${low}–${high} Hz`, name));
+
+const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-(y ? y[i] : 0))**2,0)/x.length);
+const benchNames = ["带通", "弱监督 CNN-T", "弱监督 CNN-F", "混合训练 CNN-T", "混合训练 CNN-F"];
+
+function drawBenchmark() {
+  const kind = el("noise").value;
+  const data = curves[kind];
+  const dose = el("dose").selectedIndex;
+  const palette = ["#3476b7","#90633b","#624899","#118072","#c23864"];
+  const axis = [0, 1, 2, 3, 4];
+  let svg = '<svg viewBox="0 0 420 238" role="img" aria-label="横轴为残留投影百分比，纵轴为五带平均绝对功率误差，单位分贝">';
+  const top = Math.ceil(Math.max(...Object.values(data).flatMap(d => d.sweep.map(p => p[2]))));
+  const X = r => 44 + r * 350, Y = e => 198 - 170*e/top;
+  svg += '<text x="10" y="14">功率误差 (dB)</text><text x="180" y="234">残留投影 (%)</text>';
+  for(const i of axis) {
+    const x = X(i/4), y = Y(top*i/4);
+    svg += `<path d="M44 ${y}H394 M${x} 28V198" stroke="#e3e1f0"/>
+      <text x="${x}" y="215" text-anchor="middle">${25*i}</text>
+      <text x="36" y="${y+4}" text-anchor="end">${top*i/4}</text>`;
+  }
+  const rows = ["BP","T","F","Mix-T","Mix-F"].map((key,i) => {
+    const points = data[key].sweep;
+    const point = dose < points.length ? points[dose] : data[key].matched[dose-points.length];
+    const color = palette[i];
+    svg += `<polyline fill="none" stroke="${color}" stroke-width="2" points="${points.map(([,a,b])=>X(a)+","+Y(b)).join(" ")}"/>`;
+    const label = `<tr><th style="color:${color}">● ${benchNames[i]}</th>`;
+    if (!point) return label + '<td colspan="4">未达到</td></tr>';
+    const [strength,r,e,err] = point;
+    svg += `<circle cx="${X(r)}" cy="${Y(e)}" r="4" fill="${color}"><title>${benchNames[i]} · ${fmt(100*r,1)}% · ${fmt(e)} dB</title></circle>`;
+    return label + `<td>${fmt(strength*100,1)}%</td><td>${fmt(100*r,1)}%</td><td>${fmt(e)} dB</td><td>${fmt(err,3)}</td></tr>`;
+  });
+  el("curve").innerHTML = svg + "</svg>";
+  el("benchmark").innerHTML = "<table><thead><tr><th>方法</th><th>强度</th><th>残留投影</th><th>功率误差</th><th>RRMSE</th></tr></thead><tbody>"+rows.join("")+"</tbody></table>";
+  el("mix-note").textContent = kind === "EOG"
+    ? "全强度下，混合训练改善了眼电重建。但无添加时 CNN-F 的 RRMSE 从 0.023 升至 0.145，存在误改风险。"
+    : "全强度下，带通的肌电重建误差更低。CNN 只在 100 Hz 副本上估计校正量，高频污染可能残留。";
+}
+el("noise").onchange = el("dose").onchange = drawBenchmark;
+drawBenchmark();
 
 function signedValue(value) {
   if (!Number.isFinite(value)) return "—";
@@ -333,13 +374,15 @@ export function openLab(
       }
       const candidateCount = events.filter(e => e.score !== null).length;
       const warning = shared.warnings?.find(w => w.channel === ch);
-      const outputs = [...waves.slice(1), ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
-      const names = [...methods.slice(1), "MLP", "1D-CNN", "U-Net"];
+      const outputs = [...waves.slice(1), cnn(waves[0], "T", mix.models), cnn(waves[0], "F", mix.models),
+        ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
+      const names = [...benchNames, "MLP", "1D-CNN", "U-Net"];
       const keys = Object.keys(bands);
-      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>" +
+      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>差值 RMS (µV)</th><th>RRMSE</th><th>" +
         keys.join("</th><th>") + "</th></tr></thead><tbody>" + outputs.map((y, i) => {
           const power = powers(y);
-          return "<tr><th>" + names[i] + "</th>" + keys.map(k => {
+          const err = truth && rms(truth) > 1e-9 ? rms(y,truth)/rms(truth) : null;
+          return `<tr><th>${names[i]}</th><td>${fmt(rms(y,waves[0]),3)}</td><td>${fmt(err,3)}</td>` + keys.map(k => {
             const base = stats[0].power[k];
             return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
           }).join("") + "</tr>";
@@ -567,7 +610,7 @@ export function openLab(
           (height - 10) +
           '" fill="#6c6687">' +
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
-        const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-y[i])**2,0)/x.length);
+
         const input = waves[0];
         const selection = events[selected];
         const a = selection ? Math.round(selection.start*100) : 0;
