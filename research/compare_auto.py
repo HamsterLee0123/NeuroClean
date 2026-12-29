@@ -19,6 +19,7 @@ const [fs,names]=JSON.parse(process.argv[1]), buf=readFileSync(0);
 const x=new Float32Array(buf.buffer,buf.byteOffset,buf.length/4), n=x.length/names.length;
 const channels=names.map((_,i)=>x.subarray(n*i,n*(i+1)));
 const record=inspect({channels,names,fs,types:names.map(()=>'EEG'), units:names.map(()=>'μV')});
+const start=performance.now();
 const warnings=[];
 const byLead=channels.map((x,channel)=>{
  const {events,muscleWarning}=scanChannel(x,fs);
@@ -28,24 +29,27 @@ const byLead=channels.map((x,channel)=>{
 const {clean,log}=await autoClean(record,{byLead,warnings,events:[]},()=>{});
 const rows=log.groups.flatMap(g=>g.rows);
 const info=[log.skipped.length,rows.filter(e=>e.reason==='rollback').length,...[25,50,75,100].map(s=>rows.filter(e=>e.reason==='apply' && (e.strength??100)===s).length)];
+const reasons=['localQC','unsupported','persistent','unresolvedHigh','protectedPeak','mixed','rhythm','weak'];
+info.push(...reasons.map(reason=>rows.filter(e=>e.reason===reason).length),
+          log.tcn.flat().filter(w=>'nsr' in w).length,performance.now()-start);
 process.stdout.write(Buffer.from(new Float32Array(info).buffer));
 for(const c of clean) process.stdout.write(Buffer.from(Float32Array.from(c).buffer));
 """
 writer = csv.writer(sys.stdout, lineterminator="\n")
-writer.writerow("subject task n changed delta2 input2 proxy2 residual2 skipped rejected s25 s50 s75 s100".split())
+writer.writerow("subject task n changed delta2 input2 proxy2 residual2 skipped rejected s25 s50 s75 s100 qc unsupported persistent unresolvedHigh protectedPeak mixed rhythm weak tcnWindows ms".split())
 
 def run(sid, x, fs, names, masks):
     x = (x - x.mean(axis=1, keepdims=True)).astype("<f4")
     data = subprocess.check_output(["node", "--input-type=module", "-e", js, json.dumps([fs,names])],
                                    cwd=repo, input=x.tobytes())
     result = np.frombuffer(data, dtype="<f4")
-    y = result[6:].reshape(x.shape)
+    y = result[16:].reshape(x.shape)
     # Independent evaluation filter, distinct from the online guard.
     filt = butter(4, [1,4] if fs == 250 else [25,45], fs=fs, btype="bandpass", output="sos")
     a,b = sosfiltfilt(filt, [x,y])
     for task,mask in masks.items():
         sums = [float(np.sum(v[:,mask].astype(float)**2)) for v in (y-x,x,a,b)]
-        writer.writerow([sid,task,x[:,mask].size,np.count_nonzero((x!=y)[:,mask]),*sums,*result[:6].astype(int)])
+        writer.writerow([sid,task,x[:,mask].size,np.count_nonzero((x!=y)[:,mask]),*sums,*result[:15].astype(int),round(float(result[15]),2)])
     sys.stdout.flush()
 
 for sid in ([14,15] if subset=="val" else range(16,20)):

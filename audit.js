@@ -2,7 +2,7 @@ import { labelOf, muscleText } from "./spatial.js";
 import { qualityAt, qcLabels } from "./quality.js";
 const labels = {
   localQC: "局部质检保护，保留输入",
-  persistent: "持续高频，缺少同类独立参考支持",
+  persistent: "持续高频，参考或配对证据不足",
   protectedPeak: "稳定频谱峰，优先保留",
   unresolvedHigh: "高频来源待查，保留输入",
   unsupported: "缺少同区或独立参考支持",
@@ -13,6 +13,8 @@ const labels = {
   apply: "通过实验性检查，局部校正",
 };
 const reason = {
+  localAlpha: "局部 Alpha 变化", localSigma: "局部 Sigma 变化",
+  localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 增强",
   highChange: "高频包络变化超限",
   reference: "强参考相关未下降",
   residual: "局部污染指标降幅不足",
@@ -44,6 +46,8 @@ function explain(group, e) {
     "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
   );
   if (e.quality) lines.push(e.quality);
+  if (e.pairedMuscle) lines.push("同侧额颞宽频增强与包络同步");
+  if (e.reference) lines.push("所用参考 " + e.reference.name);
   if (e.highOverlap) lines.push("额区与 EOG 支持眼电，高频待查，额外检查高频包络");
   if (e.emg) lines.push(muscleText(e.emg));
   if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
@@ -75,6 +79,9 @@ function explain(group, e) {
           "降幅 " +
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
           (a.reference ? " · 参考 r " + a.reference.map(fmt).join(" → ") : "") +
+          (a.local ? " · 1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
+            (k === "lowGamma" ? "30–45 Hz" : k) + " " + fmt(Math.abs(v.min)>v.max ? v.min : v.max) + " dB"
+          ).join("、") : "") +
           (a.highChange == null ? "" : " · 高频包络变化 " + fmt(a.highChange * 100) + "%") +
           (a.nsrAfter == null
             ? ""
@@ -117,6 +124,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     "清洗决策记录",
     `<div class="audit-body">
     <p>选择导联和当前片段内的时间，查询处理依据。数值来自本次计算。— 表示无数据。</p>
+    <details id="audit-funnel" hidden><summary>处理覆盖与拦截原因</summary><p></p><p></p><p></p></details>
     <form id="audit-form"><label>导联 <select id="audit-lead"></select></label>
     <label>时间（秒） <input type="number" required min="0" step="any" id="audit-time"></label>
     <button class="text-btn">查询原因</button></form>
@@ -126,6 +134,18 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     <p>点击片段定位波形。相邻子段可能属于同一事件。按强度从低到高试算，首个通过即停止。降幅为局部信号指标，NSR 为估计噪信比，均不能证明神经信号完整保留。完整记录见 JSON 报告。</p>
     </div>`,
   );
+  if (log.funnel) {
+    const { eeg, skipped, noMarks, trials, decisions, failedChecks, changedFraction } = log.funnel;
+    const box = $("audit-funnel");
+    box.hidden = false;
+    const [headline, stages, failures] = box.querySelectorAll("p");
+    headline.textContent = eeg + " 路 EEG，跳过 " + skipped + " 路，无局部标记 " + noMarks +
+      " 路。试算 " + trials + " 个导联子段，实际改动占全部 EEG 采样值 " + (100*changedFraction).toPrecision(3) + "%。";
+    const totals = (counts, dict) => Object.entries(counts).sort((a,b)=>b[1]-a[1])
+      .map(([k,v]) => (dict[k] || k) + " × " + v).join("，");
+    stages.textContent = "各子段最终决定　" + (totals(decisions, labels) || "无候选");
+    failures.textContent = "回退检查（同一子段可多项）　" + (totals(failedChecks, reason) || "无");
+  }
   const lead = $("audit-lead"),
     when = $("audit-time"),
     filter = $("audit-filter");

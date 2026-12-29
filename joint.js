@@ -2,6 +2,16 @@ import { qualityAt } from "./quality.js";
 import { electrodeLayout } from "./detector.js";
 import { zeroPhase } from "./artifacts.js";
 
+export const musclePairR = 0.65;
+
+// Prefer vertical EOG for blinks. Choose by metadata and local quality,
+// never by maximizing the observed correlation over multiple references.
+export function referenceLead(record, kind, start, end) {
+  const refs = record.types.flatMap((t, i) =>
+    t === kind && qualityAt(record.qc?.[i], start, end) < 2 ? [i] : []);
+  return (kind === "EOG" ? refs.find(i => /VEOG|EOG[ _-]*V/i.test(record.names[i])) : null) ?? refs[0] ?? -1;
+}
+
 // Zero-lag Pearson correlation. A flat signal supplies no evidence.
 export function correlation(x, y, a, b) {
   let sx = 0,
@@ -41,6 +51,8 @@ export function jointEvidence(record, byLead, ch, start, end) {
   const { fs, channels, types, names } = record;
   const layout = electrodeLayout(record);
   const area = layout[ch]?.area;
+  const side = id => /^(F|FT|T)[78]$/.test(id) ? id.at(-1) : null;
+  const edge = side(layout[ch]?.id);
   const group = layout.flatMap((s, i) =>
     area && s?.area === area && i !== ch ? [i] : [],
   );
@@ -57,14 +69,16 @@ export function jointEvidence(record, byLead, ch, start, end) {
       );
     const local = intervals(ch);
     if (!local.length) continue;
-    const ref = types.indexOf(type === "blink" ? "EOG" : "EMG");
+    const region = type === "muscle" && edge
+      ? layout.flatMap((s,i) => i !== ch && side(s?.id) === edge ? [i] : [])
+      : group;
     const cache = new Map();
     function get(i) {
       if (!cache.has(i))
         cache.set(i, trace(channels[i].subarray(origin, stop), fs, type));
       return cache.get(i);
     }
-    const peers = group.flatMap((i) => intervals(i).filter(p => !p.emg || p.emg.lane === "muscle").map((e) => ({ ...e, i })));
+    const peers = region.flatMap((i) => intervals(i).filter(p => !p.emg || p.emg.lane === "muscle").map((e) => ({ ...e, i })));
     for (const e of local) {
       const left = Math.max(e.start, start),
         right = Math.min(e.end, end);
@@ -99,8 +113,9 @@ export function jointEvidence(record, byLead, ch, start, end) {
           .sort((x, y) => x - y);
         const n = values.length;
         const spatial = n ? (values[(n - 1) >> 1] + values[n >> 1]) / 2 : null;
+        const ref = referenceLead(record, type === "blink" ? "EOG" : "EMG", (origin+a)/fs, (origin+b)/fs);
         const reference =
-          ref < 0 || !usable(ref) ? null : { index: ref, name: names[ref], r: r(ref) };
+          ref < 0 ? null : { index: ref, name: names[ref], r: r(ref) };
         const refR = reference?.r;
         const strongRef =
           Number.isFinite(refR) &&
@@ -109,8 +124,12 @@ export function jointEvidence(record, byLead, ch, start, end) {
         const strongEye = type === "blink" && strongRef && e.ocular?.paired && e.ocular.fdi > 0;
         const supported =
           strongRef ||
-          (spatial >= 0.65 &&
+          (spatial >= (type === "muscle" && edge ? musclePairR : 0.65) &&
             !(Number.isFinite(refR) && Math.abs(refR) < 0.25));
+        const pairedMuscle = type === "muscle" && !!edge && e.emg?.lane === "muscle" &&
+          spatial >= musclePairR && spatial < 0.99999 && supported;
+        const needsReference = e.persistent && !strongRef &&
+          !(type === "blink" ? e.ocular?.supported && spatial >= 0.65 : pairedMuscle);
         rows.push({
           start: from,
           end: to,
@@ -122,11 +141,11 @@ export function jointEvidence(record, byLead, ch, start, end) {
           reference,
           ocular: e.ocular,
           emg: e.emg,
-          needsReference: e.persistent && !strongRef,
+          needsReference, pairedMuscle,
           strongEye: !!strongEye,
           localRisk: level,
-          supported: (level === 0 || (level === 1 && !!strongEye)) &&
-            supported && (!e.persistent || strongRef) && e.ocular?.supported !== false &&
+          supported: (level === 0 || (level === 1 && (!!strongEye || pairedMuscle))) &&
+            supported && !needsReference && e.ocular?.supported !== false &&
             (!e.emg || e.emg.lane === "muscle"),
         });
       }

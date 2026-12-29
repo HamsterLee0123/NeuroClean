@@ -3,7 +3,7 @@ import { muscleLane } from "./muscle.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import { positions } from "./electrodes.js";
 import { electrodeLayout, firstEndingAfter } from "./detector.js";
-import { trace, correlation } from "./joint.js";
+import { trace, correlation, referenceLead } from "./joint.js";
 import { zeroPhase } from "./artifacts.js";
 import { checkECG } from "./cardiac.js";
 import { resample, spectrum, bandPeak, bands } from "./preservation.js";
@@ -36,7 +36,7 @@ export const labelOf = (e) =>
 
 function reviewMuscle(record, layout, byLead, events) {
   const { channels, fs, types } = record;
-  const ref = types.indexOf("EMG");
+
   const local = byLead.map((list) => list.filter((e) => e.type === "muscle"));
   local.forEach((list, i) => {
     const edge = /^(FP[12]|AF[78]|F[78]|FT[78]|T[78])$/.test(layout[i]?.id);
@@ -45,7 +45,8 @@ function reviewMuscle(record, layout, byLead, events) {
       const center = (e.start + e.end) / 2;
       const a = Math.max(0, Math.round((center - 0.5) * fs)),
         b = Math.round((center + 0.5) * fs);
-      if (ref >= 0 && usable(record, ref, a, b)) {
+      const ref = referenceLead(record, "EMG", a/fs, b/fs);
+      if (ref >= 0) {
         const envelope = (j) => trace(channels[j].subarray(a, b), fs, "muscle");
         m.r = corr(envelope(i), envelope(ref));
       }
@@ -96,7 +97,7 @@ export function muscleText(m) {
   return [
     threshold,
     m.edge ? "额颞边缘导联" : "无边缘位置支持",
-    m.burst ? "短时增强" : "未满足爆发条件",
+    m.burst ? "短时增强" : m.sustained ? "连续宽频增强" : "未满足爆发条件",
     m.broad ? "宽频分布" : "宽频证据不足",
     m.r == null ? "无有效 EMG 参考" : "EMG 包络 r " + fmt(m.r),
     m.peak ? "稳定峰约 " + m.peak + " Hz，优先保留" : null,
@@ -130,7 +131,7 @@ export function muscleEstimate(x, fs, center) {
 export function reviewSpatial(record, byLead, events) {
   const { channels, fs, types } = record;
   const layout = electrodeLayout(record);
-  const ref = types.indexOf("EOG");
+
   const local = byLead.map((list) => list.filter((e) => e.type === "blink"));
   const batches = new Map();
   function add(e, i) {
@@ -173,8 +174,9 @@ export function reviewSpatial(record, byLead, events) {
         fp.slice(k + 1).some((j) => corr(get(i), get(j)) >= 0.65),
       );
       const targets = ch < 0 ? hits : [ch];
+      const ref = referenceLead(record, "EOG", a/fs, b/fs);
       const refs =
-        ref < 0 || !usable(record, ref, a, b)
+        ref < 0
           ? []
           : targets
               .map((i) => corr(get(i), get(ref)))

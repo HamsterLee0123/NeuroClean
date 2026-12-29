@@ -694,7 +694,7 @@ export function openLab(
           el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
         if (warning && !inject)
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
-            "%，仅定位超过本路背景阈值的高频候选。请核查持续高频来源。";
+            "%，同时筛查短时爆发和连续宽频活动。请核查持续高频来源。";
         el("actions").hidden = inject || e?.score == null;
         el("write").hidden = !onConfirm || inject || e?.score == null;
         if (!el("write").hidden) {

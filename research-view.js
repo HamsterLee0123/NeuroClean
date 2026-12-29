@@ -85,7 +85,29 @@ export function setupResearch(download) {
     }),
   );
 
+  table("coverage", ["旧留出组", "有改动的窗", "通过 / 试算子段", "改动采样值"], [
+    ["BLINK · 眨眼", "9 / 47", "10 / 27", "383 / 188,000"],
+    ["BREAD · 咬牙", "7 / 20", "18 / 39", "4,827 / 1,310,720"],
+    ["BREAD · 静息", "0 / 20", "未试算", "0 / 1,310,720"],
+  ]);
+  table("controls", ["已知参考", "原始", "带通", "CNN-T", "CNN-F", "TCN 门控 F"], [
+    ["无添加", "0", "0.397", "0.024", "0.025", "0"],
+    ["眼电 0 dB", "1", "0.966", "0.989", "0.989", "0.994"],
+    ["肌电 0 dB", "1", "0.740", "0.989", "0.987", "1"],
+  ]);
+  table("external", ["PURSUE", "眼电 |r|", "ERP 改变量 (μV)", "改动占比"], [
+    ["原始", "0.435", "0", "0%"],
+    ["带通", "0.461", "26.511", "100%"],
+    ["MNE ICA", "0.169", "19.531", "100%"],
+    ["CNN-T", "0.384", "0.494", "99.90%"],
+    ["CNN-F", "0.386", "0.345", "99.91%"],
+    ["选择性 CNN-F", "0.435", "0", "0.12%"],
+    ["NC-auto-2.4", "0.435", "0", "0.09%"],
+    ["移除 EOG 参考", "0.435", "0", "0%"],
+  ]);
   const { pooled, matched } = sleepReal;
+  const n3 = sleepReal.stages.indexOf("N3");
+  const recall = v => (100*v.confusion[n3][n3]/v.confusion[n3].reduce((s,x)=>s+x,0)).toFixed(1)+"%";
   const groups = [
     ["原始输入", pooled.raw],
     ["CNN-T", pooled.real_T, matched.real_T],
@@ -120,13 +142,14 @@ export function setupResearch(download) {
     "，不能据此判定 F 更好。样本量小，未做独立队列验证。";
   table(
     "sleep",
-    ["方法", "准确率", "Macro-F1", "Cohen κ"],
+    ["方法", "准确率", "Macro-F1", "Cohen κ", "N3 召回率"],
     groups.flatMap(([name, ...scores]) =>
       scores.map((v, i) => [
         name + (scores.length === 1 ? "" : i ? " · 重训" : " · 固定"),
         fmt(v.accuracy),
         fmt(v.macroF1),
         fmt(v.kappa),
+        recall(v),
       ]),
     ),
   );

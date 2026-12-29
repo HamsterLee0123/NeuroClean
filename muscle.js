@@ -63,23 +63,24 @@ export function measureMuscle(raw, fs, { energy, base, threshold }, hits) {
     const burst =
       threshold != null && level > threshold && e.end - e.start <= 2;
     const mid = Math.round((a + b) / 2);
-    let peak = 0,
+    let sustained = false, peak = 0,
       broad = false;
     if (raw.length >= 2 * n) {
       const at = (j) => shape(raw.subarray(j, j + n), fs);
       const start = Math.max(0, Math.min(raw.length - 2 * n, mid - n));
       const left = at(start),
         right = at(start + n);
+      sustained = level >= 10 && b - a >= 0.95 * fs && left.broad && right.broad;
       if (left.peak && right.peak && Math.abs(left.peak - right.peak) <= 2)
         peak = (left.peak + right.peak) / 2;
       broad = at(Math.max(0, Math.min(raw.length - n, mid - (n >> 1)))).broad;
     }
-    e.emg = { base, level, threshold, burst, broad, peak };
+    e.emg = { base, level, threshold, burst, sustained, broad, peak };
   }
 }
 
-export function muscleLane({ peak, burst, broad, edge, r }) {
+export function muscleLane({ peak, burst, sustained, broad, edge, r }) {
   if (peak) return "protect";
   const supported = r >= 0.65 || (edge && (r == null || r >= 0.25));
-  return burst && broad && supported ? "muscle" : "high";
+  return (burst || sustained) && broad && supported ? "muscle" : "high";
 }

@@ -41,7 +41,22 @@ export function scanChannel(raw, fs) {
       events.length = eyeCount;
       collect("muscle", baseline.threshold);
     }
-    measureMuscle(raw, fs, baseline, events.slice(eyeCount));
+    // Long alarms can contain genuine sustained muscle activity. Assess each
+    // second separately, retaining the original above-background bursts.
+    const bursts = events.slice(eyeCount);
+    measureMuscle(raw, fs, baseline, bursts);
+    if (saturated) {
+      for (let i = 0; i + 8 <= windows.length; i += 8) {
+        const block = windows.slice(i, i + 8);
+        const start = block[0].start, end = block[7].end;
+        if (bursts.some(e => e.start < end && e.end > start)) continue;
+        const scores = block.map(w => score(w.features, realDetector.muscle.weights));
+        if (scores.some(v => v < 0.5)) continue;
+        const e = { type: "muscle", start, end, confidence: Math.max(...scores) };
+        measureMuscle(raw, fs, baseline, [e]);
+        if (e.emg.sustained) events.push(e);
+      }
+    }
   }
   return {
     events: events.sort((a,b) => a.start - b.start),

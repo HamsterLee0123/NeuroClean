@@ -105,3 +105,29 @@ test("large ocular marks need independent EOG, frontal support and no protected 
     ),
   );
 });
+
+import { referenceLead } from "../joint.js";
+import { localChanges } from "../auto-clean.js";
+import { stft } from "../rhythm.js";
+
+test("blink reference uses channel metadata and local integrity, not largest correlation", () => {
+  const r = record(
+    ["Fp1", "HEOG R", "VEOG L"],
+    [wave, wave.slice(), wave.slice()],
+  );
+  assert.equal(referenceLead(r, "EOG", 1, 2), 2);
+  r.qc[2].localQC = [{ start: 1, end: 2, level: 4 }];
+  assert.equal(referenceLead(r, "EOG", 1, 2), 1);
+  assert.equal(referenceLead(r, "EOG", 2, 3), 2);
+});
+
+test("one second power checks expose brief loss and preserve the input frames", () => {
+  const x = Float64Array.from({ length: 800 }, (_, i) =>
+    Math.sin((i * 2 * Math.PI * 12) / 100),
+  );
+  const y = x.map((v, i) => (i >= 300 && i < 400 ? v / 2 : v));
+  const before = stft(x);
+  const local = localChanges(before, stft(y));
+  assert.ok(local.Sigma.min < -6 && local.Alpha.min < -6);
+  assert.equal(localChanges(before, before).Beta.max, 0);
+});

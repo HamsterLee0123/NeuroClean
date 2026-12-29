@@ -1,7 +1,7 @@
 import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
-import { jointEvidence, correlation, trace } from "./joint.js";
-import { rhythms } from "./rhythm.js";
+import { musclePairR, jointEvidence, correlation, trace } from "./joint.js";
+import { rhythms, stft } from "./rhythm.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import {
   bands,
@@ -16,7 +16,7 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-2.3",
+  id: "NC-auto-2.4",
   localPolicy,
   tcnScope: "candidate-windows",
   strengths: [25, 50, 75, 100],
@@ -33,11 +33,14 @@ const policy = {
   cnnHz: 100,
   localThreshold: 0.5,
   persistentFraction: 0.8,
+  sustainedMinUv: 10,
   maxPeerShift: 0.25,
+  musclePairR,
   spatialR: 0.65,
   referenceVeto: 0.25,
   taperMs: 50,
   maxChangeDb: 3,
+  localBands: { Alpha: [8, 13], Sigma: [11, 16], Beta: [13, 30], lowGamma: [30, 45] },
   maxPeakRatio: 1.2,
   bandsHz: bands,
   contextSec: 8,
@@ -151,9 +154,31 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
   return { before, after, reduction, reference, maxPeerShift, highChange, failed };
 }
 
-function contextCheck(x, y, originalRhythms) {
+// Check the worst one-second change instead of averaging away a short loss.
+// Low gamma attenuation is reported separately because it can include EMG.
+export function localChanges(before, after) {
+  const changes = {};
+  for (const [band, [lo, hi]] of Object.entries(policy.localBands)) {
+    const power = p => p.slice(lo-1, hi-1).reduce((a,b) => a+b, 0);
+    let min = 0, max = 0;
+    for (let i=0; i<before.length; i++) {
+      const db = 10 * Math.log10((power(after[i])+1e-10)/(power(before[i])+1e-10));
+      min = Math.min(min, db);
+      max = Math.max(max, db);
+    }
+    changes[band] = {min, max};
+  }
+  return changes;
+}
+
+function contextCheck(x, y, originalRhythms, frames) {
   const guard = riskCheck(x, y);
-  const candidates = rhythms(y);
+  const next = stft(y);
+  guard.local = localChanges(frames, next);
+  for (const [band, {min, max}] of Object.entries(guard.local))
+    if (max > policy.maxChangeDb || (band !== "lowGamma" && min < -policy.maxChangeDb))
+      guard.failed.push("local" + band);
+  const candidates = rhythms(y, next);
   for (const r of originalRhythms) {
     const match = candidates.find(
       (t) => t.type === r.type && t.a < r.b && t.b > r.a,
@@ -194,7 +219,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   for (const e of rows) {
     const { localRisk: level, strongEye } = e;
     if (level) e.quality = qcLabels[level];
-    if (level > 1 || (level === 1 && !strongEye)) e.reason = "localQC";
+    if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
     else if (e.emg?.lane === "protect") e.reason = "protectedPeak";
     else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
     else if (e.needsReference) e.reason = "persistent";
@@ -210,7 +235,8 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
 
   const analysis = centered(slice);
   const input = resample(analysis, fs);
-  const candidates = rows.every((e) => e.reason) ? [] : rhythms(input);
+  const framesBefore = rows.every(e => e.reason) ? [] : stft(input);
+  const candidates = framesBefore.length ? rhythms(input, framesBefore) : [];
   // Use the nearest 2 s window for each local mark, never the whole bin as a mask.
   const split = [];
   for (const e of rows) {
@@ -282,7 +308,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 });
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
   const view = out.subarray(base, base + n);
-  const context = { base, input, candidates, view, group, accepted: [] };
+  const context = { base, input, candidates, framesBefore, view, group, accepted: [] };
   // Keep only contexts that a later write can still affect.
   while (recent.length && recent[0].base + n <= Math.round(from * fs))
     recent.shift();
@@ -326,10 +352,11 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
           const guard = contextCheck(
             c.input,
             resample(centered(c.view), fs),
-            c.candidates,
+            c.candidates, c.framesBefore,
           );
           if (c === context) {
             attempt.db = guard.db;
+            attempt.local = guard.local;
             attempt.newPeaks = guard.newPeaks;
             attempt.failed.push(...guard.failed);
           } else if (guard.failed.length) attempt.failed.push("neighbor");
@@ -403,8 +430,6 @@ export async function autoClean(record, scan, progress, yieldPage) {
       flags.push("全程局部质检未通过 · " + [...new Set(blocked.map(q => q.reason))].join("、"));
     if (fs < 125 || seconds < 8) flags.push("需至少 125 Hz、8 秒");
     const persistent = scan.warnings.some(w => w.channel === ch);
-    if (persistent && !types.includes("EMG") && !types.includes("EOG"))
-      flags.push("持续高频且无独立参考");
     if (!flags.length) return list.map(e => ({...e, persistent}));
     log.skipped.push({ ch, flags });
     return [];
@@ -484,6 +509,22 @@ export async function autoClean(record, scan, progress, yieldPage) {
       );
     }
   }
+  const rows = log.groups.flatMap(g => g.rows);
+  const tally = keys => {
+    const result = {};
+    for (const k of keys) result[k] = (result[k] || 0) + 1;
+    return result;
+  };
+  log.funnel = {
+    eeg: types.filter(t => t === "EEG").length,
+    skipped: log.skipped.length,
+    noMarks: eligible.filter(ch => !byLead[ch].length).length,
+    decisions: tally(rows.map(e => e.reason)),
+    trials: rows.filter(e => e.attempts).length,
+    failedChecks: tally(rows.filter(e => e.reason === "rollback").flatMap(e =>
+      [...new Set(e.attempts.flatMap(a => a.failed))])),
+    changedFraction: log.changed / (channels[0].length * types.filter(t => t === "EEG").length),
+  };
   progress(1);
   const metrics = calculateMetrics(record, clean);
   metrics.seconds = (performance.now() - started) / 1000;

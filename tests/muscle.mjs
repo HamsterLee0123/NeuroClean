@@ -80,7 +80,7 @@ test("a stable 38 Hz peak is protected even with high amplitude", async () => {
   );
   assert.deepEqual(clean, record.channels);
 });
-test("persistent alarm retains above-background bursts but needs an independent reference", async () => {
+test("persistent high frequency does not veto a lead and identical signals are not independent evidence", async () => {
   const { record, scan } = setup(["T7", "FT7"], burst(32));
   assert.equal(scan.warnings.length, 2);
   assert.ok(
@@ -89,7 +89,9 @@ test("persistent alarm retains above-background bursts but needs an independent 
     ),
   );
   const { clean, log } = await autoClean(record, scan, () => {});
-  assert.equal(log.skipped.length, 2);
+  assert.equal(log.skipped.length, 0);
+  assert.ok(log.groups.length);
+  assert.equal(log.funnel.trials, 0);
   assert.deepEqual(clean, record.channels);
 });
 test("on real S001R02 Fc5 the full-window CNN candidates differ from each other and from the untouched preview", async () => {
@@ -105,4 +107,39 @@ test("on real S001R02 Fc5 the full-window CNN candidates differ from each other 
   assert.ok(Math.abs(rms(x, waves[2]) - 1.107517) < 1e-5);
   assert.ok(Math.abs(rms(x, waves[3]) - 1.204589) < 1e-5);
   assert.ok(rms(waves[2], waves[3]) > 0.7);
+});
+
+test("a continuous high alarm cannot hide a separate bilateral blink", async () => {
+  const { record, scan } = setup(["Fp1", "Fp2"], burst(32));
+  const mark = { type: "blink", start: 2, end: 2.25, confidence: 0.98 };
+  scan.byLead.forEach((list) => list.unshift({ ...mark }));
+  const { log } = await autoClean(record, scan, () => {});
+  assert.equal(log.skipped.length, 0);
+  const eyes = log.groups
+    .flatMap((g) => g.rows)
+    .filter((e) => e.type === "blink");
+  assert.equal(eyes.length, 2);
+  assert.ok(eyes.every((e) => !e.needsReference));
+  assert.equal(
+    Object.values(log.funnel.decisions).reduce((a, b) => a + b, 0),
+    log.groups.flatMap((g) => g.rows).length,
+  );
+  assert.equal(
+    log.funnel.changedFraction,
+    log.changed / (2 * record.channels[0].length),
+  );
+});
+
+test("sustained broadband candidates can surface without a local RMS burst", () => {
+  const x = Float32Array.from({ length: fs * 8 }, (_, i) =>
+    [26, 30, 34, 38, 44, 54, 66, 74].reduce(
+      (s, h) => s + 16 * Math.sin((2 * Math.PI * h * i) / fs),
+      0,
+    ),
+  );
+  const { events, muscleWarning } = scanChannel(x, fs);
+  assert.ok(muscleWarning >= 0.8);
+  assert.ok(
+    events.some((e) => e.emg?.sustained && !e.emg.burst && !e.emg.peak),
+  );
 });

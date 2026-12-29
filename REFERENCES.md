@@ -133,3 +133,10 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 
 - [Pyodide 0.27.7](https://github.com/pyodide/pyodide/releases/tag/0.27.7) 在浏览器 Web Worker 中运行 Python。运行库及依赖从版本固定的 [jsDelivr 目录](https://cdn.jsdelivr.net/pyodide/v0.27.7/full/) 按需载入。
 - Gramfort et al. [MEG and EEG data analysis with MNE-Python](https://doi.org/10.3389/fnins.2013.00267). Frontiers in Neuroscience, 2013. 这里实际调用 MNE 1.8 的 [BrainVision 读取](https://mne.tools/1.8/generated/mne.io.read_raw_brainvision.html)、[ICA](https://mne.tools/1.8/generated/mne.preprocessing.ICA.html)、[Epochs](https://mne.tools/1.8/generated/mne.Epochs.html) 和 [Morlet 变换](https://mne.tools/1.8/generated/mne.time_frequency.tfr_array_morlet.html)。网页的预设频率、窗长与基线属于项目选项，需按实验设计核对。
+
+## NC-auto-2.4 补充对照
+
+- Zhang et al. [EEGdenoiseNet](https://doi.org/10.1088/1741-2552/ac2bf8). 仅用于当前模型的已知参考短窗测试。预训练 TCN 数据可能重叠。
+- Couperus, Bukach & Reed (2025). [PURSUE N170 Face Perception，OpenNeuro ds007096 v1.0.0](https://doi.org/10.18112/openneuro.ds007096.v1.0.0)，CC0。三名参与者用于独立多导联流程检查。
+- Bailey et al. (2025). [EEG is better when cleaning effectively targets artifacts](https://doi.org/10.1016/j.clinph.2025.2111378). 针对眼动成分时段和肌电成分频率清理，关注任务效应与定位偏差。NeuroClean 采用传感器时间段门控，不能据此继承论文效果。与 [2] PyLossless 的区别在于自动回退和局部改写。两者均为方法学参照，本次实际多导联对照为 MNE FastICA。
+- [MNE-Python ICA API](https://mne.tools/stable/generated/mne.preprocessing.ICA.html) · [Sleep-EDF Expanded](https://physionet.org/content/sleep-edfx/).
