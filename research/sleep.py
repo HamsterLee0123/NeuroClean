@@ -62,11 +62,12 @@ def denoise(x, model):
     return x-(r[:,:-1,100:]+r[:,1:,:100]).reshape(x.shape).numpy()
 
 
-def epochs(root, subject):
+def epochs(root, subject, channel="EEG Fpz-Cz"):
     def file(suffix):
         return next((root/'sleep-cassette').glob(f'SC40{subject}1*-{suffix}.edf'))
     with pyedflib.EdfReader(str(file('PSG'))) as rec:
-        i = rec.getSignalLabels().index('EEG Fpz-Cz')
+        i = rec.getSignalLabels().index(channel)
+        assert rec.getPhysicalDimension(i) == 'uV'
         assert rec.getSampleFrequency(i) == 100
         start = rec.getStartdatetime()
         signal = rec.readSignal(i).astype('float32')

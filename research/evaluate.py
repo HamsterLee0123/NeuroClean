@@ -113,30 +113,67 @@ def controls(root):
             print(json.dumps(row, allow_nan=False), flush=True)
 
 
-def external(root, study=False, full=False):
+def order_pursue(raw):
+    # Normalize known labels, then order by channel type for the ICA comparator.
+    names = {s.strip().upper(): s for s in raw.ch_names}
+    refs = ["HEOG R", "HEOG L", "VEOG L"]
+    required = refs + ["FP1", "FP2", "PO7", "PO8"]
+    if len(names) != 32 or not set(required).issubset(names):
+        raise ValueError("Missing or ambiguous PURSUE channel labels")
+    raw.rename_channels({names[k]: k for k in required})
+    raw.reorder_channels([s for s in raw.ch_names if s not in refs] + refs)
+
+
+def external(root, study=False, full=False, local=False):
     import mne
     from mne.preprocessing import ICA
 
     mne.set_log_level("ERROR")
     subjects = ["1005", "1006", "1007"] if study else ["1001", "1002", "1004"]
+    if local:
+        from local_study import run_local
+
+        subjects = ["1008", "1009", "1010", "1011", "1013"]
     for sid in subjects:
         file = root / (sid + "_eeg.set")
         raw = mne.io.read_raw_eeglab(file, preload=True)
         fs = int(raw.info["sfreq"])
         assert fs == 500 and len(raw.ch_names) == 32
+        order_pursue(raw)
         names = raw.ch_names
-        assert [s.upper() for s in names[29:]] == ["HEOG R", "HEOG L", "VEOG L"]
         with open(root / (sid + "_events.tsv")) as source:
             events = [
                 (int(e["sample"]), int(e["value"]))
                 for e in csv.DictReader(source, delimiter="\t")
                 if e["value"].isdigit() and 1 <= int(e["value"]) <= 180
             ]
+        if local:
+            assert sorted(c for _, c in events[:10]) == [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                101,
+                102,
+                103,
+                104,
+            ]
+            events = events[10:]
+            assert sorted(c for _, c in events) == sorted(
+                (list(range(1, 81)) + list(range(101, 181))) * 2
+            )
         if full:
             # PO7/8 only, full recordings. No spatial methods on a two-lead subset.
             roi = ["PO7", "PO8"]
-            signal = (raw.get_data(picks=roi) * 1e6).astype("f4")
-            ys, _ = run(signal, fs, roi, batch="erp", study=True)
+            picks = roi + names[29:] if local else roi
+            signal = (raw.get_data(picks=picks) * 1e6).astype("f4")
+            if local:
+                results, _ = run_local(signal, fs, names=picks)
+                ys = {k: v[:2] for k, v in dict(raw=signal, **results).items()}
+            else:
+                ys, _ = run(signal, fs, roi, batch="erp", study=True)
             records = {}
             # Post-hoc sensitivity check: use a shared low-pass for peak timing.
             low = butter(4, 30, fs=fs, output="sos")
@@ -213,14 +250,18 @@ def external(root, study=False, full=False):
             else eeg
         )
         ms = (perf_counter() - begin) * 1000
-        ys, meta = run(x, fs, names, study=study)
-        no_ref, off = run(eeg, fs, names[:29])
-        ys["NC-noEOG"] = no_ref["NC"]
+        if local:
+            results, meta = run_local(x, fs, names=names)
+            ys = dict(raw=x, **results)
+        else:
+            ys, meta = run(x, fs, names, study=study)
+            no_ref, off = run(eeg, fs, names[:29])
+            ys["NC-noEOG"] = no_ref["NC"]
+            meta["ms"].update({"NC-noEOG": off["ms"]["NC"], "ICA": ms})
+            meta["withoutEOG"] = off["funnel"]
         ys["ICA"] = cleaned
-        meta["ms"].update({"NC-noEOG": off["ms"]["NC"], "ICA": ms})
         meta.update(
             firstFitIterations=initial_iterations,
-            withoutEOG=off["funnel"],
             icaCount=len(ica.exclude),
             icaIterations=int(ica.n_iter_),
         )
@@ -228,7 +269,16 @@ def external(root, study=False, full=False):
         sos = butter(4, [1, 10], fs=fs, btype="bandpass", output="sos")
         for label, y in ys.items():
             z = y[:29]
-            low = sosfiltfilt(sos, np.vstack((z[0], z[16], x[-1])))
+            low = sosfiltfilt(
+                sos,
+                np.vstack(
+                    (
+                        z[names.index("FP1")],
+                        z[names.index("FP2")],
+                        x[names.index("VEOG L")],
+                    )
+                ),
+            )
             metrics[label] = dict(
                 erpRms=rms(erp(z) - erp(eeg)).mean(),
                 changed=float(np.mean(z != eeg)),
@@ -257,6 +307,8 @@ def external(root, study=False, full=False):
 if __name__ == "__main__":
     {
         "external": external,
+        "eye": lambda root: external(root, local=True),
+        "eye-erp": lambda root: external(root, full=True, local=True),
         "controls": controls,
         "external-mix": lambda root: external(root, True),
         "erp": lambda root: external(root, True, True),

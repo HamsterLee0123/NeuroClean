@@ -1,3 +1,4 @@
+import { eyePreview } from "./eye-view.js";
 import { mix } from "./model/mix.js";
 import { curves } from "./model/mix-curves.js";
 import { reviewSpatial, showEvidence, ocularText, muscleText } from "./spatial.js";
@@ -387,6 +388,11 @@ export function openLab(
             return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
           }).join("") + "</tr>";
         }).join("") + "</tbody></table>";
+      // This arm uses the synchronized native recording, never the injected pulse.
+      document.getElementById("eye-range").hidden=inject;
+      document.getElementById("eye-live").hidden=inject;
+      document.getElementById("eye-skip").hidden=!inject;
+      const eyeReport=inject?null:eyePreview(record,ch,first,download);
       const overlaps = (local, group) =>
         local.type === (group.type === "blink" ? "疑似眼电" : "疑似肌电") &&
         Math.round((start + local.start) * fs) <= Math.round(group.peak * fs) &&
@@ -921,6 +927,7 @@ export function openLab(
           refPower,
           peakNote,
           selective: selective.report,
+          experimentalEye: eyeReport,
           channelQuality: record.qc?.[ch] ?? null,
           references,
           bands,

@@ -3764,3 +3764,13 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 .mix-results > div {min-width:0}
 #lab-curve svg {width:100%;display:block;font:12px var(--mono);fill:var(--muted)}
 @media(max-width: 960px){.mix-results {grid-template-columns:100%;gap:4px}}
+
+#eye-wave svg {display:block;width:100%;height:94px;background:var(--subtle)}
+#eye-strip {display:grid;grid-template-columns:repeat(32,1fr);gap:1px;margin:7px 0 12px}
+#eye-strip button {background:#dedcee;min-width:0;padding:0;height:28px;border-radius:2px}
+#eye-strip button[data-reason="try"] {background:#078577}
+#eye-strip button[data-reason="rollback"] {background:#c53560}
+#eye-strip button:is([data-reason="unsupported"],[data-reason="conflict"],[data-reason="quality"]) {background:#e6aa48}
+#eye-strip button[aria-pressed="true"] {outline:2px solid #362669;outline-offset:2px;z-index:1}
+#eye-detail {background:var(--subtle);border-radius:7px;padding:12px;overflow-wrap:anywhere}
+#eye-panel .lab-title {flex-wrap:wrap}

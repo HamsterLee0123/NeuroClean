@@ -676,6 +676,7 @@
         <div id="lab-results" hidden>
           <div class="jump-links" role="group" aria-label="实验室分区">
             <button data-jump="review-section">波形复核</button>
+            <button data-jump="eye-panel">眼电实验</button>
             <button data-jump="lab-models">模型对比</button>
             <button data-jump="gate-panel">门控研究</button>
             <button id="downstream">下游验证 ↗</button>
@@ -744,6 +745,29 @@
               </div>
             </article>
           </div>
+          <article class="card lab-scores" id="eye-panel">
+            <div class="lab-title"><h3>眼电选择性清洗 · NC-Eye-1</h3><span id="eye-range"></span></div>
+            <p id="eye-skip" hidden>额外注入模式下不运行实录分支。切回原始输入，再运行对照。</p>
+            <div id="eye-live">
+              <p>每 0.25 秒定位一次，结合额前导联与生理参考。预测分支只校正疑似眼电，肌电冲突时保留。全窗对照不设门控。均不写回工作台。</p>
+              <small class="gate-caution">仅供研究 · 不建议用于睡眠分期或临床处理。Sleep-EDF 小样本中，即使使用水平 EOG 和护栏，N3 召回率仍从 74% 降至 53%。</small>
+              <div class="gate-options">
+                <label>查看差值 <select id="eye-arm">
+                  <option value="guarded">预测位置 + 护栏</option>
+                  <option value="predicted">按预测位置</option>
+                  <option value="full">全窗 CNN-F</option>
+                </select></label><span id="eye-amount"></span>
+              </div>
+              <div id="eye-wave"></div>
+              <div id="eye-strip" role="group" aria-label="护栏分支逐格决策"></div>
+              <p id="eye-summary"></p>
+              <small>决策条固定显示护栏结果。绿色为局部校正，红色为回退，黄色为待查，灰色为保留。点击色块查看依据。</small>
+              <p id="eye-detail" aria-live="polite"></p>
+              <div class="lab-title"><small>两项分数均未校准。改动量不能证明去噪效果。</small>
+                <div><button class="text-btn" id="eye-export">下载决策 JSON</button> <button class="text-btn" id="eye-csv">导出四列波形 CSV</button></div>
+              </div>
+            </div>
+          </article>
           <article class="card lab-scores" id="lab-models">
             <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
             <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
@@ -932,7 +956,7 @@
       <section id="guide-page" class="page" hidden>
         <div class="guides" id="guides"></div>
         <details id="research-page" class="card guide-card">
-          <summary>机器学习方法与研究结果 <span>NC-Real-1 · NC-Mix-1</span></summary>
+          <summary>机器学习方法与研究结果 <span>含 NC-Eye-1 实验</span></summary>
           <div class="jump-links" role="group" aria-label="研究分区">
             <button data-jump="study-methods">算法与公式</button>
             <button data-jump="model-table">留出测试</button>
@@ -1001,6 +1025,17 @@
               <p>PURSUE 独立任务实录含 29 路 EEG 和 3 路 EOG，3 人中仅 1 人有自动改动，另外两人保留输入。表中为每人 64 秒的等权平均。眼电相关取额极与垂直眼电的低频绝对相关。ERP 改变量取 PO7/PO8 刺激锁定平均波形与原始波形的 RMS 差。ICA 有两人首次未收敛，改用 12 个成分重试。同步和波形变化只能提示风险，不能证明神经来源。</p>
               <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/auto-validation.md" target="_blank" rel="noopener">查看对照方法、阈值与局限 ↗</a>
             </details>
+            <h3>NC-Eye-1 · 眼电选择性清洗实验</h3>
+            <p>检测器使用 12 项局部和全窗特征，输入 16 个隐藏单元的多层感知机。每 2 秒输出 8 格判断。验证集选出的眼电、肌电阈值为 0.41、0.53。神经网络估计待移除的成分，掩码决定修改范围。</p>
+            <code>ŷ = x − m × CNN(x)<br>L = MSE(ŷ, y) + 0.05 × L<sub>band</sub> + λ × mean(((1 − m) × CNN(x))²)</code>
+            <p>训练目标包含污染区外的恒等约束。验证集在 λ = 0.25、1 中选中 1。实录需要眼电参考或额前同步支持。护栏检查 1 秒短窗内 Alpha、Sigma、Beta、30–45 Hz 的变化，任一超过 ±3 dB 时回退对应 2 秒。Delta 没有直接受到该护栏保护。</p>
+            <p>局部 0 dB 眼电的逐格精确率 56.0%，召回率 77.8%，F1 为 0.651。无添加时 6.35% 的格子被标记为眼电。已知污染位置仅用于受控实验，实录没有真值。</p>
+            <div class="lab-overflow"><table><thead><tr><th>处理方式</th><th>局部注入 RRMSE ↓</th><th>区外改动 RMS ↓</th><th>无添加 RRMSE ↓</th></tr></thead>
+              <tbody><tr><th>输入</th><td>0.664</td><td>0 µV</td><td>0</td></tr><tr><th>全窗</th><td>0.368</td><td>2.44 µV</td><td>0.069</td></tr>
+              <tr><th>已知位置</th><td>0.349</td><td>0 µV</td><td>0</td></tr><tr><th>预测位置</th><td>0.402</td><td>2.03 µV</td><td>0.016</td></tr>
+              <tr><th>预测 + 护栏</th><td>0.402</td><td>2.03 µV</td><td>0.016</td></tr></tbody></table></div>
+            <p>另取 PURSUE 5 人测试，额极眼电相关均值从 0.701 降至 0.238，加入护栏后为 0.583，MNE ICA 为 0.221。相关降低不能直接证明神经保真。Sleep-EDF 10 人各 50 段的同步 EOG 对照中，加护栏后 N3 Delta 平均降低 1.06 dB。工作台仍沿用原权重。</p>
+            <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/eye.md" target="_blank" rel="noopener">查看实验细节、逐人结果与置信区间 ↗</a>
             <h3>NC-Mix-1 · 混合训练与保真风险</h3>
             <p>在另取的 128 对 EEGdenoiseNet 留出片段上，0 dB 眼电的 CNN-F 全窗 RRMSE 从 0.979 降至 0.416，肌电从 0.986 降至 0.911，仍高于带通的 0.774。无添加时从 0.023 升至 0.145。已知眼电污染位置时，只修改该区域可把局部注入实验的全窗 RRMSE 从 0.557 降至 0.428。实际数据没有这种位置真值。</p>
             <p>另取 PURSUE 3 人各 64 秒，全窗混合训练 CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。这两项都不能证明神经保真。实验权重暂不用于智能清洗。</p>
