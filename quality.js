@@ -83,11 +83,71 @@ export function addEvent(events, onset, label, source, duration = 0) {
     throw Error("事件超过 10 万条，请分段或检查触发通道。");
   events.push({ onset, duration, label: String(label), source });
 }
-function quality(x, fs, rail) {
+export const localPolicy = {
+  hopSec: 0.25, flatUv: 0.1, largeUv: 500, extremeUv: 1000, plateauSec: 0.02,
+};
+export const qcLabels = ["", "局部大振幅", "局部振幅过大", "疑似削顶", "疑似平直", "触及量程"];
+
+// Half-overlapping windows. Keep the higher risk in the overlap and
+// preserve original risk flags if ECG regression has changed the signal.
+function localQuality(x, fs, railBlocks, original) {
+  const p = localPolicy, hop = Math.round(fs * p.hopSec);
+  const bins = new Uint8Array(Math.ceil(x.length / hop));
+  for (const { start, end, level } of original ?? [])
+    bins.fill(level, Math.round(start * fs / hop), Math.round(end * fs / hop));
+  for (let i = 0; i < bins.length - 1; i++) {
+    const end = Math.min(x.length, (i + 2) * hop);
+    const first = i * hop;
+    let min = Infinity, max = -Infinity, run = 0, low = 0, high = 0;
+    for (let k = first; k < end; k++) {
+      const v = x[k];
+      run = k > first && v === x[k - 1] ? run + 1 : 1;
+      if (v <= min) {
+        low = v < min ? 1 : Math.max(low, run);
+        min = v;
+      }
+      if (v >= max) {
+        high = v > max ? 1 : Math.max(high, run);
+        max = v;
+      }
+    }
+    const range = max - min;
+    const level = railBlocks?.has(i) || railBlocks?.has(i + 1) ? 5
+      : range < p.flatUv ? 4
+      : Math.max(low, high) >= Math.max(4, fs * p.plateauSec) ? 3
+      : range > p.extremeUv ? 2 : range > p.largeUv ? 1 : 0;
+    bins[i] = Math.max(bins[i], level);
+    bins[i + 1] = Math.max(bins[i + 1], level);
+  }
+  const spans = [];
+  for (let i = 0; i < bins.length;) {
+    const start = i * hop / fs, level = bins[i++];
+    while (bins[i] === level) i++;
+    if (level) spans.push({ start, end: Math.min(x.length, i * hop) / fs, level, reason: qcLabels[level] });
+  }
+  return spans;
+}
+
+export function qualityAt(q, start, end) {
+  const spans = q?.localQC;
+  if (!spans) return q?.flags.find(f => /平直|削顶|量程/.test(f)) ? 3 : 0;
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid].end <= start) lo = mid + 1;
+    else hi = mid;
+  }
+  let level = 0;
+  for (; lo < spans.length && spans[lo].start < end; lo++)
+    level = Math.max(level, spans[lo].level);
+  return level;
+}
+
+function quality(x, fs, rail, railBlocks, original) {
   // Measure repeated narrow-band power in up to 16 one-second windows.
   let min = Infinity,
     max = -Infinity,
-    sum = 0,
+    sum = 0, meanSum = 0,
     run = 0,
     longest = 0;
   for (let i = 0; i < x.length; i++) {
@@ -97,6 +157,7 @@ function quality(x, fs, rail) {
     min = Math.min(a, min);
     max = Math.max(a, max);
     sum += a * a;
+    meanSum += a;
     run = a === x[i - 1] ? run + 1 : 1;
     longest = Math.max(longest, run);
   }
@@ -142,7 +203,8 @@ function quality(x, fs, rail) {
     }
     if (tone > 0.12 * total && tone / (windows * size) > 1) lines.push(hz);
   }
-  return { min, max, rms: Math.sqrt(sum / x.length), flags, lines };
+  const localQC = localQuality(x, fs, railBlocks, original);
+  return { min, max, mean: meanSum / x.length, rms: Math.sqrt(sum / x.length), flags, lines, localQC };
 }
 // Port of PyLossless _threshold_volt_std (MIT, model/PyLossless-LICENSE.txt).
 // Keep per-window flags, not the pipeline's channel-level rejection policy.
@@ -159,8 +221,8 @@ export function highVarianceWindows(x, fs) {
   }
   return starts;
 }
-export function eegQuality(x, fs, rail) {
-  const q = quality(x, fs, rail);
+export function eegQuality(x, fs, rail, railBlocks, original) {
+  const q = quality(x, fs, rail, railBlocks, original);
   q.highSdStartsSec = highVarianceWindows(x, fs);
   if (q.highSdStartsSec.length)
     q.flags.push("标准差 >50 μV · " + q.highSdStartsSec.length + " 窗");
@@ -234,8 +296,9 @@ export function inspect(d, options = {}) {
       }
     }
     try {
-      if (type === "EEG" && u) return eegQuality(x, fs, d.rails?.[i]);
-      const q = quality(x, fs, d.rails?.[i]);
+      if (type === "EEG" && u) return eegQuality(x, fs, d.rails?.[i], d.railBlocks?.[i]);
+      const q = quality(x, fs, d.rails?.[i], d.railBlocks?.[i]);
+      if (type === "AUX" || type === "STIM") delete q.localQC;
       q.flags = [];
       q.lines = [];
       return q;

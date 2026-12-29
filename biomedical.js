@@ -1,4 +1,5 @@
 import {
+  localPolicy,
   allocate,
   addEvent,
   limits,
@@ -133,7 +134,9 @@ export async function readEDF(file) {
   const ns = samples[indices[0]],
     fs = ns / seconds;
   const channels = allocate(indices.length, ns * rows, fs),
-    rails = names.map(() => 0);
+    rails = names.map(() => 0),
+    railBlocks = names.map(() => new Set()),
+    hop = Math.round(fs * localPolicy.hopSec);
   const chunk = Math.max(1, Math.floor((4 * 1024 ** 2) / stride));
   let start;
   for (let r = 0; r < rows; r += chunk) {
@@ -171,7 +174,10 @@ export async function readEDF(file) {
           const v = bdf
             ? data.getUint16(p, true) + (data.getInt8(p + 2) << 16)
             : data.getInt16(p, true);
-          if (v <= min || v >= max) rails[ch]++;
+          if (v <= min || v >= max) {
+            rails[ch]++;
+            railBlocks[ch].add(Math.floor((j * ns + k) / hop));
+          }
           out[j * ns + k] = trigger ? v : v * gain + offset;
         }
         ch++;
@@ -188,6 +194,7 @@ export async function readEDF(file) {
     events,
     notes,
     rails,
+    railBlocks,
     origin: start ?? 0,
     format,
   };

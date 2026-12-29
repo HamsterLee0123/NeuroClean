@@ -234,8 +234,8 @@
               <div id="review-card">
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
-                <p>分段检查眼电和肌电。从 25% 到 100% 逐档试算，采用首个通过检查的强度。证据不足或节律冲突时保留原样。</p>
-                <small>实验性 · 生成可撤销的候选结果</small>
+                <p>全段幅值偏大时，逐段检查波形。对有充分证据的眼电和肌电，从 25% 到 100% 逐档试算。疑似削顶、平直或节律冲突时保留原样。</p>
+                <small>NC-auto-2.3 · 实验性 · 结果可撤销</small>
               </div>
               <details id="expert-tools">
                 <summary>高级设置</summary>
@@ -346,7 +346,7 @@
                 <button id="undo" class="text-btn" disabled>撤销处理</button>
               </div>
               <div id="clean-summary" hidden>
-                <div><strong id="clean-count"></strong><p id="clean-reasons" hidden></p><p id="clean-notes"></p><p id="clean-power"></p></div>
+                <div><strong id="clean-count"></strong><p id="clean-stages"></p><p id="clean-reasons" hidden></p><p id="clean-notes"></p><p id="clean-power"></p></div>
                 <button class="text-btn" id="audit">查看决策依据 ↗</button>
               </div>
               <div id="progress-line" hidden><div></div></div>

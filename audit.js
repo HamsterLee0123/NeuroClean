@@ -1,5 +1,7 @@
 import { labelOf, muscleText } from "./spatial.js";
+import { qualityAt, qcLabels } from "./quality.js";
 const labels = {
+  localQC: "局部质检保护，保留输入",
   persistent: "持续高频，缺少同类独立参考支持",
   protectedPeak: "稳定频谱峰，优先保留",
   unresolvedHigh: "高频来源待查，保留输入",
@@ -11,6 +13,7 @@ const labels = {
   apply: "通过实验性检查，局部校正",
 };
 const reason = {
+  highChange: "高频包络变化超限",
   reference: "强参考相关未下降",
   residual: "局部污染指标降幅不足",
   newPeak: "出现新谱峰",
@@ -40,6 +43,8 @@ function explain(group, e) {
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
   );
+  if (e.quality) lines.push(e.quality);
+  if (e.highOverlap) lines.push("额区与 EOG 支持眼电，高频待查，额外检查高频包络");
   if (e.emg) lines.push(muscleText(e.emg));
   if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
   if (e.evidence)
@@ -70,6 +75,7 @@ function explain(group, e) {
           "降幅 " +
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
           (a.reference ? " · 参考 r " + a.reference.map(fmt).join(" → ") : "") +
+          (a.highChange == null ? "" : " · 高频包络变化 " + fmt(a.highChange * 100) + "%") +
           (a.nsrAfter == null
             ? ""
             : " · 试算后 NSR " + fmt(a.nsrAfter) + " dB") +
@@ -143,7 +149,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     const frame = log.tcn[ch]
       .filter(
         (w) =>
-          w.sample <= t * record.fs &&
+          w.nsr && w.sample <= t * record.fs &&
           t * record.fs < w.sample + Math.round(2 * record.fs),
       )
       .sort(
@@ -171,6 +177,12 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
             ? "只有 TCN 窗口报警，局部依据不足，标记为不确定并保留。"
             : "没有进入复核的局部标记。不能据此排除伪迹。")) +
         detail;
+    const q = record.qc[ch];
+    if (q.localQC && log.policy.localPolicy) {
+      const risk = qualityAt(q, sample / record.fs, (sample + 1) / record.fs);
+      $("audit-answer").textContent += " 全段均值 " + fmt(q.mean) + " μV，峰峰值 " +
+        fmt(q.max - q.min) + " μV。本点质检 · " + (qcLabels[risk] || "未触发局部振幅或平直提示") + "。";
+    }
   }
   $("audit-form").onsubmit = (ev) => {
     ev.preventDefault();
@@ -215,7 +227,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         " s · " +
         labelOf(e) +
         " · " +
-        labels[e.reason] +
+        (e.reason === "localQC" ? e.quality + " · 保留" : labels[e.reason]) +
         (e.strength ? " · " + e.strength + "%" : "");
       b.onclick = () => {
         $("modal").close();
@@ -253,7 +265,7 @@ export function explainUnchanged({ skipped, groups }, eegCount) {
     title = "候选未进入 CNN-F 试算";
     unit = "段";
     for (const e of rows)
-      count(e.ocular?.supported === false ? "眼电空间或参考证据不足" : labels[e.reason]);
+      count(e.reason === "localQC" ? e.quality : e.ocular?.supported === false ? "眼电空间或参考证据不足" : labels[e.reason]);
   } else {
     title = skipped.length === eegCount ? "全部 EEG 导联跳过" : "可用导联未定位到局部候选";
     unit = "路";

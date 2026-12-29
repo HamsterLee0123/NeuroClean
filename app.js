@@ -514,7 +514,7 @@ function redrawConfig() {
     : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
   $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
     ? "仅标记 · 自动清洗需 ≥125 Hz、至少 8 秒"
-    : "眼电与肌电筛查 · 保真风险检查");
+    : "分段质检 · 眼电与肌电筛查 · 保真风险检查");
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !clean;
   $("audit").disabled = busy;
@@ -612,19 +612,27 @@ function showSummary() {
     return k+" "+(db>0?"+":"")+metricText(db);
   });
   $("clean-power").textContent = powers.length ? "处理窗总功率变化（dB） · "+changes.join("　") : "";
-  const attempts = groups.flatMap(g=>g.rows).filter(e=>e.attempts);
+  const rows = groups.flatMap(g=>g.rows);
+  const attempts = rows.filter(e=>e.attempts);
+  const evaluated = auditLog.tcn.reduce((n, frames) => n + frames.filter(w => "nsr" in w).length, 0);
+  const held = rows.filter(e => e.reason === "localQC").length;
+  $("clean-stages").textContent = auditLog.policy.localPolicy
+    ? `整路跳过 ${skipped.length} 路 · 局部质检保留 ${held} 子段 · TCN 检查 ${evaluated} 窗 · CNN-F 试算 ${attempts.length} 子段`
+    : `跳过 ${skipped.length} 路`;
   const counts = auditLog.policy.strengths?.map(s=>s+"% × "+attempts.filter(e=>e.strength===s).length);
   const detail = counts ? (attempts.length ? "子段强度 " + counts.join(" / ") +
-    " · 回退 " + attempts.filter(e=>!e.strength).length + " 段" : "无子段进入试算") :
+    " · 回退 " + attempts.filter(e=>!e.strength).length + " 段" : "") :
     "回退 " + groups.filter(g=>g.guard?.failed.length).length + " 组";
   const why = changed ? null : explainUnchanged(auditLog, record.types.filter(t => t === "EEG").length);
-  $("clean-reasons").textContent = why?.detail || "";
-  $("clean-reasons").hidden = !why?.detail;
+  $("clean-reasons").textContent = why
+    ? [why.detail, "可按导联和时间查询原因，或在保真实验室预览整窗候选。"].filter(Boolean).join("。")
+    : "";
+  $("clean-reasons").hidden = !why;
   $("clean-count").textContent = changed
     ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值`
     : "保留原始波形 · " + why.title;
   $("clean-notes").textContent =
-    `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")} · 跳过 ${skipped.length} 路 · ${detail}`;
+    `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")}${detail ? " · " + detail : ""}`;
 }
 $("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
   stacked = false;
@@ -1256,7 +1264,7 @@ $("guides").innerHTML = [
   ],
   [
     "智能清洗 · 实验性",
-    "全段初筛后，对通过质检的导联运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
+    "全段均值和峰峰值仅供参考。每约 0.25 秒检查半秒波形。平直、疑似削顶、触及量程或局部峰峰值超过 1000 μV 时保护该段。500–1000 μV 的大波动另需额区同步、额区占优和独立眼电参考支持。模型副本去均值，输出保留原始基线。点击「查看决策依据」可按导联和时间查询。对通过初筛的候选运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
   ],
   [
     "多通道与共同事件",

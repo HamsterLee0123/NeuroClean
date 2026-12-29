@@ -1,3 +1,4 @@
+import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
 import { jointEvidence, correlation, trace } from "./joint.js";
 import { rhythms } from "./rhythm.js";
@@ -15,10 +16,13 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-2.2",
+  id: "NC-auto-2.3",
+  localPolicy,
+  tcnScope: "candidate-windows",
   strengths: [25, 50, 75, 100],
   minReduction: { blink: 0.01, muscle: 0.01 },
   maxSlopeRatio: 1.2,
+  maxHighChange: 0.05,
   durationTolerance: 0.2,
   minShapeR: 0.95,
   newPeakGainDb: 6,
@@ -73,9 +77,15 @@ export function riskCheck(before, after) {
 }
 
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
+// Only the model copy loses its mean. Apply the residual on the native grid.
+function centered(x) {
+  const mean = x.reduce((s, v) => s + v, 0) / x.length;
+  return Float64Array.from(x, v => v - mean);
+}
+
 function nsr(x, fs, pos) {
   const segment = x.subarray(pos, pos + Math.round(2 * fs));
-  return noiseEstimate(resample(segment, fs, 250, 125));
+  return noiseEstimate(resample(centered(segment), fs, 250, 125));
 }
 
 // These measurements do not use either network's output scores.
@@ -127,7 +137,18 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     original = Math.max(original, Math.abs(raw[i] - raw[i - 1]));
   }
   if (slope > policy.maxSlopeRatio * original) failed.push("boundary");
-  return { before, after, reduction, reference, maxPeerShift, failed };
+  let highChange;
+  if (e.highOverlap) {
+    const u = trace(raw, fs, "muscle"), v = trace(trial, fs, "muscle");
+    let energy = 0, delta = 0;
+    for (let i = a; i < b; i++) {
+      energy += u[i] ** 2;
+      delta += (u[i] - v[i]) ** 2;
+    }
+    highChange = Math.sqrt(delta / Math.max(1e-12, energy));
+    if (!(highChange <= policy.maxHighChange)) failed.push("highChange");
+  }
+  return { before, after, reduction, reference, maxPeerShift, highChange, failed };
 }
 
 function contextCheck(x, y, originalRhythms) {
@@ -171,15 +192,24 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   const group = { ch, start: base / fs, rows, windows: [] };
   log.groups.push(group);
   for (const e of rows) {
-    if (e.emg?.lane === "protect") e.reason = "protectedPeak";
+    const { localRisk: level, strongEye } = e;
+    if (level) e.quality = qcLabels[level];
+    if (level > 1 || (level === 1 && !strongEye)) e.reason = "localQC";
+    else if (e.emg?.lane === "protect") e.reason = "protectedPeak";
     else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
     else if (e.needsReference) e.reason = "persistent";
     else if (!e.supported) e.reason = "unsupported";
-    else if (rows.some((b) => b.type !== e.type && overlap(b, e)))
-      e.reason = "mixed";
+    else {
+      const cross = rows.filter(b => b.type !== e.type && overlap(b, e));
+      if (cross.length) {
+        if (strongEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
+        else e.reason = "mixed";
+      }
+    }
   }
 
-  const input = resample(slice, fs);
+  const analysis = centered(slice);
+  const input = resample(analysis, fs);
   const candidates = rows.every((e) => e.reason) ? [] : rhythms(input);
   // Use the nearest 2 s window for each local mark, never the whole bin as a mask.
   const split = [];
@@ -214,6 +244,17 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
         right && right.sample / fs - center < center - frames[left].sample / fs
           ? right
           : frames[left];
+      const risk = qualityAt(record.qc[ch], frame.sample / fs, (frame.sample + Math.round(2 * fs)) / fs);
+      if (risk > 1) {
+        part.reason = "localQC";
+        part.quality = "TCN 窗含" + qcLabels[risk];
+        continue;
+      }
+      if (!("nsr" in frame)) {
+        frame.nsr = nsr(raw, fs, frame.sample);
+        if (frame.nsr && Math.max(frame.nsr.eog, frame.nsr.emg) >= policy.nsrDb)
+          frame.alarm = "window-only";
+      }
       const pos = frame.sample - base;
       let w = group.windows.find((w) => w.pos === pos);
       if (!w) {
@@ -238,7 +279,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   group.rows = split;
   const active = split.filter((e) => !e.reason);
   if (!active.length) return;
-  const candidate = deepDenoise(slice, fs, { mode: "F", strength: 100 });
+  const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 });
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
   const view = out.subarray(base, base + n);
   const context = { base, input, candidates, view, group, accepted: [] };
@@ -263,7 +304,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
               Math.PI * Math.min(1, (t - a) / fade, (b - 1 - t) / fade),
             )) /
           2;
-        view[t] = slice[t] + (strength / 100) * m * (candidate[t] - slice[t]);
+        view[t] = slice[t] + (strength / 100) * m * (candidate[t] - analysis[t]);
       }
       const check = effect(slice, view, fs, a, b, e, channels, base);
       const attempt = { strength, ...check };
@@ -284,7 +325,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
             continue;
           const guard = contextCheck(
             c.input,
-            resample(c.view, fs),
+            resample(centered(c.view), fs),
             c.candidates,
           );
           if (c === context) {
@@ -354,7 +395,12 @@ export async function autoClean(record, scan, progress, yieldPage) {
   };
   const byLead = scan.byLead.map((list, ch) => {
     if (types[ch] !== "EEG") return [];
-    const flags = qc[ch].flags.filter((s) => /平直|削顶|量程|振幅偏大/.test(s));
+    const flags = [];
+    if (!qc[ch].localQC && qc[ch].flags.some(f => /平直|削顶|量程|振幅偏大/.test(f)))
+      flags.push("旧记录缺少分段质检，请重新导入");
+    const blocked = qc[ch].localQC?.filter(q => q.level > 1) ?? [];
+    if (blocked.reduce((s, q) => s + q.end - q.start, 0) >= seconds - 1e-8)
+      flags.push("全程局部质检未通过 · " + [...new Set(blocked.map(q => q.reason))].join("、"));
     if (fs < 125 || seconds < 8) flags.push("需至少 125 Hz、8 秒");
     const persistent = scan.warnings.some(w => w.channel === ch);
     if (persistent && !types.includes("EMG") && !types.includes("EOG"))
@@ -375,17 +421,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
     const frames = log.tcn[ch];
     for (let j = 0; ; j++) {
       const sample = Math.min(final, Math.round(j * fs));
-      const value = nsr(raw, fs, sample);
-      const frame = { sample, nsr: value };
-      // The frame alone does not localize an artifact.
-      if (value && (value.eog >= policy.nsrDb || value.emg >= policy.nsrDb))
-        frame.alarm = "window-only";
-      frames.push(frame);
-      if (performance.now() - last > 90) {
-        progress((i + (0.75 * sample) / final) / eligible.length);
-        if (yieldPage) await yieldPage();
-        last = performance.now();
-      }
+      frames.push({ sample });
       if (sample === final) break;
     }
     const recent = [];
@@ -395,7 +431,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
     const firstGroup = log.groups.length;
     for (const t of [...cores].sort((a, b) => a - b)) {
       if (performance.now() - last > 90) {
-        progress((i + 0.75 + (0.25 * t) / seconds) / eligible.length);
+        progress((i + t / seconds) / eligible.length);
         if (yieldPage) await yieldPage();
         last = performance.now();
       }
@@ -444,7 +480,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
       if (!g.guard || g.guard.failed.length) continue;
       const p = Math.round(g.start * fs);
       g.outputPower = powers(
-        resample(clean[ch].subarray(p, p + Math.round(8 * fs)), fs),
+        resample(centered(clean[ch].subarray(p, p + Math.round(8 * fs))), fs),
       );
     }
   }

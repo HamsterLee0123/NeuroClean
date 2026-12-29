@@ -155,7 +155,7 @@ export function prepareECG(d, name) {
     if (!gain) return raw;
     const out = raw.map((v, j) => v - gain * ref[j]);
     lead.inputQuality = d.qc[i];
-    d.qc[i] = eegQuality(out, d.fs);
+    d.qc[i] = eegQuality(out, d.fs, 0, null, lead.inputQuality.localQC);
     return out;
   });
   const changed = leads.filter((l) => l.gain !== 0).length;

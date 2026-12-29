@@ -1,3 +1,4 @@
+import { qualityAt } from "./quality.js";
 import { muscleLane } from "./muscle.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import { positions } from "./electrodes.js";
@@ -17,8 +18,7 @@ const range = (x) =>
   x.reduce((m, v) => Math.max(m, v), -Infinity) -
   x.reduce((m, v) => Math.min(m, v), Infinity);
 const corr = (x, y) => correlation(x, y, 0, x.length);
-const usable = (r, i) =>
-  !r.qc?.[i]?.flags.some((f) => /平直|削顶|量程/.test(f));
+const usable = (r, i, a, b) => qualityAt(r.qc?.[i], a / r.fs, b / r.fs) < 2;
 export const laneOf = (e) =>
   e.type === "muscle"
     ? (e.emg?.lane ?? "high")
@@ -42,14 +42,14 @@ function reviewMuscle(record, layout, byLead, events) {
     const edge = /^(FP[12]|AF[78]|F[78]|FT[78]|T[78])$/.test(layout[i]?.id);
     for (const e of list) {
       const m = { ...e.emg, edge, r: null };
-      if (ref >= 0 && usable(record, ref)) {
-        const center = (e.start + e.end) / 2;
-        const a = Math.max(0, Math.round((center - 0.5) * fs)),
-          b = Math.round((center + 0.5) * fs);
+      const center = (e.start + e.end) / 2;
+      const a = Math.max(0, Math.round((center - 0.5) * fs)),
+        b = Math.round((center + 0.5) * fs);
+      if (ref >= 0 && usable(record, ref, a, b)) {
         const envelope = (j) => trace(channels[j].subarray(a, b), fs, "muscle");
         m.r = corr(envelope(i), envelope(ref));
       }
-      m.lane = usable(record, i) ? muscleLane(m) : "high";
+      m.lane = usable(record, i, a, b) ? muscleLane(m) : "high";
       e.emg = m;
       e.label = labelOf(e);
     }
@@ -153,7 +153,7 @@ export function reviewSpatial(record, byLead, events) {
     function amplitude(re) {
       const values = layout
         .flatMap((s, i) =>
-          s && re.test(s.id) && usable(record, i) ? [range(get(i))] : [],
+          s && re.test(s.id) && usable(record, i, a, b) ? [range(get(i))] : [],
         )
         .filter((v) => v >= 0.1);
       return values.length >= 2 ? median(values) : null;
@@ -166,7 +166,7 @@ export function reviewSpatial(record, byLead, events) {
       const t = e.peak ?? (start + end) / 2;
       const hits = local.flatMap((list, i) => {
         const h = list[firstEndingAfter(list, t)];
-        return h && h.start <= t && usable(record, i) ? [i] : [];
+        return h && h.start <= t && usable(record, i, a, b) ? [i] : [];
       });
       const fp = hits.filter((i) => frontal.test(layout[i]?.id));
       const paired = fp.some((i, k) =>
@@ -174,7 +174,7 @@ export function reviewSpatial(record, byLead, events) {
       );
       const targets = ch < 0 ? hits : [ch];
       const refs =
-        ref < 0 || !usable(record, ref)
+        ref < 0 || !usable(record, ref, a, b)
           ? []
           : targets
               .map((i) => corr(get(i), get(ref)))
@@ -255,7 +255,7 @@ export function showEvidence(root, record, ch, event, time) {
   const long = (i) => channels[i].subarray(start, start + Math.round(8 * fs));
   const ids = (re) =>
     layout.flatMap((s, i) =>
-      s && re.test(s.id) && usable(record, i) ? [i] : [],
+      s && re.test(s.id) && usable(record, i, a, b) ? [i] : [],
     );
   const pairs = [];
   for (const [l, r] of [
@@ -265,7 +265,7 @@ export function showEvidence(root, record, ch, event, time) {
     const [x, y] = [l, r].map((name) =>
       layout.findIndex((s) => s?.id === name),
     );
-    if (x < 0 || y < 0 || !usable(record, x) || !usable(record, y)) continue;
+    if (x < 0 || y < 0 || !usable(record, x, a, b) || !usable(record, y, a, b)) continue;
     const v = corr(trace(win(x), fs, "blink"), trace(win(y), fs, "blink"));
     pairs.push(l + "/" + r + " r " + fmt(v) + (v < 0 ? "（反向）" : ""));
   }

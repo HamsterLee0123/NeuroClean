@@ -26,7 +26,7 @@ function example() {
   });
 }
 export function countFlags(d) {
-  return d.qc.filter((q) => q.flags.length || q.lines.length).length;
+  return d.qc.filter((q, i) => q.flags.length || q.lines.length || (d.types[i] === "EEG" && q.localQC?.length)).length;
 }
 
 export function reportData(d) {
@@ -216,7 +216,7 @@ export function showInspector({
       "</span></div>" +
       '<details class="qc-details"><summary>单位与检查说明</summary><p>' +
       html(d.notes.join(" ")) +
-      " 载入前请核对通道类型。电压统一为 μV，保留原采样率和参考方式。波形中的橙色虚线代表事件起点。触发码与辅助通道不参与去噪。借鉴 PyLossless [2]，每 2 秒检查一次窗内标准差（>50 μV），末尾不足一窗略过。JSON 保留超限窗口相对起点。仅作提示，保留全部导联。" +
+      " 载入前请核对通道类型。电压统一为 μV，保留原采样率和参考方式。波形中的橙色虚线代表事件起点。触发码与辅助通道不参与去噪。借鉴 PyLossless [2]，每 2 秒检查一次窗内标准差（>50 μV），末尾不足一窗略过。JSON 保留超限窗口相对起点。全段振幅仅作提示，保留全部导联。智能清洗另按约半秒窗口检查平直、极值平台与峰峰值，核对结果见报告 localQC。" +
       (n < d.fs
         ? "不足 1 秒，未检查工频。"
         : "工频检查最多抽取 16 个 1 秒窗口。") +
@@ -246,6 +246,11 @@ export function showInspector({
         const q = d.qc[i],
           kind = d.types[i];
         const flags = [...q.flags, ...q.lines.map((f) => f + " Hz")];
+        if (kind === "EEG" && q.localQC) {
+          const amp = flags.indexOf("振幅偏大");
+          if (amp >= 0) flags[amp] = "全段幅值提示（均值 " + fmt(q.mean) + " μV）";
+          if (q.localQC.length) flags.push("局部提示 " + q.localQC.length + " 段");
+        }
         const needsReview = flags.length > 0;
         if (d.cardiac?.leads.some(l => l.name === d.names[i] && l.gain))
           flags.push("已校正心电");

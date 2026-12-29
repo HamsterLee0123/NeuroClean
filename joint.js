@@ -1,3 +1,4 @@
+import { qualityAt } from "./quality.js";
 import { electrodeLayout } from "./detector.js";
 import { zeroPhase } from "./artifacts.js";
 
@@ -46,6 +47,9 @@ export function jointEvidence(record, byLead, ch, start, end) {
   const origin = Math.round(start * fs);
   const stop = Math.min(channels[ch].length, Math.round(end * fs));
   const rows = [];
+  const boundaries = (record.qc?.[ch]?.localQC ?? [])
+    .filter(q => q.start < end && q.end > start)
+    .flatMap(q => [q.start, q.end]);
   for (const type of ["blink", "muscle"]) {
     const intervals = (i) =>
       byLead[i].filter(
@@ -54,7 +58,6 @@ export function jointEvidence(record, byLead, ch, start, end) {
     const local = intervals(ch);
     if (!local.length) continue;
     const ref = types.indexOf(type === "blink" ? "EOG" : "EMG");
-    const badRef = record.qc?.[ref]?.flags.some(f => /平直|削顶|量程/.test(f));
     const cache = new Map();
     function get(i) {
       if (!cache.has(i))
@@ -70,6 +73,7 @@ export function jointEvidence(record, byLead, ch, start, end) {
         ...new Set([
           left,
           right,
+          ...boundaries.filter(t => left < t && t < right),
           ...hits.flatMap((p) => [
             Math.max(left, p.start),
             Math.min(right, p.end),
@@ -84,9 +88,10 @@ export function jointEvidence(record, byLead, ch, start, end) {
           stop - origin,
           Math.round((to + 0.25) * fs) - origin,
         );
+        const usable = i => qualityAt(record.qc?.[i], (origin + a) / fs, (origin + b) / fs) < 2;
         const r = (i) => correlation(get(ch), get(i), a, b);
         const others = hits
-          .filter((p) => p.start < to && p.end > from)
+          .filter((p) => p.start < to && p.end > from && usable(p.i))
           .map((p) => ({ index: p.i, name: names[p.i], r: r(p.i) }));
         const values = others
           .map((p) => p.r)
@@ -95,11 +100,13 @@ export function jointEvidence(record, byLead, ch, start, end) {
         const n = values.length;
         const spatial = n ? (values[(n - 1) >> 1] + values[n >> 1]) / 2 : null;
         const reference =
-          ref < 0 || badRef ? null : { index: ref, name: names[ref], r: r(ref) };
+          ref < 0 || !usable(ref) ? null : { index: ref, name: names[ref], r: r(ref) };
         const refR = reference?.r;
         const strongRef =
           Number.isFinite(refR) &&
           (type === "blink" ? Math.abs(refR) : refR) >= 0.65;
+        const level = qualityAt(record.qc?.[ch], from, to);
+        const strongEye = type === "blink" && strongRef && e.ocular?.paired && e.ocular.fdi > 0;
         const supported =
           strongRef ||
           (spatial >= 0.65 &&
@@ -116,7 +123,11 @@ export function jointEvidence(record, byLead, ch, start, end) {
           ocular: e.ocular,
           emg: e.emg,
           needsReference: e.persistent && !strongRef,
-          supported: supported && (!e.persistent || strongRef) && e.ocular?.supported !== false && (!e.emg || e.emg.lane === "muscle"),
+          strongEye: !!strongEye,
+          localRisk: level,
+          supported: (level === 0 || (level === 1 && !!strongEye)) &&
+            supported && (!e.persistent || strongRef) && e.ocular?.supported !== false &&
+            (!e.emg || e.emg.lane === "muscle"),
         });
       }
     }
