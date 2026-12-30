@@ -46,6 +46,7 @@ function reviewMuscle(record, layout, byLead, events) {
       const a = Math.max(0, Math.round((center - 0.5) * fs)),
         b = Math.round((center + 0.5) * fs);
       const ref = referenceLead(record, "EMG", a/fs, b/fs);
+      m.refIndex = ref;
       if (ref >= 0) {
         const envelope = (j) => trace(channels[j].subarray(a, b), fs, "muscle");
         m.r = corr(envelope(i), envelope(ref));
@@ -204,6 +205,7 @@ export function reviewSpatial(record, byLead, events) {
           (fdi > 0 || limited) &&
           (refR == null || refR >= 0.25));
       e.ocular = {
+        refIndex: ref,
         front,
         back,
         fdi,

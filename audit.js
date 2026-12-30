@@ -10,14 +10,20 @@ export const labels = {
   weak: "TCN 未达阈值或无法估计",
   rhythm: "节律冲突，保留",
   rollback: "候选未通过检查，保留输入",
-  apply: "通过实验性检查，局部校正",
+  apply: "已写入局部修改",
+};
+export const outcomes = {
+  unchanged: "未修改",
+  modifiedUncertain: "已修改，去噪效果尚不确定",
+  referenceImproved: "独立参考指标改善",
+  riskRollback: "保真风险过高，已回退",
 };
 const reason = {
   localAlpha: "局部 Alpha 变化", localSigma: "局部 Sigma 变化",
   localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 增强",
   highChange: "高频包络变化超限",
   reference: "强参考相关未下降",
-  residual: "局部污染指标降幅不足",
+  residual: "局部信号指标降幅不足",
   newPeak: "出现新谱峰",
   morphology: "节律形态或时长变化",
   boundary: "局部斜率增大",
@@ -40,14 +46,21 @@ function explain(group, e) {
       "–" +
       fmt(e.end) +
       " s · " +
-      labels[e.reason],
+      (e.outcome ? outcomes[e.outcome] + " · " : "") + labels[e.reason],
   ];
   lines.push(
-    "同区相关中位数 " + fmt(e.spatial) + "，参考相关 " + fmt(e.reference?.r),
+    "同区相关中位数 " + fmt(e.spatial) + "，筛选参考相关 " + fmt(e.reference?.r),
   );
+  if (e.referenceCheck) {
+    const { name, metric, before, after, improved } = e.referenceCheck;
+    const title = metric === "rmseUv" ? "干净真值 RMSE（μV）" : "留出参考 " + name + " 相关 r";
+    lines.push(title + " " + before.toPrecision(5) + " → " + after.toPrecision(5) +
+      (improved ? "，仅该指标改善" : "，未达到改善判据"));
+  } else if (e.outcome === "modifiedUncertain")
+    lines.push("缺少可用的独立参考，不能判断残留污染");
   if (e.quality) lines.push(e.quality);
   if (e.pairedMuscle) lines.push("同侧额颞宽频增强与包络同步");
-  if (e.reference) lines.push("所用参考 " + e.reference.name);
+  if (e.reference) lines.push("筛选参考 " + e.reference.name);
   if (e.highOverlap) lines.push("额区与 EOG 支持眼电，高频待查，额外检查高频包络");
   if (e.emg) lines.push(muscleText(e.emg));
   if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
@@ -71,14 +84,14 @@ function explain(group, e) {
     for (const a of e.attempts) {
       const outcome = a.failed.length
         ? [...new Set(a.failed)].map((k) => reason[k] || k).join("、")
-        : "通过";
+        : "采用此档";
       lines.push(
         a.strength +
           "% · " +
           metric +
           "降幅 " +
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
-          (a.reference ? " · 参考 r " + a.reference.map(fmt).join(" → ") : "") +
+          (a.reference ? " · 筛选参考 r " + a.reference.map(fmt).join(" → ") : "") +
           (a.local ? " · 1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
             (k === "lowGamma" ? "30–45 Hz" : k) + " " + fmt(Math.abs(v.min)>v.max ? v.min : v.max) + " dB"
           ).join("、") : "") +
@@ -131,7 +144,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     <div id="audit-answer" role="status"></div>
     <label>决策片段 <select id="audit-filter"><option value="">全部</option></select></label>
     <div id="audit-list"></div><button id="audit-more" class="text-btn">继续查看</button>
-    <p>点击片段定位波形。相邻子段可能属于同一事件。按强度从低到高试算，首个通过即停止。降幅为局部信号指标，NSR 为估计噪信比，均不能证明神经信号完整保留。完整记录见 JSON 报告。</p>
+    <p>点击片段定位波形。相邻子段可能属于同一事件。按强度从低到高试算，首个通过即停止。1% 降幅等阈值均为探索性设置。局部指标也包含神经活动。独立参考只看干净真值误差或未参与决策的 EOG／EMG 相关性，筛选参考不计入。即使参考指标改善，仍可能残留污染或损失脑信号。完整记录见 JSON 报告。</p>
     </div>`,
   );
   if (log.funnel) {
@@ -144,7 +157,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     const totals = (counts, dict) => Object.entries(counts).sort((a,b)=>b[1]-a[1])
       .map(([k,v]) => (dict[k] || k) + " × " + v).join("，");
     stages.textContent = "各子段最终决定　" + (totals(decisions, labels) || "无候选");
-    failures.textContent = "回退检查（同一子段可多项）　" + (totals(failedChecks, reason) || "无");
+    failures.textContent = "试算未采用的原因（同一子段可多项）　" + (totals(failedChecks, reason) || "无");
   }
   const lead = $("audit-lead"),
     when = $("audit-time"),
@@ -228,6 +241,11 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
   const all = log.groups
     .flatMap((g) => g.rows.map((e) => ({ g, e })))
     .sort((a, b) => a.e.start - b.e.start);
+  const counts = log.funnel?.outcomes;
+  if (counts) {
+    for (const [key, title] of Object.entries(outcomes))
+      if (counts[key]) filter.add(new Option(title + " · " + counts[key], key));
+  }
   for (const k of Object.keys(labels)) {
     const count = all.filter((x) => x.e.reason === k).length;
     if (count) filter.add(new Option(labels[k] + " · " + count, k));
@@ -247,7 +265,8 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         " s · " +
         labelOf(e) +
         " · " +
-        (e.reason === "localQC" ? e.quality + " · 保留" : labels[e.reason]) +
+        (e.outcome && e.outcome !== "unchanged" ? outcomes[e.outcome] :
+          (e.outcome ? "未修改 · " : "") + (e.reason === "localQC" ? e.quality : labels[e.reason])) +
         (e.strength ? " · " + e.strength + "%" : "");
       b.onclick = () => {
         $("modal").close();
@@ -262,7 +281,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
   filter.onchange = () => {
     shown = 0;
     $("audit-list").replaceChildren();
-    rows = filter.value ? all.filter((x) => x.e.reason === filter.value) : all;
+    rows = filter.value ? all.filter(({e}) => e.reason === filter.value || e.outcome === filter.value) : all;
     more();
   };
   filter.onchange();
@@ -276,7 +295,7 @@ export function explainUnchanged({ skipped, groups }, eegCount) {
   const count = key => counts.set(key, (counts.get(key) || 0) + 1);
   let title, unit;
   if (tried.length) {
-    title = "已试算 " + tried.length + " 个子段，全部回退";
+    title = "已试算 " + tried.length + " 个子段，均未采用";
     unit = "段";
     for (const e of tried)
       for (const k of new Set(e.attempts.flatMap(a => a.failed)))

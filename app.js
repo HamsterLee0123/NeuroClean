@@ -1,7 +1,7 @@
 import { correctDrift, driftOptions, trend } from "./drift.js";
 import {reviewSpatial, laneOf, labelOf, ocularText, showEvidence} from "./spatial.js";
 import { setupPython } from "./python-ui.js";
-import { labels as decisionLabels, inspectAudit, explainUnchanged } from "./audit.js";
+import { labels as decisionLabels, outcomes, inspectAudit, explainUnchanged } from "./audit.js";
 import restingEDF from "./assets/S001R02.js";
 import { drawOverview } from "./event-strip.js";
 import { showMontage, peakLeads } from "./montage.js";
@@ -685,7 +685,7 @@ function redrawConfig() {
     }
     $("viewer").dataset.status = (clean ? matches : outputSignals()) ? "ready" : "pending";
     const inputStatus = record.drift ? "基线已校正" : record.beforeECG ? "心电已校正" : "等待处理";
-    const outputStatus = !auditLog ? "处理完成" : auditLog.changed ? "候选已生成" :
+    const outputStatus = !auditLog ? "处理完成" : auditLog.changed ? "已修改，待复核" :
       record.drift ? "仅基线校正" : "保留输入";
     setStatus(!clean ? inputStatus : matches ? outputStatus : "配置已修改");
   }
@@ -736,6 +736,11 @@ function showSummary() {
   $("clean-summary").hidden = !auditLog;
   if (!auditLog) return;
   const {groups, affected, changed, skipped, shared} = auditLog;
+  const totals = auditLog.funnel?.outcomes;
+  $("clean-outcomes").textContent = totals && groups.length
+    ? "候选子段 · " + Object.entries(outcomes)
+      .map(([key, title]) => title + " " + totals[key] + " 段").join(" · ")
+    : "";
   const count = lane => shared.filter(e=>laneOf(e)===lane).length;
   const powers = groups.filter(g=>g.outputPower);
   const changes = Object.keys(auditLog.policy.bandsHz).map(k=>{
@@ -753,17 +758,16 @@ function showSummary() {
     : `跳过 ${skipped.length} 路`;
   const counts = auditLog.policy.strengths?.map(s=>s+"% × "+attempts.filter(e=>e.strength===s).length);
   const detail = counts ? (attempts.length ? "子段强度 " + counts.join(" / ") +
-    " · 回退 " + attempts.filter(e=>!e.strength).length + " 段" : "") :
+    " · 试算未采用 " + attempts.filter(e=>!e.strength).length + " 段" : "") :
     "回退 " + groups.filter(g=>g.guard?.failed.length).length + " 组";
   const why = changed ? null : explainUnchanged(auditLog, record.types.filter(t => t === "EEG").length);
   $("clean-reasons").textContent = why
     ? [why.detail, "可按导联和时间查询原因，或在保真实验室预览整窗候选。"].filter(Boolean).join("。")
-    : "";
-  $("clean-reasons").hidden = !why;
+    : "1% 局部降幅是探索性门槛。局部指标包含脑活动，即使参考指标改善也可能残留伪迹。";
   $("clean-count").textContent = changed
     ? `AI 修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值` +
       (auditLog.funnel ? " · 占全部 EEG " + (100*auditLog.funnel.changedFraction).toPrecision(3) + "%" : "")
-    : (record.drift ? "已校正基线，AI 未再修改 · " : "保留输入波形 · ") + why.title;
+    : (record.drift ? "已校正基线，AI 未再修改 · " : "未修改输入波形 · ") + why.title;
   $("clean-notes").textContent =
     `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")}${detail ? " · " + detail : ""}`;
 }
@@ -789,7 +793,7 @@ $("report").onclick = () => {
     schema:"NeuroClean-QC-1", exportedAt:new Date().toISOString(),
     input:reportData(record), processing:applied, metrics, decisions:auditLog,
     analysisInput: record.drift ? "afterDrift" : record.beforeECG ? "afterECG" : "imported",
-    notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。attempts 为分档试算，guard 记录已接受修改的上下文检查，rollback 未写入。无真值时不能推断神经活动保留率。"
+    notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。attempts 为分档试算，guard 记录已接受修改的上下文检查，rollback 未写入。局部指标含脑活动，1% 降幅等阈值仅供探索。参考指标改善不能证明污染已清除或脑信号完整保留。无真值时不能推断神经活动保留率。"
   };
   download(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"NeuroClean-QC.json");
 };
@@ -1042,7 +1046,7 @@ async function run() {
 }
 
 async function storeResult(source, result, config) {
-  const message = !result.log ? "处理完成" : result.log.changed ? "候选已生成" :
+  const message = !result.log ? "处理完成" : result.log.changed ? "已修改，去噪效果需复核" :
     (source.drift ? "基线已校正，AI 未再修改 · " : "未修改输入 · ") +
     explainUnchanged(result.log, source.types.filter(t => t === "EEG").length).title;
   try {

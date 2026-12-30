@@ -48,6 +48,10 @@ test("Auto-clean logs TCN, leaves raw data, references, rejected and unmarked sa
       );
     }
   assert.ok(seen.has("rollback") && seen.has("rhythm"));
+  // Failure to reduce a proxy is not, by itself, a fidelity risk.
+  const rows = log.groups.flatMap(g => g.rows);
+  assert.equal(log.funnel.outcomes.unchanged, rows.length);
+  assert.ok(rows.every(e => e.outcome === "unchanged"));
   let n = 0;
   clean.forEach((x, i) =>
     x.forEach((v, j) => {
@@ -147,6 +151,7 @@ test("adaptive guard accepts the first passing strength and preserves the rest",
   const accepted=log.groups.flatMap(g=>g.rows).filter(r=>r.reason==="apply");
   assert.ok(log.changed>0 && accepted.length>0);
   for (const r of accepted) {
+    assert.equal(r.outcome, "modifiedUncertain");
     assert.equal(r.strength,25);
     assert.equal(r.attempts.length,1);
     assert.ok(r.attempts[0].reduction >= log.policy.minReduction[r.type]);
@@ -174,4 +179,54 @@ test("zero changes distinguish skip, detection, evidence and rollback", () => {
   row.reason = "rollback";
   row.attempts = [{failed:["residual"]},{failed:["residual"]}];
   assert.match(explainUnchanged(log,2).detail,/降幅不足 1段/);
+});
+
+test("only a held-out reference or clean target can establish metric improvement", async () => {
+  const fs = 256;
+  const base = demo("blink").reference[0].slice(0, 8 * fs);
+  const pulse = base.map((_, i) =>
+    -120 * Math.exp(-Math.abs(i/fs - 2.18) / (i/fs < 2.18 ? .025 : .15)));
+  const x = base.map((v, i) => v + pulse[i]);
+  const eog = pulse.map((v, i) => v + 2*Math.sin(i*.08));
+  const check = async (extra, target) => {
+    const channels = [x, x.slice(), eog, extra];
+    const d = inspect({ fs, names: ["Fp1","Fp2","VEOG","HEOG"], channels,
+      units: channels.map(() => "μV") });
+    if (target) d.reference = [target, target];
+    const { log, clean } = await autoClean(d, screen(d), () => {});
+    const rows = log.groups.flatMap(g => g.rows);
+    assert.equal(Object.values(log.funnel.outcomes).reduce((a,b) => a+b), rows.length);
+    const row = rows.find(e => e.changed);
+    assert.equal(row.reference.name, "VEOG");
+    return { row, output: clean[0] };
+  };
+  const copy = await check(eog.map(v => -v));
+  assert.equal(copy.row.outcome, "modifiedUncertain");
+  assert.equal(copy.row.referenceCheck, null);
+  const independent = await check(eog.map((v,i) => -v + 5*Math.sin(i*.05)));
+  assert.equal(independent.row.outcome, "referenceImproved");
+  const { name, before, after } = independent.row.referenceCheck;
+  assert.equal(name, "HEOG");
+  assert.ok(before < 0 && Math.abs(after) < Math.abs(before));
+  assert.deepEqual(independent.output, copy.output);
+  const known = await check(eog, base);
+  assert.equal(known.row.referenceCheck.metric, "rmseUv");
+  assert.equal(known.row.outcome, "referenceImproved");
+  const worse = await check(eog, x);
+  assert.equal(worse.row.outcome, "modifiedUncertain");
+  assert.deepEqual(worse.output, known.output);
+});
+
+test("a rejected projection that violated fidelity limits restores the input", async () => {
+  const fs = 256;
+  const x = demo("blink").reference[0].slice(0, 8*fs).map((v, i) =>
+    v - 200*Math.exp(-Math.abs(i/fs - 2.18)/(i/fs < 2.18 ? .025 : .15)));
+  const record = inspect({fs, names:["Fp1","Fp2"], channels:[x, x.slice()], units:["μV","μV"]});
+  const { log, clean } = await autoClean(record, screen(record), () => {});
+  assert.deepEqual(clean, record.channels);
+  assert.equal(log.funnel.outcomes.riskRollback, 2);
+  for (const row of log.groups.flatMap(g => g.rows)) {
+    assert.equal(row.outcome, "riskRollback");
+    assert.ok(row.attempts.some(a => a.fidelityRisk && a.failed.includes("morphology")));
+  }
 });

@@ -1,6 +1,6 @@
 import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
-import { musclePairR, jointEvidence, correlation, trace } from "./joint.js";
+import { musclePairR, jointEvidence, correlation, trace, referenceLead } from "./joint.js";
 import { rhythms, stft } from "./rhythm.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import {
@@ -38,6 +38,7 @@ const policy = {
   musclePairR,
   spatialR: 0.65,
   referenceVeto: 0.25,
+  referenceDuplicateR: 0.99999,
   taperMs: 50,
   maxChangeDb: 3,
   localBands: { Alpha: [8, 13], Sigma: [11, 16], Beta: [13, 30], lowGamma: [30, 45] },
@@ -123,6 +124,8 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     )
       failed.push("reference");
   }
+  // Residual and reference failures concern efficacy, not signal preservation.
+  const efficacyFailures = failed.length;
   let maxPeerShift = 0;
   for (const p of e.others) {
     const ref = peer(p.index);
@@ -151,7 +154,8 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     highChange = Math.sqrt(delta / Math.max(1e-12, energy));
     if (!(highChange <= policy.maxHighChange)) failed.push("highChange");
   }
-  return { before, after, reduction, reference, maxPeerShift, highChange, failed };
+  return { before, after, reduction, reference, maxPeerShift, highChange, failed,
+    fidelityRisk: failed.length > efficacyFailures };
 }
 
 // Check the worst one-second change instead of averaging away a short loss.
@@ -354,6 +358,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
             resample(centered(c.view), fs),
             c.candidates, c.framesBefore,
           );
+          if (guard.failed.length) attempt.fidelityRisk = true;
           if (c === context) {
             attempt.db = guard.db;
             attempt.local = guard.local;
@@ -377,6 +382,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
               channels,
               c.base,
             );
+            if (old.fidelityRisk) attempt.fidelityRisk = true;
             const frame = c.group.windows.find((w) => w.start === prior.window);
             const k = prior.type === "blink" ? "eog" : "emg";
             const residual = nsr(c.view, fs, frame.pos)?.[k];
@@ -399,6 +405,40 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
       view.set(slice.subarray(a, b), a);
     }
   }
+}
+
+// Only evaluate final output. Neither the clean target nor held-out sensors
+// may influence the choice of interval, strength or rollback.
+function referenceCheck(record, clean, ch, e, used) {
+  const { fs, channels } = record;
+  const a = Math.round(e.start * fs), b = Math.round(e.end * fs);
+  const target = record.reference?.[ch];
+  if (target) {
+    const rmse = x => {
+      let sum = 0;
+      for (let i = a; i < b; i++) sum += (x[i] - target[i]) ** 2;
+      return Math.sqrt(sum / (b - a));
+    };
+    const before = rmse(channels[ch]), after = rmse(clean[ch]);
+    return { metric: "rmseUv", before, after, improved: after < before };
+  }
+
+  const kind = e.type === "blink" ? "EOG" : "EMG";
+  const pad = Math.round(.25 * fs);
+  const left = Math.max(0, a - pad), right = Math.min(channels[ch].length, b + pad);
+  const index = referenceLead(record, kind, left / fs, right / fs, used);
+  if (index < 0) return null;
+  const filtered = x => trace(x.subarray(left, right), fs, e.type);
+  const ref = filtered(channels[index]);
+  const r = x => correlation(filtered(x), ref, 0, ref.length);
+  // A duplicate of a screening channel is not a separate measurement.
+  for (const i of used)
+    if (record.types[i] === kind && Math.abs(r(channels[i])) >= policy.referenceDuplicateR) return null;
+  const before = r(channels[ch]), after = r(clean[ch]);
+  if (!Number.isFinite(before) || !Number.isFinite(after) || Math.abs(before) >= policy.referenceDuplicateR) return null;
+  const support = kind === "EOG" ? Math.abs(before) : before;
+  return { metric: "correlation", index, name: record.names[index], first: left, end: right, before, after,
+    improved: support >= policy.spatialR && Math.abs(after) < Math.abs(before) };
 }
 
 export async function autoClean(record, scan, progress, yieldPage) {
@@ -497,6 +537,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
         t > Math.round(event.end * fs)
       )
         throw Error("清洗修改超出授权分段，已中止输出。");
+      event.changed = true;
     }
     log.changed += changed;
     if (changed) log.affected++;
@@ -510,12 +551,31 @@ export async function autoClean(record, scan, progress, yieldPage) {
     }
   }
   const rows = log.groups.flatMap(g => g.rows);
+  const used = new Set();
+  for (const e of rows) {
+    const index = e.type === "blink" ? e.ocular?.refIndex : e.emg?.refIndex;
+    if (index >= 0) used.add(index);
+    if (e.reference) used.add(e.reference.index);
+  }
+  const outcomes = { unchanged: 0, modifiedUncertain: 0, referenceImproved: 0, riskRollback: 0 };
+  for (const { ch, rows } of log.groups) {
+    for (const e of rows) {
+      if (e.changed) {
+        e.referenceCheck = referenceCheck(record, clean, ch, e, used);
+        e.outcome = e.referenceCheck?.improved ? "referenceImproved" : "modifiedUncertain";
+      } else if (e.reason === "rollback" && e.attempts.some(a => a.fidelityRisk)) {
+        e.outcome = "riskRollback";
+      } else e.outcome = "unchanged";
+      outcomes[e.outcome]++;
+    }
+  }
   const tally = keys => {
     const result = {};
     for (const k of keys) result[k] = (result[k] || 0) + 1;
     return result;
   };
   log.funnel = {
+    outcomes,
     eeg: types.filter(t => t === "EEG").length,
     skipped: log.skipped.length,
     noMarks: eligible.filter(ch => !byLead[ch].length).length,

@@ -6,9 +6,9 @@ export const musclePairR = 0.65;
 
 // Prefer vertical EOG for blinks. Choose by metadata and local quality,
 // never by maximizing the observed correlation over multiple references.
-export function referenceLead(record, kind, start, end) {
+export function referenceLead(record, kind, start, end, exclude) {
   const refs = record.types.flatMap((t, i) =>
-    t === kind && qualityAt(record.qc?.[i], start, end) < 2 ? [i] : []);
+    t === kind && !exclude?.has(i) && qualityAt(record.qc?.[i], start, end) < 2 ? [i] : []);
   return (kind === "EOG" ? refs.find(i => /VEOG|EOG[ _-]*V/i.test(record.names[i])) : null) ?? refs[0] ?? -1;
 }
 
