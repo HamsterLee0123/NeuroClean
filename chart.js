@@ -19,7 +19,7 @@ export function drawCharts({
   shared = [],
   events = [],
   eventIndex = -1,
-  difference = false, summarize,
+  baselineComparison = false, difference = false, summarize,
 }) {
   const series = [record.channels[channel], clean?.[channel]];
   const first = Math.min(series[0].length - 1, Math.floor(offset * record.fs));
@@ -44,7 +44,7 @@ export function drawCharts({
   control.hidden = spectral;
   const voltage = record.units?.[channel] === "μV";
   const auto = !spectral && voltage && control.value === "auto";
-  const { centers, radius } = difference ? waveScale([values[0]], auto) : sharedScale(values,auto);
+  const { centers, radius } = difference ? waveScale([values[0]], auto) : baselineComparison ? waveScale(values,auto) : sharedScale(values,auto);
   if (difference) centers.push(0);
   const scales = [radius, difference ? waveScale([values[1]],false).radius : radius];
   const note = document.getElementById("axis-hint");
@@ -370,7 +370,9 @@ export function drawLeads({
       series[1] = Float64Array.from(series[0],(v,j)=>v-series[1][j]);
       series[0] = null;
     }
-    const { centers, radius } = difference ? waveScale(series, false) : sharedScale(series,true);
+    const { centers, radius } = difference ? waveScale(series, false) :
+      source === "both" ? sharedScale(series,true) :
+      waveScale(source === "raw" ? [series[0],null] : [null,series[1]],true);
     ctx.textAlign = "left";
     ctx.fillStyle = i === channel ? "#ebe7fa" : "#f8f7fb";
     ctx.fillRect(0, y - pitch / 2, left - 4, pitch - 2);

@@ -1,3 +1,4 @@
+import { correctDrift, driftOptions } from "./drift.js";
 import { suggestions, signalHint, setType, profileReady, restoreProfile, confirmProfile } from "./channel-review.js";
 import { electrodeLayout } from "./detector.js";
 import { compatibility, kinds, segmentBoundary } from "./quality.js";
@@ -31,9 +32,10 @@ export function countFlags(d) {
 }
 
 export function reportData(d) {
-  const { channels, reference, beforeECG, ...info } = d;
+  const { channels, reference, beforeECG, beforeDrift, ...info } = d;
   return {
     ...info,
+    qcBeforeDrift: beforeDrift?.qc,
     samples: channels[0].length,
     seconds: channels[0].length / d.fs,
     timeUnit: "s",
@@ -75,6 +77,7 @@ export function showInspector({
         : "") +
       '<div class="cap-layout"><label>电极布局<select id="cap-standard"><option value="auto">按通道名自动识别</option><option value="10-20">国际 10–20</option><option value="10-10">国际 10–10</option><option value="10-5">国际 10–5 · 仅匹配 10–10 子集</option><option value="other">其他布局 · 仅按通道查看</option></select></label><small id="cap-info"></small></div>' +
       '<div id="segment-panel" hidden></div>' +
+      (editing && !python ? '<div id="drift-import" class="cap-layout" hidden><label>检测前基线校正<select id="import-drift"></select></label><small>逐路处理本段有效 EEG。高通和去趋势可能改变慢波与 ERP。保留输入后也可在工作台设置。</small></div>' : "") +
       '<p id="import-error" class="dialog-error" role="alert"></p><div id="read-status" role="status"></div><div id="inspection"></div>' +
       '<div class="inspect-actions">' +
       (editing
@@ -303,6 +306,12 @@ export function showInspector({
         const needsReview = flags.length > 0;
         if (d.cardiac?.leads.some(l => l.name === d.names[i] && l.gain))
           flags.push("已校正心电");
+        const correction = d.drift?.leads.find(r => r.name === d.names[i]);
+        if (correction) {
+          const {before,after} = correction;
+          flags.push("均值 " + fmt(before.meanUv) + " → " + fmt(after.meanUv) + " μV",
+            "斜率 " + fmt(before.slopeUvPerSec) + " → " + fmt(after.slopeUvPerSec) + " μV/s");
+        }
         const unit = d.units[i],
           from = d.sourceUnits[i];
         rows +=
@@ -481,6 +490,12 @@ export function showInspector({
       d.standard = cap.value;
       if (!profile || profile.length!==d.names.length || profile.some((r,i)=>r.name!==d.names[i])) profile=suggestions(d);
       result = d;
+      if (!python) {
+        const select = $("import-drift"), selected = select.value;
+        driftOptions(select,d.channels[0].length/d.fs);
+        if ([...select.options].some(o => o.value===selected && !o.disabled)) select.value=selected;
+        $("drift-import").hidden=false;
+      }
       showSegments(d);
       render();
     } catch (e) {
@@ -503,6 +518,10 @@ export function showInspector({
   if (editing) {
     function choose(items, settings = {}) {
       files = Array.from(items);
+      if (!python) {
+        $("drift-import").hidden = true;
+        $("import-drift").replaceChildren();
+      }
       profile = settings.channelProfile;
       pendingOnly=false;
       ecgName = settings.ecgName;
@@ -531,12 +550,28 @@ export function showInspector({
     $("try-inspect").onclick = () => choose([example()]);
     $("input-unit").onchange = $("time-unit").onchange = scan;
     $("fs").oninput = scan;
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
-      if (result && !result.blockers.length && profileReady(profile)) {
-        confirmProfile(result,profile);
+      if (form.inert || !result || result.blockers.length || !profileReady(profile)) return;
+      const signal = controller.signal;
+      try {
+        const input = confirmProfile({...result},profile);
+        form.inert = true;
+        const mode = python ? "off" : $("import-drift").value;
+        const prepared = await correctDrift(input, mode, async (i,total) => {
+          $("read-status").textContent = "正在校正基线并复检 " + (i+1) + "/" + total;
+          await new Promise(resolve => setTimeout(resolve,0));
+          signal.throwIfAborted();
+        });
+        if (signal.aborted) return;
+        const unit = $("input-unit").value;
         modal.close();
-        load(result, files, $("input-unit").value);
+        load(prepared, files, unit);
+      } catch (error) {
+        if (!signal.aborted) $("import-error").textContent = error.message;
+      } finally {
+        form.inert = false;
+        if (!signal.aborted) $("read-status").textContent = "";
       }
     };
     if (files.length) choose(files, initial);

@@ -233,7 +233,7 @@ export function openLab(
     .join("");
   el("name").textContent = record.name;
   document.getElementById("guard-demo").hidden = record.sample !== "conflict";
-  const inputLabel = record.beforeECG ? "心电校正后输入" : "原始输入";
+  const inputLabel = record.drift ? record.drift.label+"后输入" : record.beforeECG ? "心电校正后输入" : "原始输入";
   el("meta").textContent =
     record.format + " · " + fs + " Hz · " + record.names.length + " 路 · " + inputLabel;
   el("channel").innerHTML = eeg;

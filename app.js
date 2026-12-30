@@ -1,3 +1,4 @@
+import { correctDrift, driftOptions, trend } from "./drift.js";
 import {reviewSpatial, laneOf, labelOf, ocularText, showEvidence} from "./spatial.js";
 import { setupPython } from "./python-ui.js";
 import { labels as decisionLabels, inspectAudit, explainUnchanged } from "./audit.js";
@@ -106,7 +107,7 @@ function notify(text) {
 }
 let stacked = true;
 function outputSignals() {
-  return clean ?? (record.beforeECG ? record.channels : null);
+  return clean ?? (record.drift || record.beforeECG ? record.channels : null);
 }
 let changeIndex = 0;
 function compareWindow(signals) {
@@ -114,8 +115,8 @@ function compareWindow(signals) {
   $("wave-changes").hidden = !visible;
   const diff = visible && $("wave-difference").getAttribute("aria-pressed") === "true";
   $("wave-difference").textContent = diff ? "返回对比" : "查看差值";
-  const compare = $("compare-ecg").checked;
-  all(".output-title").forEach(el => el.textContent = diff ? "差值 · 输入 − 输出" : compare ? "心电校正后" : "去噪信号");
+  const compare = $("compare-ecg").checked || $("compare-drift").checked;
+  all(".output-title").forEach(el => el.textContent = diff ? "差值 · 输入 − 输出" : comparisonLabels()[1]);
   if (!visible) return;
   signals.difference = diff;
   const audit = compare ? null : auditLog;
@@ -152,28 +153,40 @@ $("wave-jump").onclick = () => {
   offset = target.first/record.fs-windowSeconds/2;
   timeline();
 };
+function comparisonLabels() {
+  if ($("compare-ecg").checked) return ["心电校正前","心电校正后"];
+  if ($("compare-drift").checked) return ["基线校正前","基线校正后"];
+  return [record.drift ? "基线校正后" : record.beforeECG ? "心电校正后" : "原始信号","去噪信号"];
+}
 function setComparison() {
   changeIndex = 0;
   $("wave-difference").setAttribute("aria-pressed","false");
-  const compare = $("compare-ecg").checked;
-  const input = compare ? "校正前" : record.beforeECG ? "心电校正后" : "原始信号";
-  const output = compare ? "心电校正后" : "去噪信号";
+  const [input,output] = comparisonLabels();
   all(".input-title").forEach(el => el.textContent = input);
   all(".output-title").forEach(el => el.textContent = output);
   const source = $("lead-source");
-  source.value = "both";
-  source.options[1].text = compare ? "仅校正前" : record.beforeECG ? "仅输入" : "仅原始";
-  source.options[2].text = compare ? "仅校正后" : "仅去噪";
+  source.value = $("compare-drift").checked ? "clean" : "both";
+  source.options[1].text = "仅"+input;
+  source.options[2].text = "仅"+output;
   $("cardiac-state").hidden = !record.beforeECG;
-  $("overlay-note").textContent = record.beforeECG ? "色带基于心电校正后的输入" : "色带沿用原始信号标记";
+  $("drift-state").hidden = !record.drift;
+  $("overlay-note").textContent = record.drift ? "色带基于基线校正后的输入" :
+    record.beforeECG ? "色带基于心电校正后的输入" : "色带沿用原始信号标记";
   if (record.beforeECG) {
     const c = record.cardiac;
     $("cardiac-status").textContent = c.name + " · 已校正 " + c.changed + "/" + c.leads.length +
-      " 路 EEG · " + (compare ? "仅切换显示，分析与导出不变" : "后续分析使用校正后输入");
+      " 路 EEG · 仅切换显示，分析与导出不变";
   }
   draw();
 }
-$("compare-ecg").onchange = setComparison;
+$("compare-ecg").onchange = () => {
+  $("compare-drift").checked = false;
+  setComparison();
+};
+$("compare-drift").onchange = () => {
+  $("compare-ecg").checked = false;
+  setComparison();
+};
 function draw() {
   if (!frame)
     frame = requestAnimationFrame(() => {
@@ -187,7 +200,9 @@ function draw() {
       $("lead-panel").hidden = !multi;
       document.querySelector(".plots").hidden = multi;
       const signals = $("compare-ecg").checked
-        ? { record: { ...record, channels: record.beforeECG }, clean: record.channels }
+        ? { record: { ...record, channels: record.beforeECG }, clean: record.beforeDrift?.channels ?? record.channels }
+        : $("compare-drift").checked
+        ? { record: { ...record, channels: record.beforeDrift.channels }, clean: record.channels, baselineComparison:true }
         : { record, clean };
       compareWindow(signals);
       if (multi) {
@@ -523,8 +538,74 @@ $("next-event").onclick = () => stepEvent(1);
 function setStatus(text) {
   $("result-status").textContent = text;
 }
+function updateDriftControls() {
+  const selection = $("drift-select").value;
+  const pending = selection !== (record.drift?.mode ?? "off");
+  $("drift-apply").disabled = busy || !pending;
+  $("drift-select").disabled = $("drift-restore").disabled = busy;
+  $("drift-restore").hidden = !record.drift;
+  $("drift-note").textContent = (pending ? "尚未应用。 " : "") + ({
+    off: "原样输入。大偏置请先核对单位、参考和量程。",
+    dc: "逐路减去本段均值，不消除随时间变化的漂移。",
+    linear: "逐路拟合并减去直线，含 DC。可能削弱真实慢变化。",
+    hp01: "双向滤波，边缘约 10 秒需复核。可能改变慢电位和 ERP。",
+    hp05: "双向滤波，边缘约 2 秒需复核。可能削弱慢波和 ERP。",
+  })[selection] + (clean && pending ? " 应用后将清除当前去噪结果。" : "");
+}
+
+function showDriftStats() {
+  const d = record.drift;
+  const large = record.qc.filter((q,i)=>record.types[i]==="EEG" && Math.abs(q.mean)>1000).length;
+  $("drift-mode").textContent = d?.label ?? (large ? large+" 路均值超 ±1 mV" : "未启用");
+  const lead = d?.leads.find(l=>l.name===record.names[channel]);
+  const display = (v) => Number(v.toFixed(3)).toString();
+  const value = k => display(lead.before[k])+" → "+display(lead.after[k]);
+  let stats = "不参与基线校正";
+  if (lead) {
+    stats = "均值 "+value("meanUv")+" μV · 斜率 "+value("slopeUvPerSec")+" μV/s";
+  } else if (!d && record.types[channel]==="EEG") {
+    const t = trend(record.channels[channel],record.fs);
+    stats = "均值 "+display(t.meanUv)+" μV · 斜率 "+display(t.slopeUvPerSec)+" μV/s";
+  }
+  $("drift-stats").textContent = record.names[channel]+" · "+stats;
+  if (d) $("drift-status").textContent = d.label+" · "+d.leads.length+" 路已校正"+
+    (d.skipped.length ? " · "+d.skipped.length+" 路跳过" : "")+
+    " · 检测及去噪基于校正后输入，切换对比不影响导出";
+}
+
+async function changeDrift(selection) {
+  if (busy || selection === (record.drift?.mode ?? "off")) return;
+  if (clean && !confirm("更改基线将清除当前去噪结果并重新检测。继续吗？")) return;
+  const job = new AbortController();
+  activeJob = job;
+  pause();
+  setProcessing(true);
+  try {
+    const next = await correctDrift(record,selection,async (i,n)=>{
+      setStatus("校正并复检 "+(i+1)+"/"+n);
+      $("progress-line").firstElementChild.style.width = Math.round(100*i/n)+"%";
+      await new Promise(resolve=>setTimeout(resolve,0));
+      job.signal.throwIfAborted();
+    });
+    if (!job.signal.aborted) {
+      loadRecord(next,null,true);
+      notify(next.drift ? "已更新 AI 输入，正在重新检测伪迹。" : "已撤销基线校正，正在重新检测伪迹。");
+    }
+  } catch (error) {
+    if (!job.signal.aborted) {
+      activeJob = null;
+      setProcessing(false);
+      notify(error.message);
+    }
+  }
+}
+$("drift-select").onchange = redrawConfig;
+$("drift-apply").onclick = () => changeDrift($("drift-select").value);
+$("drift-restore").onclick = () => changeDrift("off");
+
 function redrawConfig() {
   const config = settings();
+  updateDriftControls();
   const targeted = config.mode === "targeted";
   const basic = mode === "bandpass" || mode === "targeted";
   const ica = mode === "ica", automatic = mode === "auto";
@@ -557,7 +638,8 @@ function redrawConfig() {
   $("review-warning").hidden = !warnings.length;
   $("review-warning").textContent = warnings.length + " 路持续高频提示。肌电需独立参考或同侧额颞配对支持，请复核电极与设备噪声。";
   $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
-  const problem = ica ? icaProblem(record) : targeted ? targetProblem(config, record)
+  const problem = $("drift-select").value !== (record.drift?.mode ?? "off") ? "请先应用基线设置或选回当前方式。" :
+    ica ? icaProblem(record) : targeted ? targetProblem(config, record)
     : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
   $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
     ? "仅标记 · 自动清洗需 ≥125 Hz、至少 8 秒"
@@ -601,8 +683,11 @@ function redrawConfig() {
       const strength = ["auto","ica"].includes(applied.mode) ? "" : " · " + applied.strength + "%";
       $("last-run").textContent = "当前显示与导出仍为上次结果（" + methodName(applied) + strength + "）。运行去噪后更新。";
     }
-    $("viewer").dataset.status = (clean ? matches : record.beforeECG) ? "ready" : "pending";
-    setStatus(clean ? (matches ? (auditLog ? (auditLog.changed ? "候选已生成" : "保留输入") : "处理完成") : "配置已修改") : record.beforeECG ? "心电已校正" : "等待处理");
+    $("viewer").dataset.status = (clean ? matches : outputSignals()) ? "ready" : "pending";
+    const inputStatus = record.drift ? "基线已校正" : record.beforeECG ? "心电已校正" : "等待处理";
+    const outputStatus = !auditLog ? "处理完成" : auditLog.changed ? "候选已生成" :
+      record.drift ? "仅基线校正" : "保留输入";
+    setStatus(!clean ? inputStatus : matches ? outputStatus : "配置已修改");
   }
 }
 function timeline() {
@@ -676,15 +761,15 @@ function showSummary() {
     : "";
   $("clean-reasons").hidden = !why;
   $("clean-count").textContent = changed
-    ? `修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值` +
+    ? `AI 修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值` +
       (auditLog.funnel ? " · 占全部 EEG " + (100*auditLog.funnel.changedFraction).toPrecision(3) + "%" : "")
-    : "保留原始波形 · " + why.title;
+    : (record.drift ? "已校正基线，AI 未再修改 · " : "保留输入波形 · ") + why.title;
   $("clean-notes").textContent =
     `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")}${detail ? " · " + detail : ""}`;
 }
 $("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
   stacked = false;
-  $("compare-ecg").checked = false;
+  $("compare-ecg").checked = $("compare-drift").checked = false;
   setComparison();
   document.querySelector('[data-view="wave"]').click();
   chooseLead(i);
@@ -693,16 +778,17 @@ $("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialo
 $("undo").onclick = () => {
   if (busy || !clean) return;
   clean = metrics = applied = auditLog = null;
-  $("compare-ecg").checked = false;
+  $("compare-ecg").checked = $("compare-drift").checked = false;
   setComparison();
   setProcessing(false);
   updateMetrics();
-  notify(record.beforeECG ? "已恢复导入时校正后的输入。" : "已撤销本次处理，恢复工作台输入。");
+  notify(record.drift ? "已撤销去噪，保留基线校正。" : record.beforeECG ? "已恢复导入时校正后的输入。" : "已撤销本次处理，恢复工作台输入。");
 };
 $("report").onclick = () => {
   const report = {
     schema:"NeuroClean-QC-1", exportedAt:new Date().toISOString(),
     input:reportData(record), processing:applied, metrics, decisions:auditLog,
+    analysisInput: record.drift ? "afterDrift" : record.beforeECG ? "afterECG" : "imported",
     notes:"本地研究报告，含原文件名和事件标签，请在共享前脱敏。通道索引从 0 开始，时间为本段秒数，加 origin 得原始时间。NSR 为 dB 估计，非概率。attempts 为分档试算，guard 记录已接受修改的上下文检查，rollback 未写入。无真值时不能推断神经活动保留率。"
   };
   download(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"NeuroClean-QC.json");
@@ -743,7 +829,7 @@ function prepareRecord(record) {
   }
   return record;
 }
-function loadRecord(next, result = null) {
+function loadRecord(next, result = null, baselineChange = false) {
   activeJob?.abort();
   activeJob = null;
   busy = false;
@@ -757,8 +843,12 @@ function loadRecord(next, result = null) {
   $("lead-all").textContent = "全部 " + record.names.length + " 路";
   $("lead-scroll").scrollTop = 0;
   delete $("lead-plot").dataset.selected;
-  stacked = true;
+  if (!baselineChange) stacked = true;
   $("compare-ecg").checked = false;
+  $("compare-drift").checked = !!record.drift && !result;
+  driftOptions($("drift-select"), duration());
+  $("drift-select").value = record.drift?.mode ?? "off";
+  if (!baselineChange) $("drift-panel").open = !!record.drift || record.qc.some((q,i)=>record.types[i]==="EEG" && Math.abs(q.mean)>1000);
   setComparison();
 
   const count = countFlags(record);
@@ -770,6 +860,16 @@ function loadRecord(next, result = null) {
   metrics = result?.metrics ?? null;
   applied = result?.config ?? null;
   auditLog = result?.log ?? null;
+  if (baselineChange) {
+    $("export").disabled = !outputSignals();
+    $("strength").disabled = $("reset").disabled = false;
+    showDriftStats();
+    updateMetrics();
+    updateDetection();
+    redrawConfig();
+    timeline();
+    return;
+  }
   offset = 0;
   const limit = Math.min(60, duration());
   const sizes = [0.5, 1, 2, 5, 10, 20, 30].filter((s) => s < limit);
@@ -780,6 +880,7 @@ function loadRecord(next, result = null) {
   windowSeconds = Math.min(5, limit);
   $("window").value = windowSeconds;
   channel = Math.max(0, record.types.indexOf("EEG"));
+  showDriftStats();
   hover = null;
   $("ecg-channel").innerHTML =
     '<option value="">选择心电通道</option>' +
@@ -889,7 +990,7 @@ async function run() {
       }
     } else {
       const payload = {
-        record: { ...source, events: undefined, beforeECG: undefined },
+        record: { ...source, events: undefined, beforeECG: undefined, beforeDrift: undefined },
         config,
       };
       if (config.mode === "auto") {
@@ -918,8 +1019,8 @@ async function run() {
     $("wave-difference").setAttribute("aria-pressed","false");
     clean = result.clean;
     auditLog = result.log ?? null;
-    if ($("compare-ecg").checked) {
-      $("compare-ecg").checked = false;
+    if ($("compare-ecg").checked || $("compare-drift").checked) {
+      $("compare-ecg").checked = $("compare-drift").checked = false;
       setComparison();
     }
     metrics = result.metrics;
@@ -941,7 +1042,9 @@ async function run() {
 }
 
 async function storeResult(source, result, config) {
-  const message = result.log ? (result.log.changed ? "候选已生成" : "未修改输入 · " + explainUnchanged(result.log, source.types.filter(t => t === "EEG").length).title) : "处理完成";
+  const message = !result.log ? "处理完成" : result.log.changed ? "候选已生成" :
+    (source.drift ? "基线已校正，AI 未再修改 · " : "未修改输入 · ") +
+    explainUnchanged(result.log, source.types.filter(t => t === "EEG").length).title;
   try {
     await saveEntry({ id: crypto.randomUUID(), time: Date.now(), record: source, ...result, config });
     notify(message + "，已保存到处理记录。");
@@ -966,7 +1069,7 @@ function applyReview(source, segment, samples) {
   metrics = calculateMetrics(record, clean);
   mode = "auto";
   $("expert-tools").open = false;
-  $("compare-ecg").checked = false;
+  $("compare-ecg").checked = $("compare-drift").checked = false;
   setComparison();
   $("export").disabled = false;
   navigate("workspace");
@@ -1007,6 +1110,7 @@ function summary(entry) {
     time: entry.time,
     name: entry.record.name,
     channelCount: entry.record.names.length,
+    drift: entry.record.drift?.label,
     config: entry.config,
   };
 }
@@ -1053,7 +1157,7 @@ async function renderHistory() {
       ? list
           .map(
             (e, i) =>
-              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${html(methodName(e.config))} · 强度 ${e.config.strength === "adaptive" ? "自适应" : html(e.config.strength)+"%"} · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
+              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${e.drift ? html(e.drift)+" → " : ""}${html(methodName(e.config))} · 强度 ${e.config.strength === "adaptive" ? "自适应" : html(e.config.strength)+"%"} · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
           )
           .join("")
       : `<div class="empty-state">尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
@@ -1191,7 +1295,7 @@ async function exportSignals() {
   const output = outputSignals();
   if (!output || busy) return;
   const data = record;
-  const suffix = clean ? "_clean" : "_ecg";
+  const suffix = clean ? "_clean" : record.drift ? "_baseline" : "_ecg";
   const tsv = $("export-type").value === "TSV";
   const sep = tsv ? "\t" : ",";
   const parts = [
@@ -1312,7 +1416,7 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。可在导入时或「智能清洗 → 基线校正」逐路去均值、去线性趋势或高通。校正以当前导入段为单位，重新质检后才检测。避免对慢波或 ERP 盲目高通。保真检查只比较基线校正之后的输入与去噪输出。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
     "智能清洗 · 实验性",
@@ -1517,6 +1621,7 @@ $("lead-plot").onclick = (e) => {
 };
 $("channel").onchange = () => {
   channel = Number($("channel").value);
+  showDriftStats();
   syncMap();
   updateDetection();
   draw();

@@ -279,6 +279,17 @@
                   <i data-icon="reset"></i>
                 </button>
               </div>
+              <details id="drift-panel">
+                <summary>基线校正 <span id="drift-mode"></span></summary>
+                <p id="drift-stats"></p>
+                <label for="drift-select">检测前预处理 · Drift Correction</label>
+                <select id="drift-select"></select>
+                <p id="drift-note"></p>
+                <div class="drift-actions">
+                  <button class="outline-btn" id="drift-apply">应用并复检</button>
+                  <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
+                </div>
+              </details>
               <div id="review-card">
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
@@ -399,6 +410,10 @@
               </div>
               <div id="progress-line" hidden><div></div></div>
               <div id="last-run" hidden></div>
+              <div id="drift-state" hidden>
+                <span id="drift-status"></span>
+                <label><input id="compare-drift" type="checkbox" /> 对比基线校正前后</label>
+              </div>
               <div id="cardiac-state" hidden>
                 <span id="cardiac-status"></span>
                 <label><input id="compare-ecg" type="checkbox" /> 对比心电校正前后</label>

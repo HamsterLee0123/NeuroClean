@@ -72,7 +72,8 @@ export function eyePreview(record, ch, first, download) {
     montage: record.standard ?? "auto",
     recordOrigin: record.origin,
     segment: record.segment,
-    source: record.beforeECG ? "afterECG" : "input",
+    source: record.drift ? "afterDrift" : record.beforeECG ? "afterECG" : "input",
+    drift:record.drift?.mode,
     stats,
     blocks: logs,
   };

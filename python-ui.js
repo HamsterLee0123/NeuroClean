@@ -234,7 +234,9 @@ export function setupPython(getRecord, download, createWorker, url, review) {
   }
   function refresh() {
     el("profile-ai").hidden = !getRecord().channelProfile;
-    el("source").textContent = getRecord().name + " · 仅复制输入信号和标记，替换 Python 会话中的记录。";
+    const input = getRecord();
+    const stage = input.drift ? " · 已应用 "+input.drift.label : input.beforeECG ? " · 已校正心电" : "";
+    el("source").textContent = input.name + stage + " · 仅复制输入信号和标记，替换 Python 会话中的记录。";
   }
   el("retry").onclick = start;
   let native;
