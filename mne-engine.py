@@ -113,6 +113,38 @@ def fit_ica(count):
     return model
 
 
+def trial_groups(raw):
+    # Auto-generated BrainVision codes may alias distinct descriptions.
+    events, codes = mne.events_from_annotations(raw, event_id=None, regexp=None)
+    names = {code: str(name) for name, code in codes.items()
+             if name and not re.match(r"^(bad|edge|new segment(?:/|$))", name, re.I)}
+    groups = {name: [] for name in names.values()}
+    for sample, _, code in events:
+        if code in names:
+            groups[names[code]].append(int(sample))
+    return groups
+
+
+def event_epochs(raw, samples, lead, preload):
+    times = np.unique(samples)
+    events = np.column_stack((times, np.zeros_like(times), np.ones_like(times)))
+    return mne.Epochs(raw, events, picks=[lead], tmin=-.2, tmax=.8,
+                      baseline=(None, 0), preload=preload)
+
+
+def trial_counts(raw):
+    groups = trial_groups(raw)
+    if not groups:
+        return []
+    # Check boundary and BAD rejections once per onset, including simultaneous conditions.
+    lead = raw.ch_names[mne.pick_types(raw.info, eeg=True)[0]]
+    probe = event_epochs(raw, [s for g in groups.values() for s in g], lead, False)
+    probe.drop_bad()
+    kept = set(probe.events[:, 0])
+    return [dict(label=name, total=len(samples), kept=len(set(samples) & kept),
+                 duplicates=len(samples) - len(set(samples))) for name, samples in groups.items()]
+
+
 def epochs(p):
     lead, label = p["lead"], p["event"]
     if lead in current.info["bads"]:
@@ -120,11 +152,14 @@ def epochs(p):
     raw = current.copy().pick([lead])
     fs = raw.info["sfreq"]
     if label:
-        events, codes = mne.events_from_annotations(raw)
-        ep = mne.Epochs(raw, events, event_id={label: codes[label]}, tmin=-.2, tmax=.8,
-                        baseline=(None, 0), preload=True)
+        groups = trial_groups(raw)
+        if label not in groups:
+            raise ValueError(f"未找到完整事件名，可选 {list(groups)}")
+        ep = event_epochs(raw, groups[label], lead, True)
+        total = len(groups[label])
     else:
         ep = mne.make_fixed_length_epochs(raw, duration=1., preload=True)
+        total = len(ep.drop_log)
     if not len(ep):
         raise ValueError("没有完整可用的分段，请检查标记与记录边界，或选用等长分段。")
     freqs = np.arange(4., min(31., fs / 2), 2.)
@@ -132,7 +167,7 @@ def epochs(p):
         raise ValueError("采样率过低，无法计算 4 Hz 以上的 Morlet 功率。")
     power = tfr_array_morlet(ep.get_data(copy=False) * 1e6, fs, freqs, n_cycles=freqs * .2,
                              output="avg_power", n_jobs=1, zero_mean=True)[0]
-    return dict(n=len(ep), total=len(ep.drop_log) - sum("IGNORED" in x for x in ep.drop_log),
+    return dict(n=len(ep), total=total, event=label, lead=lead,
                 times=ep.times.tolist(), wave=(ep.average().data[0] * 1e6).tolist(),
                 power=power.tolist(), freqs=freqs.tolist())
 
@@ -220,10 +255,9 @@ def main(config):
             p["lead"] = current.ch_names[mne.pick_types(current.info, eeg=True)[0]]
         if p["lead"] not in eeg_names(current):
             raise ValueError(f"未找到 EEG 导联，可选 {eeg_names(current)}")
-        if p["event"]:
-            _, codes = mne.events_from_annotations(current)
-            if p["event"] not in codes:
-                raise ValueError(f"未找到该事件，可选 {list(codes)}")
+        conditions = trial_counts(current)
+        for c in conditions:
+            print(c["label"], "有效试次", c["kept"], "/", c["total"], "重复标记", c["duplicates"])
         data = epochs(p)
 
     from tempfile import mkdtemp
@@ -233,6 +267,7 @@ def main(config):
     report = dict(mne=mne.__version__, settings=p, steps=steps, bads=current.info["bads"],
                   channel_types=dict(zip(current.ch_names, current.get_channel_types())))
     if p["analysis"]:
+        report["conditions"] = conditions
         report["epochs"] = dict(kept=data["n"], total=data["total"])
     (folder / "processing.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -267,11 +302,20 @@ def from_workspace(p, channels):
         voltage = units[i] == "μV" if units else types[i] not in ("misc", "stim")
         if voltage:
             data[i] *= 1e-6
-    raw = mne.io.RawArray(data, mne.create_info(p["names"], p["fs"], types))
+    fs = p["fs"]
+    # Other formats may use absolute timestamps rather than file offsets.
+    first = round(p.get("origin", 0) * fs) if p.get("format") == "BrainVision" else 0
+    raw = mne.io.RawArray(data, mne.create_info(p["names"], fs, types), first_samp=first)
     events = p["events"]
+    labels = []
+    for e in events:
+        kind, text = e.get("source"), e["label"]
+        # EDF/BDF annotations already contain complete condition names.
+        if kind and (e.get("trigger") or not p.get("format", "").startswith(("EDF", "BDF"))):
+            text = f"{kind}/{text}"
+        labels.append(text)
     raw.set_annotations(mne.Annotations([e["onset"] for e in events],
-                                        [e.get("duration") or 0 for e in events],
-                                        [e["label"] for e in events]))
+                                        [e.get("duration") or 0 for e in events], labels))
     return raw
 
 
@@ -298,15 +342,13 @@ def execute(action, p, channels=None):
         names = eeg_names(raw)
         if not mne.pick_types(raw.info, eeg=True).size:
             raise ValueError("没有可用的 EEG 导联。")
-        events, codes = mne.events_from_annotations(raw)
-        fs = raw.info["sfreq"]
-        valid = {code for t, _, code in events
-                 if round(.2*fs) <= t - raw.first_samp < raw.n_times - round(.8*fs)}
-        default = next((name for name, code in codes.items() if code in valid), "")
+        conditions = trial_counts(raw)
+        default = next((c["label"] for c in conditions if c["kept"]), "")
         source = current = raw
         decomposition, history = None, []
         return dict(names=names, profile=p.get("profile"), fs=raw.info["sfreq"], duration=raw.n_times/raw.info["sfreq"],
-                    events=list(codes), default=default, annotations=len(raw.annotations), channels=len(raw.ch_names))
+                    events=[c["label"] for c in conditions], conditions=conditions, default=default,
+                    annotations=len(raw.annotations), channels=len(raw.ch_names))
     if action == "process":
         current, history = preprocess(p)
         decomposition = None

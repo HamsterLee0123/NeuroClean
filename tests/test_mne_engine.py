@@ -87,3 +87,40 @@ except ValueError:
 else:
     raise AssertionError("Mismatched template accepted")
 print("Channel isolation and reference regression passed")
+
+# Match full conditions even when one numeric trigger is shared. Guard against
+# merging simultaneous conditions, duplicate weighting and segment time shifts.
+events = [
+    dict(source="New Segment", label="", onset=0),
+    dict(source="Stimulus", label="S 1", onset=0.05),
+    dict(source="Stimulus", label="S 1", onset=1., duration=.02),
+    dict(source="Stimulus", label="S 1", onset=1., duration=.02),
+    dict(source="Stimulus", label="S  1", onset=1.),
+    dict(source="Response", label="S 1", onset=3., duration=.015),
+    dict(source="Stimulus", label="S 2", onset=4.9),
+]
+p = dict(names=["Cz"], types=["EEG"], fs=fs, format="BrainVision", origin=240, events=events)
+values = np.zeros((1, 1000))
+values[0, [220, 620]] = [50., -50.]
+info = execute("copy", p, values)
+counts = {c["label"]: (c["total"], c["duplicates"], c["kept"]) for c in info["conditions"]}
+assert counts == {"Stimulus/S 1": (3, 1, 1), "Response/S 1": (1, 0, 1),
+                  "Stimulus/S  1": (1, 0, 1), "Stimulus/S 2": (1, 0, 0)}
+for name, expected in [("Stimulus/S 1", 50), ("Response/S 1", -50)]:
+    ep = execute("epochs", dict(lead="Cz", event=name))
+    assert ep["n"] == 1 and ep["total"] == counts[name][0]
+    assert np.isclose(ep["wave"][ep["times"].index(.1)], expected)
+try:
+    execute("epochs", dict(lead="Cz", event="S 1"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("A partial condition must never select multiple sources")
+raw = execute.__globals__["current"]
+assert raw.first_samp == 240 * fs
+i = list(raw.annotations.description).index("Response/S 1")
+assert round(raw.annotations.onset[i] * fs) == 243 * fs
+assert np.isclose(raw.annotations.duration[i], .015)
+raw.annotations.append(243.05, .1, "BAD movement")
+assert next(c for c in engine["trial_counts"](raw) if c["label"] == "Response/S 1")["kept"] == 0
+print("ERP condition identity, trial counts and original samples passed")

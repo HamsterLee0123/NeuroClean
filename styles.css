@@ -3699,6 +3699,13 @@ body:has(#electrodes[open]) {overflow:hidden}
   font-size: 13px; overflow-wrap: anywhere;
 }
 #py-state { font-size: 15px }
+.py-trial-scroll { max-height: 178px; overflow: auto; margin-top: 14px; border: 1px solid var(--stroke); border-radius: 7px }
+#py-trials table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+#py-trials :is(th,td) { padding: 6px 8px; text-align: right; white-space: nowrap }
+#py-trials th { position: sticky; top: 0; background: var(--subtle) }
+#py-trials :is(th,td):first-child { text-align: left; white-space: pre }
+#py-trials td:last-child { font-weight: 700; color: var(--primary) }
+#py-summary { overflow-wrap: anywhere; white-space: pre-wrap }
 #py-state.error { color: #b12b51 }
 #python-page p { font-size: 13px; color: var(--muted); margin: 10px 0; line-height: 1.65 }
 #python-page label { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; min-width: 0 }

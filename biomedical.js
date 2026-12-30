@@ -304,7 +304,9 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
     let clipped = 0;
     for (const [key, v] of Object.entries(markers)) {
       if (!/^mk\d+$/.test(key)) continue;
-      const [type, text, at, length] = v.split(",");
+      const [kind, text = "", at, length] = v.split(",");
+      const type = kind.replace(/\\1/g, ",");
+      const description = text.replace(/\\1/g, ",");
       if (type === "New Segment" && Number(at) !== 1)
         throw Error("发现多个 BrainVision 片段，请分别导入。");
       const sample = Number(at) - 1;
@@ -324,15 +326,19 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
       addEvent(
         events,
         (first - start) / fs,
-        (text || type).replace(/\\1/g, ","),
+        description,
         type,
         (last - first) / fs,
       );
-      if (first !== sample || last !== sample + span) {
-        clipped++;
-        events.at(-1).sourceOnset = sample / fs;
-        events.at(-1).sourceDuration = span / fs;
-      }
+      // Original zero-based coordinates, even when the displayed interval is cropped.
+      Object.assign(events.at(-1), {
+        sourceSample: sample,
+        sourceSamples: span,
+        sourceOnset: sample / fs,
+        sourceDuration: span / fs,
+        triggerCode: description.match(/^\s*[SRO]?\s*(\d+)\s*$/i)?.[1] ?? null,
+      });
+      if (first !== sample || last !== sample + span) clipped++;
     }
     if (clipped)
       notes.push(

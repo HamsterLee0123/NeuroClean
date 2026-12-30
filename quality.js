@@ -289,6 +289,7 @@ export function inspect(d, options = {}) {
               (j - from) / fs,
             );
             events.at(-1).trigger = true;
+            events.at(-1).triggerCode = d.labels?.[i]?.[last] == null ? last : null;
           }
           last = v;
           from = j;

@@ -115,7 +115,7 @@
                   <label>EEG 导联<input id="py-local-lead" placeholder="默认第一路好导联"></label>
                   <label>事件名<input id="py-local-event" placeholder="留空使用等长 1 秒段"></label>
                 </div>
-                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。另存 Morlet CSV。</p>
+                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。按条件统计有效试次并写入 processing.json，另存 Morlet CSV。</p>
               </div>
               <div class="py-buttons">
                 <button type="submit" class="primary-btn" id="py-download"><i data-icon="download"></i>下载 Python 脚本</button>
@@ -202,6 +202,16 @@
               <div class="py-row">
                 <label>分段依据<select id="py-event"></select></label>
                 <button id="py-epochs" class="outline-btn">分析当前导联</button>
+              </div>
+              <div id="py-trials" hidden>
+                <div class="py-trial-scroll">
+                  <table aria-label="各条件试次统计">
+                    <thead><tr><th>完整条件名</th><th>标记</th><th>重复</th><th>剔除</th><th>有效</th></tr></thead>
+                    <tbody id="py-counts"></tbody>
+                  </table>
+                </div>
+                <p>同条件同采样点只计一次。剔除包括越界和 MNE BAD 标注重叠。有效指可分段，未做伪迹筛选。</p>
+                <button id="py-trial-log" class="outline-btn"></button>
               </div>
               <p id="py-protocol"></p>
               <div id="py-result" hidden>

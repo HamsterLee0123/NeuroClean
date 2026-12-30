@@ -61,6 +61,12 @@ python neuroclean_mne.py
 3. 复核 FastICA 时，在高通至少 1 Hz 的副本上拟合，在当前输出上查看并移除手动选定的成分。有效秩限制成分数，未收敛时停止。请结合参考通道、成分形态和实验背景判断。
 4. 对选定 EEG 导联按事件分段（−0.2 至 0.8 s，基线至 0 s），比较 ERP 与跨段平均 Morlet 功率。无适用事件时可用 1 秒等长分段，此时仅报告平均波形。可导出当前连续数据 FIF 和分析结果 CSV。分享前检查文件中的个人信息。
 
+**核对 ERP 条件**　BrainVision 直读和从 AI 复制均按完整的「来源/描述」匹配，保留描述内空格。例如 `Stimulus/S 1` 与 `Response/S 1` 分开平均，不能只填 `S 1`。旧结果若已丢失来源，请重新导入原始三件套。不同条件允许在同一采样点出现，同一条件同一采样点只计一次，重复标记仍保留在记录中。分段起始标记 New Segment 不参加 ERP。
+
+「Epochs · ERP · Morlet」列出每个条件的标记总数、重复数、去重后被剔除数和有效试次。有效指在当前输入段内可以完整分段且未被 MNE 的 BAD 标注排除，不代表已排除眨眼或其他伪迹。有效数为零的条件仍显示，不能用于计算。生成本机脚本并启用分段分析时，统计写入 `processing.json` 的 `conditions`。
+
+AI 导入检查的事件表、TSV 和 JSON 区分段内时间和原始位置。BrainVision 的 `sourceSample` 从 0 开始（原始 .vmrk 位置减 1），`sourceSamples` 是原始长度，`sourceOnset` 和 `sourceDuration` 单位为秒。纯数字或 S、R、O 前缀的数字触发码单列，其他描述保留原文，不推测编码。复制后可在 Python 页面导出「条件与原始标记」JSON。分段 FIF 保留原始采样起点，跨段事件只写入本段可见部分，完整位置与长度请查 JSON。不要将 MNE 内部分配的条件编号当作设备触发码。
+
 两个引擎的结果独立，切换保留当前会话。Python 记录在重新导入或刷新时清空，不写入 AI 处理历史。解析和运算见 [mne-engine.py](mne-engine.py)，安装 `requirements-lab.txt` 后可运行 `python tests/test_mne_engine.py`。
 
 ## 四步工作台 · 实验性

@@ -34,6 +34,7 @@ self.onmessage = async ({ data: { action, params, files, channels } }) => {
     const result = JSON.parse(py.runPython(
       "json.dumps(execute(*json.loads(request_json), samples.to_py() if samples is not None else None), allow_nan=False)"
     ));
+    if (action === "copy") result.markers = params.events;
     if (action === "save") {
       paths.push("/tmp/neuroclean_raw.fif");
       result.file = py.FS.readFile(paths[0]);

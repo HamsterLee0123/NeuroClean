@@ -17,9 +17,32 @@ function trace(xs, scale = peak(xs), color = "#6552a8") {
   return svg;
 }
 
-function showEpochs({ times, wave, power, freqs, n, total }, download) {
-  const event = el("event").value;
-  el("summary").textContent = el("lead").value + (event ? " · ERP" : " · 等长段平均") + " · 有效 " + n + "/" + total + " 段";
+function showConditions(info, download) {
+  const {conditions, markers, fs} = info;
+  el("trials").hidden = !conditions.length;
+  const menu = el("event"), rows = el("counts");
+  menu.replaceChildren();
+  rows.replaceChildren();
+  for (const {label, total, duplicates, kept} of conditions) {
+    const row = rows.insertRow();
+    for (const value of [label, total, duplicates, total - duplicates - kept, kept])
+      row.insertCell().textContent = value;
+    const option = new Option(label + " · 有效 " + kept + "/" + total, label);
+    option.disabled = !kept;
+    menu.add(option);
+  }
+  menu.add(new Option("等长 1 秒 · 非 ERP",""));
+  menu.value = info.default;
+  menu.onchange();
+  el("trial-log").textContent = markers ? "导出条件与原始标记" : "导出条件统计";
+  el("trial-log").onclick = () => {
+    const log = {fs, conditions, markers, tmin: -0.2, tmax: 0.8, baseline: [-0.2, 0]};
+    download(new Blob([JSON.stringify(log, null, 2)], {type:"application/json"}), "MNE-conditions.json");
+  };
+}
+
+function showEpochs({ times, wave, power, freqs, n, total, event, lead }, download) {
+  el("summary").textContent = lead + (event ? " · ERP · " + event : " · 等长段平均") + " · 有效 " + n + "/" + total + " 段";
   el("wave").replaceChildren(trace(wave));
   const canvas = el("map"), ctx = canvas.getContext("2d");
   const max = Math.max(...power.map(peak));
@@ -34,7 +57,8 @@ function showEpochs({ times, wave, power, freqs, n, total }, download) {
   el("csv").onclick = () => {
     const rows = [["time_s",event ? "ERP_uV" : "mean_uV",...freqs.map(f => f+"Hz_uV2")],
       ...times.map((t,i) => [t,wave[i],...power.map(row => row[i])])];
-    download(new Blob([rows.map(row => row.join(",")).join("\n")], {type:"text/csv"}), "MNE-Morlet.csv");
+    const suffix = event ? "-" + event.replace(/[^\p{L}\p{N}_-]/gu, "_").slice(0, 80) : "";
+    download(new Blob([rows.map(row => row.join(",")).join("\n")], {type:"text/csv"}), "MNE-Morlet"+suffix+".csv");
   };
   el("result").hidden = false;
 }
@@ -202,9 +226,7 @@ export function setupPython(getRecord, download, createWorker, url, review) {
       el("start").value = 0;
       el("start").max = Math.max(0, info.duration - 1/info.fs);
       el("lead").replaceChildren(...info.names.map(n => new Option(n,n)));
-      el("event").replaceChildren(...info.events.map(n => new Option(n,n)), new Option("等长 1 秒 · 非 ERP",""));
-      el("event").value = info.default;
-      el("event").onchange();
+      showConditions(info, download);
       el("info").textContent = name + " · " + info.fs + " Hz · " + info.names.length + "/" +
         info.channels + " 路 EEG · " + info.duration.toFixed(2) + " s · " + info.annotations + " 个标记" + (info.profile ? " · "+describe(info.profile) : "");
       return run("preview");
@@ -252,9 +274,9 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     });
   };
   el("copy").onclick = () => {
-    const {names, types, units, fs, channels, events, name: file, channelProfile: profile} = getRecord();
+    const {names, types, units, fs, channels, events, origin, format, name: file, channelProfile: profile} = getRecord();
     name = file;
-    send("copy", {names,types: profile?.map(r=>r.type) ?? types,units,fs,events,profile}, {channels});
+    send("copy", {names,types: profile?.map(r=>r.type) ?? types,units,fs,events,origin,format,profile}, {channels});
   };
   el("lead").onchange = () => {
     el("result").hidden = true;

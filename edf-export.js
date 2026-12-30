@@ -93,14 +93,15 @@ export async function exportEDF(d, signals) {
   for (const e of d.events) {
     // The original status channels already carry trigger runs.
     if (d.types[d.names.indexOf(e.source)] === "STIM" && e.trigger) continue;
-    if (e.onset < 0 || e.onset >= n / fs || /[\0\x14\x15]/.test(e.label))
+    const label = d.format === "BrainVision" && e.source ? e.source + "/" + e.label : e.label;
+    if (e.onset < 0 || e.onset >= n / fs || /[\0\x14\x15]/.test(label))
       throw Error("事件超出 EDF+ 时间范围或包含控制符，请另存事件表。");
     const index = Math.floor((e.onset * fs) / samples);
     annotations[index] +=
       stamp(e.onset) +
       (e.duration ? "\x15" + decimal(e.duration) : "") +
       "\x14" +
-      e.label +
+      label +
       "\x14\0";
   }
   const encoded = annotations.map((s) => enc.encode(s));

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { exportEDF } from "../edf-export.js";
 import { readRecording } from "../formats.js";
 
 const file = (ext, content) => new File([content], "session." + ext);
@@ -96,7 +97,8 @@ DataFile=session.eeg
 [Marker Infos]
 Mk1=Stimulus,previous,240000,1,0
 Mk2=Stimulus,overlap,239901,300,0
-Mk3=Stimulus,first,240001,0,0
+Mk3=Stimulus,S 1,240001,0,0
+Mk6=Response,S 1,240002,4,0
 Mk4=Stimulus,last,480000,20,0
 Mk5=Stimulus,next,480001,0,0`,
   );
@@ -126,10 +128,28 @@ Mk5=Stimulus,next,480001,0,0`,
     d.events.map((e) => [e.label, e.onset, e.duration]),
     [
       ["overlap", 0, 0.2],
-      ["first", 0, 0],
+      ["S 1", 0, 0],
+      ["S 1", .001, .004],
       ["last", 239.999, 0.001],
     ],
   );
+  assert.deepEqual(
+    d.events.map(e => [e.source, e.triggerCode, e.sourceSample, e.sourceSamples]),
+    [["Stimulus", null, 239900, 300], ["Stimulus", "1", 240000, 0],
+      ["Response", "1", 240001, 4], ["Stimulus", null, 479999, 20]],
+  );
   assert.equal(d.events[0].sourceDuration, 0.3);
   assert.equal(d.events[0].sourceOnset, 239.9);
+});
+
+test("BrainVision conditions stay distinct after EDF+ export and re-import", async () => {
+  const channels = [new Float32Array(600)];
+  const events = ["Stimulus", "Response"].map((source, i) => ({
+    source, label: "S 1", onset: 1 + i, duration: 0.02,
+  }));
+  const blob = await exportEDF({
+    format: "BrainVision", fs: 200, types: ["EEG"], names: ["Cz"], units: ["μV"], events,
+  }, channels);
+  const d = await readRecording([file("edf", blob)]);
+  assert.deepEqual(d.events.map(e => e.label), ["Stimulus/S 1", "Response/S 1"]);
 });

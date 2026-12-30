@@ -360,7 +360,9 @@ export function showInspector({
           fmt(ev.duration) +
           " s</td><td>" +
           html(ev.source) +
-          "</td></tr>";
+          "</td><td>" + html(String(ev.triggerCode ?? "—")) +
+          "</td><td>" + (ev.sourceSample ?? "—") +
+          "</td><td>" + (ev.sourceSamples ?? "—") + "</td></tr>";
       }
     }
     $("qc-table").classList.toggle("signal-table", signals);
@@ -368,7 +370,7 @@ export function showInspector({
       ? '<div class="qc-scroll"><table><thead><tr>' +
         (signals
           ? ["通道", "类型", "单位", "峰峰值", "提示"]
-          : ["起点", "事件", "时长", "来源"]
+          : ["段内起点", "描述", "段内时长", "来源", "触发码", "原始采样点 (从 0)", "原始长度 (点)"]
         )
           .map((h) => "<th>" + h + "</th>")
           .join("") +
@@ -594,11 +596,12 @@ export function showInspector({
           .replace(/^(\s*[=+@-])/, "'$1");
       const text = current.events
         .map((e) =>
-          [e.onset, e.duration, cell(e.label), cell(e.source)].join("\t"),
+          [e.onset, e.duration, cell(e.label), cell(e.source), e.triggerCode,
+            e.sourceSample, e.sourceSamples, e.sourceOnset, e.sourceDuration].join("\t"),
         )
         .join("\n");
       download(
-        new Blob(["\uFEFFonset\tduration\tlabel\tsource\n", text], {
+        new Blob(["\uFEFFonset\tduration\tlabel\tsource\ttrigger_code\tsource_sample_0based\tsource_samples\tsource_onset_s\tsource_duration_s\n", text], {
           type: "text/tab-separated-values",
         }),
         base + "_events.tsv",
