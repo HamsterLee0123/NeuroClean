@@ -239,7 +239,14 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   const h = await ini(file);
   const size = Number(h.numberofchannels),
     fs = 1e6 / Number(h.samplinginterval);
-  const data = companion(files, h.datafile);
+  // Accept a renamed triplet only when both headers still agree on the original data file.
+  const leaf = s => s?.split(/[\\/]/).at(-1).toLowerCase();
+  const stem = file.name.slice(0,-5).toLowerCase();
+  const renamed = h.datafile && h.markerfile &&
+    !files.some(f => f.name.toLowerCase() === leaf(h.datafile)) &&
+    files.some(f => f.name.toLowerCase() === stem + ".eeg") &&
+    files.some(f => f.name.toLowerCase() === stem + ".vmrk");
+  const data = companion(files, renamed ? stem + ".eeg" : h.datafile);
   const [Vector, read] =
     {
       INT_16: [Int16Array, "getInt16"],
@@ -290,9 +297,10 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   if (refs.size)
     notes.push("原参考导联 " + [...refs].join("、") + "，未重参考。");
   if (h.markerfile) {
-    const markers = await ini(companion(files, h.markerfile));
-    if (markers.datafile && companion(files, markers.datafile) !== data)
+    const markers = await ini(companion(files, renamed ? stem + ".vmrk" : h.markerfile));
+    if ((renamed || markers.datafile) && leaf(markers.datafile) !== leaf(h.datafile))
       throw Error("标记文件引用了不同的 EEG 数据文件。");
+    if (renamed) notes.push("按同名三件套读取，两个头文件仍指向同一旧数据文件，请核对记录。");
     let clipped = 0;
     for (const [key, v] of Object.entries(markers)) {
       if (!/^mk\d+$/.test(key)) continue;

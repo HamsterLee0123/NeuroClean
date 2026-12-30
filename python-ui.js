@@ -74,7 +74,24 @@ function preproc(prefix = "") {
   };
 }
 
-function setupScript(url, download) {
+function describe(profile) {
+  if (!profile) return "未绑定通道配置。未识别的脑电名称将按辅助通道保留，建议先核对。";
+  return profile.length+" 路 · 坏道 "+(profile.filter(r=>r.bad).map(r=>r.name).join("、") || "无")+
+    " · 参考候选 "+profile.filter(r=>r.ref).length+" 路";
+}
+
+function setupScript(url, download, getRecord, getInfo) {
+  let profile;
+  function bind(rows) {
+    profile = rows;
+    el("profile-clear").hidden = !profile;
+    el("profile-summary").textContent = describe(profile) +
+      (profile ? "。脚本包含通道名称，需与文件顺序一致。" : "");
+    el("local-status").textContent = "";
+  }
+  bind(null);
+  el("profile-clear").onclick = () => bind(null);
+  el("profile-ai").onclick = () => bind(getRecord().channelProfile);
   // A separate form keeps this path usable during worker initialization or failure.
   const form = el("local"), settings = el("settings").cloneNode(true);
   settings.id = "py-local-settings";
@@ -97,6 +114,7 @@ function setupScript(url, download) {
   el("reuse").onclick = () => {
     for (const k of ["montage","bads","ref","lo","hi","count","lead","event"])
       el("local-"+k).value = el(k).value;
+    bind(getInfo()?.profile);
     options();
     el("local-status").textContent = "已带入当前表单。ICA 复核和分段分析需单独勾选。";
   };
@@ -112,7 +130,7 @@ function setupScript(url, download) {
       if (!response.ok) throw Error("无法读取本地 MNE 模板。请使用完整的单文件网页。");
       const analysis = el("local-analysis").checked;
       const script = localScript(await response.text(), {
-        ...config, ica: el("local-ica").checked, count: el("local-count").valueAsNumber,
+        ...config, profile, ica: el("local-ica").checked, count: el("local-count").valueAsNumber,
         analysis, lead: analysis ? el("local-lead").value.trim() : "",
         event: analysis ? el("local-event").value.trim() : ""
       });
@@ -125,11 +143,12 @@ function setupScript(url, download) {
       el("download").disabled = false;
     }
   };
+  return bind;
 }
 
-export function setupPython(getRecord, download, createWorker, url) {
+export function setupPython(getRecord, download, createWorker, url, review) {
   let worker, version, info, name, timer;
-  setupScript(url, download);
+  const bind = setupScript(url, download, getRecord, () => info);
   const runtime = document.querySelector('meta[name="pyodide-base"]')?.content;
   if (runtime) el("origin").textContent = "使用本站托管的 Pyodide 运行库。";
   function mode(local) {
@@ -167,7 +186,7 @@ export function setupPython(getRecord, download, createWorker, url) {
     }
   }
   function run(action, params = {}) {
-    send(action, {lead: el("lead").value, start: Number(el("start").value), ...params});
+    send(action, {profile: info?.profile, lead: el("lead").value, start: Number(el("start").value), ...params});
   }
   function receive({data: {action, progress, result, error, version: v}}) {
     if (progress) return status(progress);
@@ -187,7 +206,7 @@ export function setupPython(getRecord, download, createWorker, url) {
       el("event").value = info.default;
       el("event").onchange();
       el("info").textContent = name + " · " + info.fs + " Hz · " + info.names.length + "/" +
-        info.channels + " 路 EEG · " + info.duration.toFixed(2) + " s · " + info.annotations + " 个标记";
+        info.channels + " 路 EEG · " + info.duration.toFixed(2) + " s · " + info.annotations + " 个标记" + (info.profile ? " · "+describe(info.profile) : "");
       return run("preview");
     }
     if (action === "save") download(new Blob([result.file]), "neuroclean_raw.fif");
@@ -214,21 +233,26 @@ export function setupPython(getRecord, download, createWorker, url) {
     } catch (e) { failure(e.message, true); }
   }
   function refresh() {
+    el("profile-ai").hidden = !getRecord().channelProfile;
     el("source").textContent = getRecord().name + " · 仅复制输入信号和标记，替换 Python 会话中的记录。";
   }
   el("retry").onclick = start;
-  el("import").onclick = () => el("files").click();
+  let native;
+  el("profile-pick").onclick = () => { native = true; el("files").click(); };
+  el("import").onclick = () => { native = false; el("files").click(); };
   el("files").onchange = () => {
     const files = Array.from(el("files").files);
     if (!files.length) return;
-    name = files.find(f => /\.vhdr$/i.test(f.name))?.name;
     el("files").value = "";
-    send("import", {}, { files });
+    review(files, native ? bind : profile => {
+      name = files.find(f => /\.vhdr$/i.test(f.name))?.name;
+      send("import", {profile}, {files});
+    });
   };
   el("copy").onclick = () => {
-    const {names, types, fs, channels, events, name: file} = getRecord();
+    const {names, types, units, fs, channels, events, name: file, channelProfile: profile} = getRecord();
     name = file;
-    send("copy", {names,types,fs,events}, {channels});
+    send("copy", {names,types: profile?.map(r=>r.type) ?? types,units,fs,events,profile}, {channels});
   };
   el("lead").onchange = () => {
     el("result").hidden = true;

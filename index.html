@@ -91,12 +91,19 @@
           <button id="py-native" aria-pressed="true">生成本机脚本</button>
           <button id="py-browser" aria-pressed="false">在浏览器运行</button>
         </div>
+              <input id="py-files" type="file" multiple accept=".vhdr,.vmrk,.eeg" hidden>
         <form id="py-local" class="work-grid">
           <aside class="controls" id="py-options"></aside>
           <div class="analysis">
             <section class="card">
               <div class="panel-title"><h3>本机 MNE-Python</h3><small>无需 Pyodide</small></div>
               <p>下载一个独立的 .py 文件。脚本只包含处理参数和代码，运行时再选择本机 BrainVision 三件套中的 .vhdr 或连续记录 .fif。</p>
+              <div class="py-buttons">
+                <button type="button" class="outline-btn" id="py-profile-pick">核对 BrainVision 通道</button>
+                <button type="button" class="text-btn" id="py-profile-ai" hidden>沿用工作台通道</button>
+                <button type="button" class="text-btn" id="py-profile-clear" hidden>清除配置</button>
+              </div>
+              <p id="py-profile-summary"></p>
               <label class="py-check"><input type="checkbox" id="py-local-ica">拟合并人工复核 ICA</label>
               <div id="py-local-fit" hidden>
                 <label>成分上限<input id="py-local-count" type="number" min="2" step="1" value="12"></label>
@@ -139,7 +146,6 @@
             <section class="card">
               <h3><span class="step-no">01</span>输入数据</h3>
               <button id="py-import" class="primary-btn"><i data-icon="upload"></i>导入 BrainVision</button>
-              <input id="py-files" type="file" multiple accept=".vhdr,.vmrk,.eeg" hidden>
               <p>同时选择 .vhdr、.vmrk 和 .eeg。请确保三份文件来自同一次记录。</p>
               <button id="py-copy" class="outline-btn">复制 AI 工作台输入</button>
               <p id="py-source"></p>
@@ -149,8 +155,8 @@
               <label>电极布局 · Montage<select id="py-montage">
                 <option value="">保留原布局</option><option>standard_1020</option><option>standard_1005</option>
               </select></label>
-              <label>坏道标记 · 逗号分隔<input id="py-bads" placeholder="如 Fp1, Fp2"></label>
-              <label>重参考<select id="py-ref"><option value="">保留原参考</option><option value="avg">平均参考 · 排除坏道</option></select></label>
+              <label>追加坏道 · 逗号分隔<input id="py-bads" placeholder="如 Fp1, Fp2"></label>
+              <label>重参考<select id="py-ref"><option value="">保留原参考</option><option value="avg">平均参考 · 仅已选好导联</option></select></label>
               <div class="py-row">
                 <label>高通 Hz<input id="py-lo" type="number" min="0" step="any" placeholder="关闭"></label>
                 <label>低通 Hz<input id="py-hi" type="number" min="0" step="any" placeholder="关闭"></label>

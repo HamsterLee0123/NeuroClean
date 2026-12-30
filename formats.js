@@ -79,7 +79,7 @@ export async function readRecording(files, options = {}) {
     data.name = data.segment
       ? file.name.replace(/(\.[^.]+)$/, "_part" + data.segment.number + "$1")
       : file.name;
-    return prepareECG(inspect(data, options), options.ecgName);
+    return prepareECG(inspect(data, options), options.ecgName, options.bads);
   } catch (e) {
     if (e instanceof RangeError || e instanceof TypeError)
       throw Error("文件内容、长度或编码与所选格式不符，请检查文件是否完整。");

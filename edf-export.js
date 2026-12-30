@@ -48,6 +48,7 @@ function header(d, labels, scales, records, samples, annotationBytes) {
 export async function exportEDF(d, signals) {
   const n = signals[0].length,
     fs = d.fs;
+  if (d.channelProfile) d = {...d, types:d.channelProfile.map(r=>r.type)};
   const labels = d.names.map((name, i) => {
     let label = inferType(name) === d.types[i] ? name : d.types[i] + " " + name;
     if (

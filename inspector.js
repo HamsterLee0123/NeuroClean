@@ -1,3 +1,4 @@
+import { suggestions, signalHint, setType, profileReady, restoreProfile, confirmProfile } from "./channel-review.js";
 import { electrodeLayout } from "./detector.js";
 import { compatibility, kinds, segmentBoundary } from "./quality.js";
 
@@ -50,8 +51,10 @@ export function showInspector({
   files = [],
   current = null,
   initial = {},
+  python = false,
 }) {
   const editing = !current;
+  let profile = current?.channelProfile, pendingOnly = false;
   let result = current,
     controller,
     tab = "channels",
@@ -82,6 +85,11 @@ export function showInspector({
   const modal = $("modal"),
     form = $("upload-form");
   const cap = $("cap-standard");
+  if (python) {
+    $("modal-title").textContent="确认 MNE 通道 · "+files.find(f=>/\.vhdr$/i.test(f.name))?.name;
+    $("file-drop").hidden = $("template").hidden = true;
+    $("confirm-import").textContent = "确认通道配置";
+  }
   cap.value = current?.standard || initial.standard || "auto";
   cap.disabled = !editing;
   cap.onchange = () => {
@@ -125,7 +133,7 @@ export function showInspector({
   }
   function showCardiac(d) {
     const box = $("cardiac-check");
-    if (!d.cardiacChecks) return;
+    if (python || !d.cardiacChecks) return;
     box.hidden = false;
     const active = d.cardiac;
     const valid = d.cardiacChecks.some(c => !c.reason);
@@ -154,18 +162,20 @@ export function showInspector({
     const d = result,
       issues = countFlags(d),
       n = d.channels[0].length;
-    const mapped = electrodeLayout(d).filter(Boolean).length;
-    $("cap-info").textContent = mapped + "/" + d.types.filter(t => t === "EEG").length +
+    const pending = profile?.filter(r => !r.type).length ?? 0;
+    const types = profile?.map(r => r.bad ? "BAD" : r.type) ?? d.types;
+    const mapped = electrodeLayout({...d,types}).filter(Boolean).length;
+    $("cap-info").textContent = mapped + "/" + types.filter(t => t === "EEG").length +
       " 路 EEG 参与分区。未匹配通道仍保留，不改参考。";
     const lines = [...new Set(d.qc.flatMap((q) => q.lines))];
-    const summary = d.blockers.length
+    const summary = pending ? pending+" 路类型待确认" : d.blockers.length
       ? "待确认"
       : issues
         ? issues + " 路建议复核"
         : "未发现明显异常";
-    const warning = issues || d.blockers.length;
-    const counts = kinds
-      .map((k) => [k, d.types.filter((t) => t === k).length])
+    const warning = pending || issues || d.blockers.length;
+    const counts = [...kinds,"BAD"]
+      .map((k) => [k === "BAD" ? "坏道" : k, types.filter((t) => t === k).length])
       .filter(([, count]) => count);
     $("inspection").innerHTML =
       '<div class="qc-header"><strong>' +
@@ -212,7 +222,7 @@ export function showInspector({
       d.events.length +
       '</button></div><div id="qc-table"></div>' +
       '<div class="model-fit"><strong>模型适配</strong><span>' +
-      html(compatibility(d).join(" · ")) +
+      html(compatibility({...d,types}).join(" · ")) +
       "</span></div>" +
       '<details class="qc-details"><summary>单位与检查说明</summary><p>' +
       html(d.notes.join(" ")) +
@@ -228,8 +238,43 @@ export function showInspector({
         page = 0;
         render();
       };
-    const signals = tab === "channels",
-      total = signals ? d.names.length : d.events.length;
+    const signals = tab === "channels";
+    if (!pending) pendingOnly = false;
+    const indices = d.names.map((_,i) => i).filter(i => !pendingOnly || !profile[i].type);
+    const total = signals ? indices.length : d.events.length;
+    if (signals && profile) {
+      $("qc-table").insertAdjacentHTML("beforebegin", `<div class="channel-review">
+        <strong>通道确认 · ${pending ? pending+" 路待确认" : "类型已齐"} · 坏道 ${profile.filter(r=>r.bad).length} · 参考候选 ${profile.filter(r=>r.ref).length}</strong>
+        ${editing && pending ? `<label><input type="checkbox" id="only-pending" ${pendingOnly?"checked":""}>仅待确认</label>
+        <select id="batch-type" aria-label="批量设置全部待确认通道"><option value="">全部待确认设为…</option>${kinds.map(t=>"<option>"+t+"</option>").join("")}</select>` : ""}
+        ${editing?'<button id="read-profile" class="text-btn" type="button">载入模板</button><input type="file" id="profile-file" accept=".json" hidden>':""}
+        <button id="save-profile" class="text-btn" type="button" ${profileReady(profile)?"":"disabled"}>保存模板</button>
+        <small>按接线核对，点击名称预览。信号提示取前 20 秒，仅供参考。坏道保留原值，不参与处理。参考勾选仅供 MNE 选择平均参考时使用。${python && d.segment?"这里只检查所选段，MNE 读取整份文件。":""}</small>
+        <div id="channel-trace" hidden></div></div>`);
+      $("save-profile").onclick = () => download(new Blob([JSON.stringify(profile.map(({name,type,bad,ref})=>({name,type,bad,ref})),null,2)],{type:"application/json"}),"NeuroClean-channels.json");
+      if (editing) {
+        if (pending) {
+          $("only-pending").onchange = e => {pendingOnly=e.target.checked; page=0; render();};
+          $("batch-type").onchange = e => {
+            if (!e.target.value) return;
+            for (const row of profile) if (!row.type) setType(row,e.target.value);
+            scan();
+          };
+        }
+        $("read-profile").onclick = () => $("profile-file").click();
+        $("profile-file").onchange = async e => {
+          const file=e.target.files[0];
+          if (!file) return;
+          try {
+            const rows = restoreProfile(await file.text(), d.names);
+            if (result !== d) return;
+            profile=rows;
+            page=0;
+            scan();
+          } catch { $("import-error").textContent = "模板无效或通道名称、顺序不一致，未应用。"; }
+        };
+      }
+    }
     page = Math.max(0, Math.min(page, Math.ceil(total / size) - 1));
     const start = page * size;
     const jump = (v, index) =>
@@ -241,16 +286,20 @@ export function showInspector({
           html(v) +
           "</button>";
     let rows = "";
-    for (let i = start; i < Math.min(total, start + size); i++) {
+    for (let j = start; j < Math.min(total, start + size); j++) {
+      const i = signals ? indices[j] : j;
       if (signals) {
         const q = d.qc[i],
-          kind = d.types[i];
+          kind = profile?.[i].type ?? d.types[i];
+        const row = profile?.[i];
         const flags = [...q.flags, ...q.lines.map((f) => f + " Hz")];
         if (kind === "EEG" && q.localQC) {
           const amp = flags.indexOf("振幅偏大");
           if (amp >= 0) flags[amp] = "全段幅值提示（均值 " + fmt(q.mean) + " μV）";
           if (q.localQC.length) flags.push("局部提示 " + q.localQC.length + " 段");
         }
+        if (!kind) flags.push(signalHint(d,i,profile) || "请核对接线");
+        if (row?.bad) flags.push("已排除坏道");
         const needsReview = flags.length > 0;
         if (d.cardiac?.leads.some(l => l.name === d.names[i] && l.gain))
           flags.push("已校正心电");
@@ -258,7 +307,7 @@ export function showInspector({
           from = d.sourceUnits[i];
         rows +=
           "<tr><td>" +
-          jump(d.names[i], i) +
+          (editing ? `<button type="button" class="text-btn" data-trace="${i}">${html(d.names[i])}</button><small>${html(row.evidence || "人工确认")}</small>` : jump(d.names[i], i)) +
           "</td><td>" +
           (editing
             ? '<select aria-label="' +
@@ -266,6 +315,7 @@ export function showInspector({
               ' 通道类型" data-role="' +
               i +
               '">' +
+              (kind ? "" : '<option value="" selected disabled>待确认</option>') +
               kinds
                 .map(
                   (k) =>
@@ -278,6 +328,8 @@ export function showInspector({
                 .join("") +
               "</select>"
             : kind) +
+          (row && kind === "EEG" ? `<div class="role-flags"><label><input type="checkbox" data-bad="${i}" aria-label="${html(row.name)} 坏道" ${row.bad?"checked":""} ${editing?"":"disabled"}>坏道</label>
+          <label><input type="checkbox" data-ref="${i}" aria-label="${html(row.name)} 参考" ${row.ref?"checked":""} ${editing&&!row.bad?"":"disabled"}>参考</label></div>`:"") +
           "</td><td>" +
           html(from !== unit && unit === "μV" ? from + " → μV" : unit) +
           "</td><td>" +
@@ -346,12 +398,40 @@ export function showInspector({
       };
     for (const el of form.querySelectorAll("[data-role]"))
       el.onchange = () => {
-        roles = d.types.slice();
-        roles[el.dataset.role] = el.value;
-        scan();
+        const i = Number(el.dataset.role);
+        setType(profile[i],el.value);
+        if (d.types[i] === el.value) render();
+        else scan();
       };
     if (editing) {
-      $("confirm-import").disabled = !!d.blockers.length;
+      for (const el of form.querySelectorAll("[data-bad]")) el.onchange=()=>{
+        const row=profile[el.dataset.bad];
+        row.bad=el.checked;
+        row.ref=!row.bad;
+        if (d.cardiac) scan(); else render();
+      };
+      for (const el of form.querySelectorAll("[data-ref]")) el.onchange=()=>{
+        profile[el.dataset.ref].ref=el.checked;
+        render();
+      };
+      for (const el of form.querySelectorAll("[data-trace]")) el.onclick=()=>{
+        const i=Number(el.dataset.trace);
+        const x=d.channels[i].subarray(0,Math.round(d.fs*5));
+        const lo=Math.min(...x), hi=Math.max(...x);
+        const box=$("channel-trace");
+        box.hidden=false;
+        box.textContent=d.names[i]+" · 前 "+fmt(x.length/d.fs)+" s · "+fmt(lo)+" 至 "+fmt(hi)+" "+d.units[i];
+        const canvas=document.createElement("canvas");
+        canvas.width=840; canvas.height=76;
+        const ctx=canvas.getContext("2d");
+        ctx.strokeStyle="#6052ae";
+        x.forEach((v,k)=>ctx.lineTo(k*839/Math.max(1,x.length-1),38-68*(v-(lo+hi)/2)/(hi-lo||1)));
+        ctx.stroke();
+        box.append(canvas);
+      };
+      $("confirm-import").disabled = !!d.blockers.length || !profileReady(profile);
+      if (!pending && !profileReady(profile))
+        $("cap-info").textContent = "请至少保留一路未标坏的 EEG。";
       $("read-options").hidden = !(
         d.manualRate ||
         d.requiresUnit ||
@@ -362,7 +442,7 @@ export function showInspector({
       $("time-wrap").hidden = !d.timeSelectable;
     }
   }
-  let roles, part, ecgName;
+  let part, ecgName;
   async function scan() {
     controller?.abort();
     const task = new AbortController();
@@ -372,7 +452,7 @@ export function showInspector({
     result = null;
     $("cap-info").textContent = "";
     $("file-help").hidden = input;
-    $("try-inspect").hidden = input;
+    $("try-inspect").hidden = input || python;
     $("file-drop").classList.toggle("compact", input);
     $("picked-name").textContent = input
       ? files.map((f) => f.name).join(" + ") + " · 重新选择"
@@ -389,7 +469,8 @@ export function showInspector({
           fs: $("fs").value,
           unit: $("input-unit").value,
           time: $("time-unit").value,
-          types: roles,
+          types: profile?.map(r=>r.type),
+          bads: profile?.filter(r=>r.bad).map(r=>r.name),
           ecgName,
           part,
         },
@@ -398,13 +479,14 @@ export function showInspector({
       if (signal.aborted || !form.isConnected) return;
       if (!d.cardiac) ecgName = undefined;
       d.standard = cap.value;
+      if (!profile || profile.length!==d.names.length || profile.some((r,i)=>r.name!==d.names[i])) profile=suggestions(d);
       result = d;
       showSegments(d);
       render();
     } catch (e) {
       if (signal.aborted || !form.isConnected) return;
       $("import-error").textContent = e.message || "无法读取文件。";
-      $("try-inspect").hidden = false;
+      $("try-inspect").hidden = python;
       if (files.some((f) => /\.(txt|csv|tsv)$/i.test(f.name))) {
         $("read-options").hidden = false;
         const rate = /采样率/.test(e.message);
@@ -421,7 +503,8 @@ export function showInspector({
   if (editing) {
     function choose(items, settings = {}) {
       files = Array.from(items);
-      roles = settings.types;
+      profile = settings.channelProfile;
+      pendingOnly=false;
       ecgName = settings.ecgName;
       part = settings.part ?? 1;
       $("segment-panel").hidden = true;
@@ -450,7 +533,8 @@ export function showInspector({
     $("fs").oninput = scan;
     form.onsubmit = (e) => {
       e.preventDefault();
-      if (result && !result.blockers.length) {
+      if (result && !result.blockers.length && profileReady(profile)) {
+        confirmProfile(result,profile);
         modal.close();
         load(result, files, $("input-unit").value);
       }

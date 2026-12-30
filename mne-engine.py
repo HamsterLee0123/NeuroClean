@@ -23,15 +23,35 @@ CONFIG = None
 
 
 def detect_aux(raw):
+    # Unconfigured desktop imports: MNE labels many BrainVision jacks as EEG.
+    standard = {n.upper() for n in mne.channels.make_standard_montage("standard_1005").ch_names}
     types = {}
-    for name in raw.ch_names:
-        match = re.search(r"(?i)^(?:EEG[ _-]*)?([HV]?EOG|ECG|EKG|EMG)", name)
-        if match:
-            kind = match[1].lower()
-            types[name] = "eog" if kind.endswith("eog") else "ecg" if kind == "ekg" else kind
+    for name in eeg_names(raw):
+        label = re.sub(r"^EEG[ _:–-]*", "", name.upper().strip())
+        site = re.sub(r"[-_ ](?:REF|AVG|LE|[AM][12])$", "", label)
+        if re.search("EOG|^EYE", label):
+            types[name] = "eog"
+        elif re.search("ECG|EKG", label):
+            types[name] = "ecg"
+        elif "EMG" in label:
+            types[name] = "emg"
+        elif re.match(r"^(STI[M]?|TRIG(?:GER)?|STATUS|MARKER|EVENT)(?:$|[ _0-9-])", label):
+            types[name] = "stim"
+        elif site not in standard or site in {"A1", "A2", "M1", "M2"}:
+            types[name] = "misc"
     if types:
         raw.set_channel_types(types)
     return raw
+
+
+def apply_profile(raw, profile):
+    if not profile:
+        return
+    if [r["name"] for r in profile] != raw.ch_names:
+        raise ValueError("通道名称或顺序与配置不一致，请重新确认。")
+    raw.set_channel_types({r["name"]: "misc" if r["type"] == "AUX" else r["type"].lower()
+                           for r in profile})
+    raw.info["bads"] = list(dict.fromkeys(raw.info["bads"] + [r["name"] for r in profile if r["bad"]]))
 
 
 def eeg_names(raw):
@@ -58,10 +78,12 @@ def preprocess(p):
     if bads:
         steps.append("标记坏道 " + ", ".join(bads))
     if p["average"]:
-        if len(set(names) - set(raw.info["bads"])) < 2:
-            raise ValueError("平均参考至少需要两路有效 EEG。")
-        raw.set_eeg_reference("average")
-        steps.append("平均参考")
+        eligible = {r["name"] for r in p["profile"] if r["ref"]} if p.get("profile") else set(names)
+        refs = [n for n in names if n in eligible and n not in raw.info["bads"]]
+        if len(refs) < 2:
+            raise ValueError("平均参考至少需要勾选两路未标坏的 EEG。")
+        raw.set_eeg_reference(ref_channels=refs)
+        steps.append("平均参考 · " + ", ".join(refs))
     lo, hi = p["lo"], p["hi"]
     if lo is not None or hi is not None:
         if any(v is not None and not 0 < v < raw.info["sfreq"]/2 for v in [lo, hi]) or (lo and hi and lo >= hi):
@@ -116,6 +138,14 @@ def epochs(p):
 
 
 def read_triplet(folder):
+    targets = []
+    for ext in ("vhdr", "vmrk"):
+        data = (folder / ("input." + ext)).read_bytes()
+        target = re.search(rb"(?im)^[ \t]*DataFile[ \t]*=([^\r\n]+)", data)
+        if target:
+            targets.append(re.split(rb"[\\/]", target[1].strip())[-1].lower())
+    if len(set(targets)) > 1:
+        raise ValueError("标记和头文件引用了不同的 EEG 文件。")
     for ext in ("vhdr", "vmrk"):
         path = folder / ("input." + ext)
         text = path.read_bytes()
@@ -129,7 +159,7 @@ def read_triplet(folder):
 
 def open_recording(path):
     if path.suffix.lower() == ".fif":
-        return mne.io.read_raw_fif(path, preload=True)
+        return detect_aux(mne.io.read_raw_fif(path, preload=True))
     if path.suffix.lower() != ".vhdr":
         raise ValueError("请选择 BrainVision .vhdr 或连续记录 .fif")
     try:
@@ -165,8 +195,13 @@ def main(config):
         path = Path(picked)
     source = open_recording(path)
     p = config.copy()
+    apply_profile(source, p.get("profile"))
+    if not p.get("profile"):
+        excluded = [n for n, t in zip(source.ch_names, source.get_channel_types()) if t != "eeg"]
+        if excluded:
+            print("未使用模板。以下通道未参与 EEG 处理，请核对接线", excluded)
     if not eeg_names(source):
-        raise ValueError("未找到 EEG 导联")
+        raise ValueError("未找到 EEG 导联，请在网页确认通道类型并导出含配置的脚本。")
     current, steps = preprocess(p)
     if p["ica"]:
         model = fit_ica(p["count"])
@@ -195,7 +230,8 @@ def main(config):
     folder = Path(mkdtemp(prefix="NeuroClean-", dir=path.resolve().parent))
     current.save(folder / "neuroclean_raw.fif")
     print("输出目录", folder)
-    report = dict(mne=mne.__version__, settings=p, steps=steps, bads=current.info["bads"])
+    report = dict(mne=mne.__version__, settings=p, steps=steps, bads=current.info["bads"],
+                  channel_types=dict(zip(current.ch_names, current.get_channel_types())))
     if p["analysis"]:
         report["epochs"] = dict(kept=data["n"], total=data["total"])
     (folder / "processing.json").write_text(
@@ -223,11 +259,14 @@ def brainvision():
 
 
 def from_workspace(p, channels):
-    types = [t.lower() if t in ("EEG", "EOG", "ECG", "EMG") else "misc" for t in p["types"]]
+    types = ["misc" if t == "AUX" else t.lower() for t in p["types"]]
     data = np.empty((len(types), len(channels[0])))
+    units = p.get("units")
     for i, row in enumerate(channels):
         data[i] = row
-    data *= 1e-6
+        voltage = units[i] == "μV" if units else types[i] not in ("misc", "stim")
+        if voltage:
+            data[i] *= 1e-6
     raw = mne.io.RawArray(data, mne.create_info(p["names"], p["fs"], types))
     events = p["events"]
     raw.set_annotations(mne.Annotations([e["onset"] for e in events],
@@ -255,8 +294,9 @@ def execute(action, p, channels=None):
     global source, current, decomposition, history
     if action in ("copy", "import"):
         raw = brainvision() if action == "import" else from_workspace(p, channels)
+        apply_profile(raw, p.get("profile"))
         names = eeg_names(raw)
-        if not names:
+        if not mne.pick_types(raw.info, eeg=True).size:
             raise ValueError("没有可用的 EEG 导联。")
         events, codes = mne.events_from_annotations(raw)
         fs = raw.info["sfreq"]
@@ -265,7 +305,7 @@ def execute(action, p, channels=None):
         default = next((name for name, code in codes.items() if code in valid), "")
         source = current = raw
         decomposition, history = None, []
-        return dict(names=names, fs=raw.info["sfreq"], duration=raw.n_times/raw.info["sfreq"],
+        return dict(names=names, profile=p.get("profile"), fs=raw.info["sfreq"], duration=raw.n_times/raw.info["sfreq"],
                     events=list(codes), default=default, annotations=len(raw.annotations), channels=len(raw.ch_names))
     if action == "process":
         current, history = preprocess(p)

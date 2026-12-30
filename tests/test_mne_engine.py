@@ -50,3 +50,40 @@ with TemporaryDirectory() as tmp:
     assert log["epochs"] == {"kept": 3, "total": 4}
     assert np.loadtxt(folder / "MNE-Morlet.csv", delimiter=",", skiprows=1).shape == (201, 16)
 print("MNE regression passed")
+
+# One 400 µV AUX-only pulse must not appear on any EEG channel.
+raw = mne.io.RawArray(np.zeros((4, 1000)), mne.create_info(["Fp1","Fp2","Cz","AUX1"],fs,"eeg"))
+raw._data[3, 500] = 400e-6
+engine["detect_aux"](raw)
+assert raw.get_channel_types() == ["eeg","eeg","eeg","misc"]
+execute.__globals__["source"] = raw
+avg = dict(average=True, montage="", bads="", lo=None, hi=None)
+out, _ = engine["preprocess"](avg)
+np.testing.assert_array_equal(out.get_data(), raw.get_data())
+
+# Only Fp1 and Fp2 form the reference. Cz receives it. Oz stays unchanged.
+names = ["Fp1","Fp2","Cz","Oz","AUX1","STI 014"]
+types = ["EEG"] * 4 + ["AUX","STIM"]
+profile = [dict(name=name,type=types[i],bad=i==3,ref=i<2) for i,name in enumerate(names)]
+p = dict(names=names, types=types, fs=fs, events=[], profile=profile,
+         units=["μV"]*4+["°C","编码"])
+values = np.tile(np.array([10.,30.,40.,900.,37.,32.])[:,None],(1,1000))
+execute("copy",p,values)
+execute("process",dict(avg,profile=profile,lead="Cz",start=0))
+out=execute.__globals__["current"]
+np.testing.assert_allclose(out.get_data()[:,0],[-10e-6,10e-6,20e-6,900e-6,37.,32.])
+assert out.info["bads"] == ["Oz"]
+assert out.get_channel_types()[-2:] == ["misc","stim"]
+try:
+    engine["preprocess"](dict(avg, profile=profile, bads="Fp1"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("Only one reference left")
+try:
+    engine["apply_profile"](raw,profile)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Mismatched template accepted")
+print("Channel isolation and reference regression passed")

@@ -3819,3 +3819,17 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
   #py-local {grid-template-columns:minmax(0,1fr)}
   .py-mode button {font-size:12px;padding:9px 7px}
 }
+
+/* Channel review */
+.inspector:has(.channel-review) { width:min(850px, calc(100vw - 24px)); }
+.channel-review, .role-flags, .channel-review label, .role-flags label {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+}
+.channel-review { padding:10px; gap:8px 14px; background:var(--tint); font-size:13px; border-radius:9px; margin:8px 0; }
+.channel-review small, #channel-trace { width:100%; color:var(--secondary); }
+.channel-review select { width:auto; padding:4px; }
+.channel-review input[type=checkbox], .role-flags input { width:15px; height:15px; margin:0; accent-color:var(--primary); }
+.role-flags { margin-top:5px; }
+.role-flags label { white-space:nowrap; font-size:12px; gap:3px; }
+.qc-scroll td small { display:block; color:var(--muted); }
+#channel-trace canvas { display:block; width:100%; height:60px; background:white; margin-top:4px; }

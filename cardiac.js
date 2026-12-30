@@ -125,7 +125,7 @@ export function laggedECG(record, config, report) {
   };
 }
 
-export function prepareECG(d, name) {
+export function prepareECG(d, name, bads = []) {
   if (d.blockers.length || !d.types.includes("ECG")) return d;
   d.cardiacChecks = [];
   let ref, check;
@@ -144,7 +144,7 @@ export function prepareECG(d, name) {
   const mid = Math.floor(ref.length / 2);
   const leads = [];
   const channels = d.channels.map((raw, i) => {
-    if (d.types[i] !== "EEG") return raw;
+    if (d.types[i] !== "EEG" || bads.includes(d.names[i])) return raw;
     const y = centerForECG(raw, d.fs);
     const a = fit(ref, y, 0, mid),
       b = fit(ref, y, mid, ref.length);

@@ -1099,7 +1099,9 @@ function navigate(route, focus = null) {
   if (page === "python") {
     pythonPanel ??= setupPython(() => record, download,
       () => new Worker(new URL("./python-worker.js", import.meta.url)),
-      String(new URL("./mne-engine.py", import.meta.url)));
+      String(new URL("./mne-engine.py", import.meta.url)),
+      (files, accept) => showInspector({files, python:true, html, icon, dialog, download, read:readFiles,
+        load: d => accept(d.channelProfile)}));
     pythonPanel.refresh();
   }
   const titles = {
@@ -1273,7 +1275,7 @@ function importFile(files = [], current = null, initial = {}) {
         const { number, count } = d.segment;
         const settings = {
           part: Math.min(number + 1, count),
-          types: d.types,
+          channelProfile: d.channelProfile,
           standard: d.standard,
           ecgName: d.cardiac?.name,
           unit,
