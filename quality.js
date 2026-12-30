@@ -316,6 +316,7 @@ export function inspect(d, options = {}) {
   return {
     name: d.name,
     format: d.format,
+    pairingWarning: d.pairingWarning,
     fs,
     channels,
     names,

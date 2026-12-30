@@ -115,7 +115,7 @@
                   <label>EEG 导联<input id="py-local-lead" placeholder="默认第一路好导联"></label>
                   <label>事件名<input id="py-local-event" placeholder="留空使用等长 1 秒段"></label>
                 </div>
-                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。按条件统计有效试次并写入 processing.json，另存 Morlet CSV。</p>
+                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。按条件统计有效试次并写入 processing.json，Morlet 用 6 周期小波，每侧另取约 1.2 秒真实信号。上下文不足时只导出平均波形。</p>
               </div>
               <div class="py-buttons">
                 <button type="submit" class="primary-btn" id="py-download"><i data-icon="download"></i>下载 Python 脚本</button>
@@ -217,8 +217,11 @@
               <div id="py-result" hidden>
                 <div class="panel-title"><b id="py-summary"></b><button id="py-csv" class="outline-btn">导出 CSV</button></div>
                 <div id="py-wave"></div>
-                <b>Morlet 平均功率</b>
-                <canvas id="py-map" height="156" width="720" aria-label="Morlet 时频功率图"></canvas>
+                <b id="py-tf-summary"></b>
+                <div id="py-tf-plot">
+                  <div id="py-hz" aria-hidden="true"></div>
+                  <canvas id="py-map" aria-label="Morlet 时频功率图"></canvas>
+                </div>
                 <p id="py-range"></p>
               </div>
             </fieldset>

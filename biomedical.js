@@ -231,7 +231,11 @@ async function ini(file) {
     }
     if (!relevant) continue;
     const m = row.match(/^\s*([^;=\[][^=]*?)\s*=\s*(.*)$/);
-    if (m) fields[m[1].trim().toLowerCase()] = m[2].trim();
+    if (!m) continue;
+    const key = m[1].trim().toLowerCase();
+    if (/^(datafile|markerfile|datapoints|numberofchannels|binaryformat|mk\d+)$/.test(key) && key in fields)
+      throw Error("BrainVision 字段重复，请核对 " + key);
+    fields[key] = m[2].trim();
   }
   return fields;
 }
@@ -242,6 +246,10 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   // Accept a renamed triplet only when both headers still agree on the original data file.
   const leaf = s => s?.split(/[\\/]/).at(-1).toLowerCase();
   const stem = file.name.slice(0,-5).toLowerCase();
+  if (!h.markerfile && files.some(f => /\.vmrk$/i.test(f.name)))
+    throw Error("头文件未声明 MarkerFile，无法确定标记文件的归属。");
+  if (h.markerfile && (!/\.vmrk$/i.test(h.markerfile) || !/\.eeg$/i.test(h.datafile)))
+    throw Error("请核对头文件的 DataFile 和 MarkerFile。");
   const renamed = h.datafile && h.markerfile &&
     !files.some(f => f.name.toLowerCase() === leaf(h.datafile)) &&
     files.some(f => f.name.toLowerCase() === stem + ".eeg") &&
@@ -266,7 +274,8 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   const little = h.usebigendianorder?.toUpperCase() !== "YES";
   const nativeLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const total = data.size / (size * bytes);
-  if (!Number.isSafeInteger(total))
+  if (!Number.isSafeInteger(total) || total < 1 ||
+      (h.datapoints !== undefined && Number(h.datapoints) !== total))
     throw Error("EEG 文件长度与通道数或采样格式不符，请检查配套文件是否完整。");
   const capacity = Math.min(limits.samples, Math.floor(limits.values / size));
   // Leave memory for the previous segment, the worker copy and clean output.
@@ -296,11 +305,21 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   }
   if (refs.size)
     notes.push("原参考导联 " + [...refs].join("、") + "，未重参考。");
+  let pairingWarning;
   if (h.markerfile) {
-    const markers = await ini(companion(files, renamed ? stem + ".vmrk" : h.markerfile));
-    if ((renamed || markers.datafile) && leaf(markers.datafile) !== leaf(h.datafile))
-      throw Error("标记文件引用了不同的 EEG 数据文件。");
-    if (renamed) notes.push("按同名三件套读取，两个头文件仍指向同一旧数据文件，请核对记录。");
+    const marker = companion(files, renamed ? stem + ".vmrk" : h.markerfile);
+    const markers = await ini(marker);
+    const ref = s => s.replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase();
+    if (markers.datafile && ref(markers.datafile) !== ref(h.datafile))
+      throw Error("标记文件与头文件引用了不同的 EEG 数据文件，请核对文件名及路径。");
+    const oldPair = ref(h.markerfile).slice(0,-5) === ref(h.datafile).slice(0,-4);
+    if (!markers.datafile || (renamed && !oldPair)) {
+      pairingWarning = (!markers.datafile ? "标记文件缺少 DataFile。" : "原数据与标记文件名不同，无法确定重命名关系。") +
+        "请核对 " + file.name + "、" + data.name + "、" + marker.name + " 是否来自同一次采集。";
+      notes.push(pairingWarning);
+    } else if (renamed) {
+      notes.push("同名三件套与原引用一致，按重命名记录读取。请核对受试者与采集编号。");
+    }
     let clipped = 0;
     for (const [key, v] of Object.entries(markers)) {
       if (!/^mk\d+$/.test(key)) continue;
@@ -315,6 +334,8 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
       const span = Number(length || 0);
       if (!Number.isSafeInteger(span) || span < 0)
         throw Error("BrainVision 标记时长无效。");
+      if (sample >= total || span > total - sample)
+        throw Error(key + " 标记起点或结束超出 EEG 记录范围（共 " + total + " 个采样点）。");
       // Keep overlapping intervals and assign boundary points to just one segment.
       if (
         segment &&
@@ -378,6 +399,7 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
     channels,
     notes,
     events,
+    pairingWarning,
     format: "BrainVision",
     origin: start / fs,
     segment,

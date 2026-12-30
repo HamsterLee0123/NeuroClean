@@ -162,34 +162,107 @@ def epochs(p):
         total = len(ep.drop_log)
     if not len(ep):
         raise ValueError("没有完整可用的分段，请检查标记与记录边界，或选用等长分段。")
+    # Independent time-frequency epochs. MNE truncates the Gaussian at ±5 sigma.
+    cycles = 6
     freqs = np.arange(4., min(31., fs / 2), 2.)
-    if not len(freqs):
-        raise ValueError("采样率过低，无法计算 4 Hz 以上的 Morlet 功率。")
-    power = tfr_array_morlet(ep.get_data(copy=False) * 1e6, fs, freqs, n_cycles=freqs * .2,
-                             output="avg_power", n_jobs=1, zero_mean=True)[0]
-    return dict(n=len(ep), total=total, event=label, lead=lead,
+    pad = int(np.ceil(5 * cycles * fs / (2 * np.pi * 4)))
+    left = round(ep.times[0] * fs) - pad
+    right = left + len(ep.times) - 1 + 2 * pad
+    onsets = ep.events[:, 0]
+    valid = (onsets + left >= raw.first_samp) & (onsets + right <= raw.last_samp)
+    n_tf, power = 0, []
+    if len(freqs) and valid.any():
+        extended = mne.Epochs(raw, ep.events[valid], tmin=left/fs, tmax=right/fs,
+                              baseline=None, preload=True, reject_by_annotation=True)
+        n_tf = len(extended)
+        if n_tf:
+            tf = tfr_array_morlet(extended.get_data(copy=False) * 1e6, fs, freqs,
+                                   n_cycles=cycles, output="avg_power", n_jobs=1, zero_mean=True)
+            power = tf[0, :, pad:pad + len(ep.times)].tolist()
+    morlet = dict(kept=n_tf, eligible=len(ep), cycles=cycles, padding_s=pad/fs,
+                  padding_samples=pad, baseline=None, zero_mean=True,
+                  frequencies_hz=freqs.tolist())
+    return dict(n=len(ep), total=total, event=label, lead=lead, morlet=morlet,
                 times=ep.times.tolist(), wave=(ep.average().data[0] * 1e6).tolist(),
-                power=power.tolist(), freqs=freqs.tolist())
+                power=power, freqs=freqs.tolist() if n_tf else [])
 
 
-def read_triplet(folder):
-    targets = []
+def bv_fields(path):
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252")
+    fields = {}
+    for line in text.splitlines():
+        if line.strip().lower() == "[comment]":
+            break
+        key, sep, value = line.partition("=")
+        key = key.strip().lower()
+        if sep and re.fullmatch(r"datafile|markerfile|binaryformat|numberofchannels|datapoints|mk\d+", key):
+            if key in fields:
+                raise ValueError(f"BrainVision 字段重复，请核对 {key}")
+            fields[key] = value.strip()
+    return fields
+
+
+def bv_ref(name):
+    return re.sub(r"^(\./)+", "", name.replace("\\", "/")).lower()
+
+
+def check_triplet(header, markers, eeg, names, confirmed=False):
+    data = bv_ref(header.get("datafile", ""))
+    marker = bv_ref(header.get("markerfile", ""))
+    target = bv_ref(markers.get("datafile", ""))
+    if not data.endswith(".eeg") or not marker.endswith(".vmrk"):
+        raise ValueError("请核对 DataFile 和 MarkerFile。")
+    if target and data != target:
+        raise ValueError("标记和头文件引用了不同的 EEG 文件，请核对路径。")
+    exact = (names["eeg"].lower() == data.split("/")[-1] and
+             names["vmrk"].lower() == marker.split("/")[-1])
+    if not exact and len({Path(name).stem.lower() for name in names.values()}) != 1:
+        raise ValueError("所选文件与原引用不符，也不是同名三件套。")
+    width = {"INT_16": 2, "UINT_16": 2, "INT_32": 4, "IEEE_FLOAT_32": 4}
+    stride = width.get(header.get("binaryformat"), 0) * int(header.get("numberofchannels", 0))
+    size = eeg.stat().st_size
+    if stride <= 0 or not size or size % stride:
+        raise ValueError("EEG 文件长度与通道数或采样格式不符。")
+    total = size // stride
+    if int(header.get("datapoints", total)) != total:
+        raise ValueError("DataPoints 与 EEG 记录长度不符。")
+    for key, value in markers.items():
+        if not key.startswith("mk"):
+            continue
+        parts = value.split(",")
+        if len(parts) < 4 or not parts[2].isdigit() or not (parts[3] or "0").isdigit():
+            raise ValueError(f"{key} 标记位置或时长无效。")
+        start, length = int(parts[2]) - 1, int(parts[3] or 0)
+        if not 0 <= start < total or start + length > total:
+            raise ValueError(f"{key} 标记超出 EEG 记录范围（共 {total} 个采样点）。")
+        if parts[0] == "New Segment" and start:
+            raise ValueError("发现多个 BrainVision 片段，请分别导入。")
+    if not target or (not exact and marker[:-5] != data[:-4]):
+        if confirmed is None:  # interactive desktop script only
+            print("无法自动核实配套关系，请核对受试者、采集编号和文件", names, data, marker)
+            confirmed = input("确认属于同一次采集请输入 YES，其他输入取消。") == "YES"
+        if confirmed is not True:
+            raise ValueError("配套关系证据不足，请先确认文件属于同一次采集。")
+
+
+def read_triplet(folder, names=None, confirmed=False):
+    # Only called on private staging copies. Validate before changing either reference.
+    paths = {ext: folder / ("input." + ext) for ext in ("vhdr", "vmrk", "eeg")}
+    if names is None:
+        names = {ext: path.name for ext, path in paths.items()}
+    check_triplet(bv_fields(paths["vhdr"]), bv_fields(paths["vmrk"]), paths["eeg"], names, confirmed)
     for ext in ("vhdr", "vmrk"):
-        data = (folder / ("input." + ext)).read_bytes()
-        target = re.search(rb"(?im)^[ \t]*DataFile[ \t]*=([^\r\n]+)", data)
-        if target:
-            targets.append(re.split(rb"[\\/]", target[1].strip())[-1].lower())
-    if len(set(targets)) > 1:
-        raise ValueError("标记和头文件引用了不同的 EEG 文件。")
-    for ext in ("vhdr", "vmrk"):
-        path = folder / ("input." + ext)
+        path = paths[ext]
         text = path.read_bytes()
         for key, suffix in [(b"DataFile", b"eeg"), (b"MarkerFile", b"vmrk")]:
             text = re.sub(rb"(?im)^[ \t]*" + key + rb"[ \t]*=[^\r\n]*",
-                          key + b"=input." + suffix, text)
+                          key + b"=input." + suffix, text, count=1)
         path.write_bytes(text)
-    raw = mne.io.read_raw_brainvision(folder / "input.vhdr", preload=True)
-    return detect_aux(raw)
+    return detect_aux(mne.io.read_raw_brainvision(paths["vhdr"], preload=True))
 
 
 def open_recording(path):
@@ -197,21 +270,24 @@ def open_recording(path):
         return detect_aux(mne.io.read_raw_fif(path, preload=True))
     if path.suffix.lower() != ".vhdr":
         raise ValueError("请选择 BrainVision .vhdr 或连续记录 .fif")
-    try:
+    header = bv_fields(path)
+    files = {"vhdr": path}
+    for ext, key in [("eeg", "datafile"), ("vmrk", "markerfile")]:
+        ref = header.get(key, "").replace("\\", "/")
+        files[ext] = path.parent / ref
+    if all(f.is_file() for f in files.values()):
+        names = {ext: f.name for ext, f in files.items()}
+        check_triplet(header, bv_fields(files["vmrk"]), files["eeg"], names, None)
         return detect_aux(mne.io.read_raw_brainvision(path, preload=True))
-    except FileNotFoundError:
-        # Same-stem fallback for a renamed triplet. No edits to the originals.
-        import shutil
-        from tempfile import TemporaryDirectory
 
-        files = [path, path.with_suffix(".vmrk"), path.with_suffix(".eeg")]
-        if not all(f.is_file() for f in files):
-            raise
-        print("未找到头文件指向的配套文件，将在临时目录读取同名三件套。")
-        with TemporaryDirectory() as directory:
-            for f in files:
-                shutil.copyfile(f, Path(directory) / ("input" + f.suffix.lower()))
-            return read_triplet(Path(directory))
+    import shutil
+    from tempfile import TemporaryDirectory
+
+    files = {"vhdr": path, "vmrk": path.with_suffix(".vmrk"), "eeg": path.with_suffix(".eeg")}
+    with TemporaryDirectory() as directory:
+        for ext, f in files.items():
+            shutil.copyfile(f, Path(directory) / ("input." + ext))
+        return read_triplet(Path(directory), {ext: f.name for ext, f in files.items()}, None)
 
 
 def main(config):
@@ -268,6 +344,7 @@ def main(config):
                   channel_types=dict(zip(current.ch_names, current.get_channel_types())))
     if p["analysis"]:
         report["conditions"] = conditions
+        report["morlet"] = data["morlet"]
         report["epochs"] = dict(kept=data["n"], total=data["total"])
     (folder / "processing.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -277,7 +354,10 @@ def main(config):
             writer.writerow(["time_s", "ERP_uV" if p["event"] else "mean_uV",
                              *[f"{v:g}Hz_uV2" for v in data["freqs"]]])
             writer.writerows(zip(data["times"], data["wave"], *data["power"]))
-        print(p["lead"], "有效分段", data["n"], "/", data["total"])
+        print(p["lead"], "有效分段", data["n"], "/", data["total"],
+              "Morlet 有效段", data["morlet"]["kept"], "/", data["n"])
+        if not data["power"]:
+            print("没有可用的时频分析段，请检查采样率、边界和 BAD 标注。CSV 只保存平均波形。")
 
 
 if __name__ == "__main__" and CONFIG is not None:
@@ -289,8 +369,8 @@ decomposition = None
 history = []
 
 
-def brainvision():
-    return read_triplet(Path("/tmp"))
+def brainvision(p):
+    return read_triplet(Path("/tmp"), p["fileNames"], p.get("pairingConfirmed", False))
 
 
 def from_workspace(p, channels):
@@ -337,7 +417,7 @@ def preview(p):
 def execute(action, p, channels=None):
     global source, current, decomposition, history
     if action in ("copy", "import"):
-        raw = brainvision() if action == "import" else from_workspace(p, channels)
+        raw = brainvision(p) if action == "import" else from_workspace(p, channels)
         apply_profile(raw, p.get("profile"))
         names = eeg_names(raw)
         if not mne.pick_types(raw.info, eeg=True).size:

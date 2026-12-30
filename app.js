@@ -1205,7 +1205,7 @@ function navigate(route, focus = null) {
       () => new Worker(new URL("./python-worker.js", import.meta.url)),
       String(new URL("./mne-engine.py", import.meta.url)),
       (files, accept) => showInspector({files, python:true, html, icon, dialog, download, read:readFiles,
-        load: d => accept(d.channelProfile)}));
+        load: (d, checkedFiles) => accept(d.channelProfile, checkedFiles, d.pairingConfirmed)}));
     pythonPanel.refresh();
   }
   const titles = {

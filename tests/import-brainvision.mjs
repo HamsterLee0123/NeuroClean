@@ -153,3 +153,36 @@ test("BrainVision conditions stay distinct after EDF+ export and re-import", asy
   const d = await readRecording([file("edf", blob)]);
   assert.deepEqual(d.events.map(e => e.label), ["Stimulus/S 1", "Response/S 1"]);
 });
+
+test("BrainVision checks references and complete marker extents before reading samples", async () => {
+  const read = (ref, marker, points = 500, name = "session.vmrk") => readRecording([
+    file("vhdr", `Brain Vision Data Exchange Header File Version 1.0
+[Common Infos]
+DataFile=session.eeg
+MarkerFile=session.vmrk
+DataFormat=BINARY
+DataOrientation=MULTIPLEXED
+NumberOfChannels=1
+SamplingInterval=5000
+DataPoints=${points}
+[Binary Infos]
+BinaryFormat=INT_16
+[Channel Infos]
+Ch1=Cz,,1,µV`),
+    file("eeg", new Int16Array(500)),
+    new File([`Brain Vision Data Exchange Marker File, Version 1.0
+[Common Infos]
+${ref}
+[Marker Infos]
+Mk1=Stimulus,S 1,${marker},0`], name),
+  ]);
+  const correct = "DataFile=session.eeg";
+  await assert.rejects(read("DataFile=B/session.eeg", "1,1"), /不同的 EEG/);
+  await assert.rejects(read(correct, "1,1", 500, "B.vmrk"), /配套文件/);
+  await assert.rejects(read(correct + "\nDataFile=B.eeg", "1,1"), /重复/);
+  await assert.rejects(read(correct, "1,1", 501), /长度/);
+  await assert.rejects(read(correct, "501,0"), /超出/);
+  await assert.rejects(read(correct, "500,2"), /超出/);
+  assert.equal((await read(correct, "500,1")).events[0].sourceSample, 499);
+  assert.match((await read("", "1,1")).pairingWarning, /缺少 DataFile/);
+});

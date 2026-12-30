@@ -124,3 +124,77 @@ assert np.isclose(raw.annotations.duration[i], .015)
 raw.annotations.append(243.05, .1, "BAD movement")
 assert next(c for c in engine["trial_counts"](raw) if c["label"] == "Response/S 1")["kept"] == 0
 print("ERP condition identity, trial counts and original samples passed")
+
+# No mutation before validation, including when a user confirms an uncertain pair.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    paths = {ext: root / ("input." + ext) for ext in ("vhdr", "vmrk", "eeg")}
+    names = {ext: "renamed." + ext for ext in paths}
+    header = """Brain Vision Data Exchange Header File Version 1.0
+[Common Infos]
+DataFile=old.eeg
+MarkerFile=old.vmrk
+DataFormat=BINARY
+DataOrientation=MULTIPLEXED
+NumberOfChannels=1
+SamplingInterval=5000
+DataPoints=500
+[Binary Infos]
+BinaryFormat=INT_16
+[Channel Infos]
+Ch1=Cz,,1,µV
+"""
+    marker = """Brain Vision Data Exchange Marker File, Version 1.0
+[Common Infos]
+DataFile=old.eeg
+[Marker Infos]
+Mk1=Stimulus,S 1,500,1,0
+"""
+    def reject(h=header, m=marker, size=1000, selected=names, confirmed=True):
+        paths["vhdr"].write_text(h)
+        paths["vmrk"].write_text(m)
+        paths["eeg"].write_bytes(bytes(size))
+        try:
+            engine["read_triplet"](root, selected, confirmed)
+        except ValueError:
+            assert paths["vhdr"].read_text() == h and paths["vmrk"].read_text() == m
+        else:
+            raise AssertionError("Inconsistent triplet was accepted")
+
+    reject(m=marker.replace("old.eeg", "B.eeg"))
+    reject(m=marker.replace("old.eeg", "B/old.eeg"))
+    reject(m=marker.replace("old.eeg", "old.eeg\nDataFile=other.eeg"))
+    reject(selected=dict(names, vmrk="B.vmrk"))
+    reject(size=999)
+    reject(size=998)
+    reject(m=marker.replace("500,1", "501,0"))
+    reject(m=marker.replace("500,1", "500,2"))
+    reject(m=marker.replace("DataFile=old.eeg", ""), confirmed=False)
+    assert engine["read_triplet"](root, names, True).n_times == 500
+    paths["vhdr"].write_text(header)
+    paths["vmrk"].write_text(marker)
+    assert engine["read_triplet"](root, names).n_times == 500
+print("BrainVision consistency checks passed")
+
+# Pure tones must peak on their own row, including the first and last time bins.
+for frequency in (4, 6, 8, 10, 12, 20, 30):
+    tone = np.sin(2 * np.pi * frequency * np.arange(10 * fs) / fs)
+    p = dict(names=["Cz"], types=["EEG"], fs=fs, events=[])
+    execute("copy", p, [tone])
+    tf = execute("epochs", dict(event="", lead="Cz"))
+    assert tf["n"] == 10 and tf["morlet"]["kept"] == 6
+    assert np.all(np.array(tf["freqs"])[np.argmax(tf["power"], axis=0)] == frequency)
+    if frequency == 6:
+        print("6 Hz input, mean power at 4 and 6 Hz", np.mean(tf["power"], axis=1)[:2])
+
+# No fabricated context for short records or BAD annotations in the added margin.
+p["events"] = [dict(label="stim", onset=.5), dict(label="stim", onset=4.)]
+execute("copy", p, [tone])
+cfg = dict(event="stim", lead="Cz")
+data = execute("epochs", cfg)
+assert data["n"] == 2 and data["morlet"]["kept"] == 1
+execute.__globals__["current"].annotations.append(3., .1, "BAD contact")
+limited = execute("epochs", cfg)
+assert limited["n"] == 2 and limited["wave"] == data["wave"]
+assert limited["morlet"]["kept"] == 0 and not limited["power"] and not limited["freqs"]
+print("Morlet frequency and real-context regression passed")

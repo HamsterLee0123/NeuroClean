@@ -21,9 +21,11 @@ self.onmessage = async ({ data: { action, params, files, channels } }) => {
       return;
     }
     if (action === "import") {
+      params.fileNames = {};
       for (const ext of ["vhdr", "vmrk", "eeg"]) {
         const matches = files.filter(f => f.name.toLowerCase().endsWith("." + ext));
         if (matches.length !== 1) throw Error("请同时选择一组 .vhdr、.vmrk 和 .eeg 文件。");
+        params.fileNames[ext] = matches[0].name;
         const path = "/tmp/input." + ext;
         paths.push(path);
         py.FS.writeFile(path, new Uint8Array(await matches[0].arrayBuffer()), { canOwn: true });

@@ -3717,7 +3717,11 @@ body:has(#electrodes[open]) {overflow:hidden}
 .py-row label { flex: 1 }
 #python-page .outline-btn { color: var(--primary); min-height: 38px; flex-shrink: 0 }
 #py-empty { padding: 60px 16px; text-align: center; background: var(--subtle); margin-top: 16px; color: var(--muted) }
-#python-page svg.py-trace, #py-map { width: 100%; display: block; margin: 8px 0; border-radius: 5px }
+#py-tf-plot { display: grid; grid-template-columns: 40px minmax(0,1fr); margin-top: 8px }
+#py-hz { text-align: right; padding-right: 6px; font: 11px/16px var(--mono); color: var(--muted) }
+#py-wave { margin-left: 40px }
+#py-map { display: block; width: 100%; height: 100%; min-height: 0; image-rendering: pixelated; border-radius: 5px }
+#python-page svg.py-trace { width: 100%; display: block; margin: 8px 0; border-radius: 5px }
 .py-trace { height: 110px; background: repeating-linear-gradient(0deg,#eae7f3 0 1px,transparent 1px 25%),repeating-linear-gradient(90deg,#eae7f3 0 1px,#faf9fd 1px 10%) }
 .py-accent { color: #bc436a }
 #py-ics { max-height: 340px; overflow: auto }

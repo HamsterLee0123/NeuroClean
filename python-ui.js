@@ -41,24 +41,40 @@ function showConditions(info, download) {
   };
 }
 
-function showEpochs({ times, wave, power, freqs, n, total, event, lead }, download) {
+function showEpochs({ times, wave, power, freqs, n, total, event, lead, morlet }, download) {
   el("summary").textContent = lead + (event ? " · ERP · " + event : " · 等长段平均") + " · 有效 " + n + "/" + total + " 段";
   el("wave").replaceChildren(trace(wave));
   const canvas = el("map"), ctx = canvas.getContext("2d");
-  const max = Math.max(...power.map(peak));
-  const dx = canvas.width/times.length, dy = canvas.height/freqs.length;
-  power.forEach((row,i) => row.forEach((v,j) => {
-    ctx.fillStyle = "hsl(" + (250-230*Math.sqrt(v/max)) + " 64% " + (21+50*Math.sqrt(v/max)) + "%)";
-    ctx.fillRect(j*dx, canvas.height-(i+1)*dy, Math.ceil(dx), Math.ceil(dy));
-  }));
+  el("tf-plot").hidden = !power.length;
+  el("tf-summary").textContent = "Morlet · " + morlet.cycles + " 周期 · 有效 " + morlet.kept +
+    "/" + n + " 段 · 每侧额外取 " + morlet.padding_s.toFixed(3) + " s";
+  let note = morlet.frequencies_hz.length
+    ? "边界或 BAD 标注导致上下文不足，仅导出平均波形。"
+    : "采样率过低，仅导出平均波形。";
+  if (power.length) {
+    const max = Math.max(...power.map(row => row.reduce((a,v) => Math.max(a,v),0)));
+    canvas.width = times.length;
+    canvas.height = freqs.length;
+    el("hz").replaceChildren(...freqs.slice().reverse().map(f => {
+      const tick = document.createElement("div");
+      tick.textContent = f + " Hz";
+      return tick;
+    }));
+    power.forEach((row,i) => row.forEach((v,j) => {
+      const ratio = max ? Math.sqrt(v/max) : 0;
+      ctx.fillStyle = "hsl(" + (250-230*ratio) + " 64% " + (21+50*ratio) + "%)";
+      ctx.fillRect(j, canvas.height - 1 - i, 1, 1);
+    }));
+    note = "自下而上 4–" + freqs.at(-1) + " Hz，间隔 2 Hz。深紫至橙 0–" +
+      max.toPrecision(3) + " µV²。小波功率未做基线归一化。";
+  }
   el("range").textContent = "横轴 " + times[0].toFixed(3) + " 至 " + times.at(-1).toFixed(3) +
-    " s · 波形 ±" + peak(wave).toPrecision(3) + " µV · 频率自下而上 4–" + freqs.at(-1) +
-    " Hz · 深紫至橙 0–" + max.toPrecision(3) + " µV²。两端受小波边界影响。";
+    " s · 波形 ±" + peak(wave).toPrecision(3) + " µV · " + note;
   el("csv").onclick = () => {
     const rows = [["time_s",event ? "ERP_uV" : "mean_uV",...freqs.map(f => f+"Hz_uV2")],
       ...times.map((t,i) => [t,wave[i],...power.map(row => row[i])])];
     const suffix = event ? "-" + event.replace(/[^\p{L}\p{N}_-]/gu, "_").slice(0, 80) : "";
-    download(new Blob([rows.map(row => row.join(",")).join("\n")], {type:"text/csv"}), "MNE-Morlet"+suffix+".csv");
+    download(new Blob([rows.map(row => row.join(",")).join("\n")], {type:"text/csv"}), (power.length ? "MNE-Morlet" : "MNE-Wave")+suffix+".csv");
   };
   el("result").hidden = false;
 }
@@ -268,9 +284,9 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     const files = Array.from(el("files").files);
     if (!files.length) return;
     el("files").value = "";
-    review(files, native ? bind : profile => {
-      name = files.find(f => /\.vhdr$/i.test(f.name))?.name;
-      send("import", {profile}, {files});
+    review(files, native ? bind : (profile, checkedFiles, pairingConfirmed) => {
+      name = checkedFiles.find(f => /\.vhdr$/i.test(f.name))?.name;
+      send("import", {profile, pairingConfirmed}, {files: checkedFiles});
     });
   };
   el("copy").onclick = () => {
@@ -306,7 +322,7 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     el("protocol").textContent = (el("event").value
       ? "标记前 0.2 秒至后 0.8 秒，基线为事件前至 0 秒。"
       : "无重叠 1 秒段，无基线校正。分段平均不代表事件诱发反应。") +
-      "Morlet 每 2 Hz 取样，周期数为频率 × 0.2。";
+      "Morlet 单独使用 6 周期小波，时间分辨率随频率降低而下降。仅纳入两侧各约 1.2 秒上下文完整且未被 BAD 标注排除的段。";
   };
   el("epochs").onclick = () => run("epochs", {event: el("event").value});
   el("save").onclick = () => run("save");

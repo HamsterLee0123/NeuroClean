@@ -557,7 +557,9 @@ export function showInspector({
       if (form.inert || !result || result.blockers.length || !profileReady(profile)) return;
       const signal = controller.signal;
       try {
+        if (result.pairingWarning && !confirm(result.pairingWarning + "\n已核对受试者及采集编号，确认仍要导入？")) return;
         const input = confirmProfile({...result},profile);
+        if (result.pairingWarning) input.pairingConfirmed = true;
         form.inert = true;
         const mode = python ? "off" : $("import-drift").value;
         const prepared = await correctDrift(input, mode, async (i,total) => {
