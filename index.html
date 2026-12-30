@@ -107,7 +107,8 @@
               <label class="py-check"><input type="checkbox" id="py-local-ica">拟合并人工复核 ICA</label>
               <div id="py-local-fit" hidden>
                 <label>成分上限<input id="py-local-count" type="number" min="2" step="1" value="12"></label>
-                <p>在本机窗口选择成分，关闭窗口后在终端输入 YES 才会移除。不会沿用其他拟合的成分编号。</p>
+                <p>本机窗口显示头皮投影和功率谱。终端列出相关性与解释方差。选定后查看差值，输入 YES 才会移除。高相关不能单独作为删除依据。</p>
+                <p>可选安装 <code>mne-icalabel onnxruntime</code> 以运行 ICLabel。请设置匹配的电极布局。模型训练使用全脑平均参考、1–100 Hz 和扩展 Infomax，当前 FastICA 结果仅供参考。</p>
               </div>
               <label class="py-check"><input type="checkbox" id="py-local-analysis">分段平均与 Morlet 时频分析</label>
               <div id="py-local-epochs" hidden>
@@ -192,8 +193,10 @@
                 <button id="py-fit" class="outline-btn">拟合 ICA</button>
               </div>
               <div id="py-review" hidden>
-                <p>各成分独立缩放，时间与上方同步。请勿仅凭振幅判断伪迹。</p>
+                <p>波形独立缩放，时间与上方同步。图谱与统计使用当前整段输出，跳过 BAD 区间。若无坐标，请先应用匹配的电极布局。</p>
+                <div id="py-caution"></div>
                 <div id="py-ics"></div>
+                <div id="py-removal"></div>
                 <button id="py-exclude" class="primary-btn" disabled>移除勾选的成分</button>
               </div>
             </fieldset>

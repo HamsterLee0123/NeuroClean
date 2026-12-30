@@ -1,3 +1,4 @@
+import { spectrum } from "./signal.js";
 import { zeroPhase } from "./artifacts.js";
 
 function dot(x, y) {
@@ -134,7 +135,7 @@ function correlations(sources, ref, fs, low, high) {
   return sources.map((x) => {
     const b = band(x);
     const denom = Math.sqrt(dot(b, b) * power);
-    return denom ? dot(b, y) / denom : 0;
+    return denom ? dot(b, y) / denom : null;
   });
 }
 
@@ -165,18 +166,33 @@ export function fitICA({ eeg, fs, eog, ecg, fullRank }, progress = () => {}) {
   const columns = directions.map((w) => project(inverse, w));
   const mixing = eeg.map((_, i) => columns.map((col) => col[i]));
   const scores = {};
-  if (eog || ecg) {
-    const sources = unmix.map((w) => project(eeg, w));
-    if (eog) scores.eog = correlations(sources, eog, fs, 1, 10);
-    if (ecg) scores.ecg = correlations(sources, ecg, fs, 8, 16);
-    if (!scores.eog) delete scores.eog;
-    if (!scores.ecg) delete scores.ecg;
-  }
+  // Review the signal to which removal will be applied, not the high-pass copy.
+  let total = 0;
+  const centered = eeg.map((x, j) => {
+    const y = Float64Array.from(x, v => v - means[j]);
+    total += dot(y, y);
+    return y;
+  });
+  const sources = unmix.map(w => project(centered, w));
+  if (eog) scores.eog = correlations(sources, eog, fs, 1, 10);
+  if (ecg) scores.ecg = correlations(sources, ecg, fs, 8, 16);
+  if (!scores.eog) delete scores.eog;
+  if (!scores.ecg) delete scores.ecg;
+  // 1 - ||X - a s||² / ||X||², summed over all good EEG channels.
+  const variance = sources.map((s, k) => {
+    const power = dot(s, s);
+    return centered.reduce((sum, x, j) => {
+      const a = mixing[j][k];
+      return sum + 2 * a * dot(x, s) - a * a * power;
+    }, 0) / total;
+  });
   return {
     unmix,
     mixing,
     bias: unmix.map((w) => -dot(w, means)),
     scores,
+    variance,
+    psd: sources.map(x => spectrum(x, fs, 0, x.length / fs)),
     rank: axes.length,
   };
 }

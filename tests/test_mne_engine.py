@@ -88,6 +88,21 @@ else:
     raise AssertionError("Mismatched template accepted")
 print("Channel isolation and reference regression passed")
 
+# Without a profile, AUX scaling still depends on the unit and STIM stays digital.
+p = dict(names=["Cz", "AUX1", "TEMP", "STI 014"], fs=fs, events=[],
+         types=["EEG", "AUX", "AUX", "STIM"], units=["μV", "μV", "°C", "编码"])
+values = np.tile([[10.], [20.], [37.], [0.]], (1, 400))
+values[3, 100:110] = 32
+execute("copy", p, values)
+with TemporaryDirectory() as tmp:
+    path = Path(tmp) / "mixed_raw.fif"
+    execute.__globals__["source"].save(path)
+    raw = mne.io.read_raw_fif(path)
+    assert raw.get_channel_types() == ["eeg", "misc", "misc", "stim"]
+    np.testing.assert_allclose(raw.get_data()[:2], values[:2] * 1e-6)
+    np.testing.assert_array_equal(raw.get_data()[2:], values[2:])
+    np.testing.assert_array_equal(mne.find_events(raw), [[100, 0, 32]])
+
 # Match full conditions even when one numeric trigger is shared. Guard against
 # merging simultaneous conditions, duplicate weighting and segment time shifts.
 events = [
@@ -198,3 +213,47 @@ limited = execute("epochs", cfg)
 assert limited["n"] == 2 and limited["wave"] == data["wave"]
 assert limited["morlet"]["kept"] == 0 and not limited["power"] and not limited["freqs"]
 print("Morlet frequency and real-context regression passed")
+
+# ICA evidence and previews refer to the current output, without applying any exclusions.
+t = np.arange(12 * fs) / fs
+tones = np.array([np.sin(2*np.pi*f*t) for f in (3, 10, 12, 20)]) * 20
+p = dict(names=["Fp1", "Fz", "Cz", "Oz", "VEOG", "ECG"], fs=fs, events=[],
+         types=["EEG"] * 4 + ["EOG", "ECG"])
+execute("copy", p, np.vstack([tones, tones[0], tones[2]]))
+cfg = dict(lead="Cz", start=0, count=4, bads="", montage="standard_1020",
+           average=False, lo=None, hi=None)
+execute("process", cfg)
+before = execute.__globals__["current"]
+result = execute("fit", cfg)
+json.dumps(result, allow_nan=False)
+evidence = result["evidence"]
+assert all(evidence["xy"]) and evidence["refs"] == {"eog": "VEOG", "ecg": "ECG"}
+ids = []
+for kind, hz in (("eog", 3), ("ecg", 12)):
+    scores = np.abs(evidence["scores"][kind])
+    k = int(scores.argmax())
+    assert scores[k] > .99
+    assert np.argmax(evidence["psd"][k]) * evidence["df"] == hz
+    ids.append(k)
+assert execute.__globals__["decomposition"].exclude == []
+preview = execute("preview", dict(cfg, start=5))
+delta = np.array(preview["weights"])[ids] @ np.array(preview["ics"])[ids]
+assert execute.__globals__["current"] is before
+out = execute("exclude", dict(cfg, start=5, exclude=ids))
+np.testing.assert_allclose(np.subtract(preview["after"], out["after"]), delta, atol=1e-10)
+np.testing.assert_array_equal(before.get_data()[4:], execute.__globals__["current"].get_data()[4:])
+assert "ics" not in out
+
+execute("copy", p, np.vstack([tones, tones[0], np.zeros_like(t)]))
+cfg.update(montage="", bads="Oz")
+execute.__globals__["source"].annotations.append(2., 1., "BAD contact")
+execute("process", cfg)
+result = execute("fit", cfg)
+assert result["evidence"]["xy"] == [None] * 3
+assert "ecg" not in result["evidence"]["scores"]
+assert not any(execute("preview", dict(cfg, lead="Oz"))["weights"])
+x = execute.__globals__["current"].get_data(reject_by_annotation="omit")[:3]
+execute("exclude", dict(cfg, exclude=[0]))
+y = execute.__globals__["current"].get_data(reject_by_annotation="omit")[:3]
+np.testing.assert_allclose(1 - y.var(axis=1).sum()/x.var(axis=1).sum(), result["evidence"]["variance"][0])
+print("ICA evidence, reference availability and removal preview passed")

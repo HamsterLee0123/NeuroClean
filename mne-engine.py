@@ -94,7 +94,7 @@ def preprocess(p):
 
 
 def fit_ica(count):
-    picks = mne.pick_types(current.info, eeg=True)
+    picks = mne.pick_types(current.info, eeg=True, meg=False)
     if len(picks) < 2:
         raise ValueError("ICA 至少需要两路有效 EEG。")
     train = current.copy().pick(picks)
@@ -110,7 +110,139 @@ def fit_ica(count):
             model.fit(train)
         except ConvergenceWarning:
             raise ValueError("FastICA 在 500 次迭代内未收敛。请减少成分数或检查坏道。")
-    return model
+    return model, train
+
+
+def projection_uv(model):
+    # Undo MNE's EEG pre-whitening. Each column maps one activation to µV.
+    return model.get_components() * model.pre_whitener_ * 1e6
+
+
+def ica_evidence(raw, model):
+    from scipy.signal import butter, sosfiltfilt, welch
+
+    fs = raw.info["sfreq"]
+    mixing = projection_uv(model)
+    sources = model.get_sources(raw).get_data(reject_by_annotation="NaN")
+    valid = np.isfinite(sources[0])
+    edges = np.flatnonzero(np.diff(np.r_[False, valid, False]))
+    spans = edges.reshape(-1, 2)
+    # Never join samples across BAD intervals for spectral or filter estimates.
+    n = min(round(fs), max(b - a for a, b in spans))
+    power = np.zeros((len(sources), n // 2 + 1))
+    windows = 0
+    for a, b in spans:
+        if b - a >= n:
+            count = 1 + (b - a - n) // (n - n // 2)
+            power += count * welch(sources[:, a:b], fs, nperseg=n, window="hann")[1]
+            windows += count
+
+    refs, scores = {}, {}
+    for kind, lo, hi in (("eog", 1, 10), ("ecg", 8, 16)):
+        picks = mne.pick_types(raw.info, meg=False, **{kind: True})
+        hi = min(hi, .45 * fs)
+        if not picks.size or hi <= lo:
+            continue
+        ref = raw.get_data(picks[:1])[0]
+        if ref[valid].std() < 1e-9:
+            continue
+        sos = butter(2, [lo, hi], fs=fs, btype="bandpass", output="sos")
+        chunks = [sosfiltfilt(sos, np.vstack([ref[a:b], sources[:, a:b]]))
+                  for a, b in spans if b - a >= max(16, round(fs))]
+        if chunks:
+            with np.errstate(invalid="ignore"):
+                r = np.corrcoef(np.concatenate(chunks, axis=1))[0, 1:]
+            scores[kind] = [float(v) if np.isfinite(v) else None for v in r]
+            refs[kind] = raw.ch_names[picks[0]]
+
+    x = raw.get_data(model.ch_names, reject_by_annotation="omit")
+    x *= 1e6
+    x -= x.mean(axis=1, keepdims=True)
+    s = sources if valid.all() else sources[:, valid]
+    s -= s.mean(axis=1, keepdims=True)
+    # Variance lost on removing a single projection. Avoid reconstructing N raw copies.
+    cross = (mixing * (x @ s.T)).sum(axis=0)
+    variance = (2 * cross - (mixing**2).sum(axis=0) * np.einsum("ij,ij->i", s, s)) / np.vdot(x, x)
+
+    xy = []
+    for ch in model.info["chs"]:
+        u, v, z = ch["loc"][:3]
+        if not np.isfinite([u, v, z]).all() or not np.linalg.norm([u, v, z]):
+            xy.append(None)
+            continue
+        angle = np.arctan2(v, u)
+        radius = 42 * np.arctan2(np.hypot(u, v), z) / (np.pi / 2)
+        xy.append([50 + radius * np.cos(angle), 50 - radius * np.sin(angle)])
+    return dict(names=model.ch_names, xy=xy, mixing=mixing.tolist(), refs=refs, scores=scores,
+                variance=variance.tolist(), psd=(10 * np.log10(np.maximum(power / windows, 1e-8))).tolist(),
+                df=fs / n)
+
+
+def iclabel(train, model):
+    print("ICLabel 适用于全脑平均参考、1–100 Hz、扩展 Infomax 和可靠电极坐标。"
+          "本次使用 FastICA，分类仅供参考，分数不是删除概率。")
+    print(f"本次拟合频带 {train.info['highpass']:g}–{train.info['lowpass']:g} Hz，请另行核对参考。")
+    try:
+        from mne_icalabel.iclabel import iclabel_label_components
+        probabilities = iclabel_label_components(train, model, inplace=False, backend="onnx")
+    except ImportError:
+        print("ICLabel 未运行。可选安装 python -m pip install mne-icalabel onnxruntime")
+        return
+    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+        print("ICLabel 不可用，请检查坐标和数据。", exc)
+        return
+    classes = ["Brain", "Muscle", "Eye", "Heart", "Line noise", "Channel noise", "Other"]
+    for i, row in enumerate(probabilities):
+        print(f"IC {i} · ICLabel", " · ".join(f"{k} {v:.1%}" for k, v in zip(classes, row))
+              if np.isfinite(row).all() else "无法分类")
+
+
+def review_ica(model, train):
+    import matplotlib.pyplot as plt
+
+    evidence = ica_evidence(current, model)
+    print("单成分解释方差可为负、不可相加。EOG / ECG 高相关不能证明整个成分应删除。")
+    print("参考通道（未列出表示不可用）", evidence["refs"])
+    if None in evidence["xy"]:
+        print("电极坐标不完整，跳过 ICLabel。头皮图只显示已定位电极。")
+    else:
+        iclabel(train, model)
+    for i, value in enumerate(evidence["variance"]):
+        print(f"IC {i} · 解释方差 {value:.2%}", {k: r[i] for k, r in evidence["scores"].items()})
+    print("头皮投影正红负蓝，逐成分归一化。r 为带通相关，EOG 1–10 Hz、ECG 8–16 Hz，上限为采样率的 45%。")
+    mixing = np.array(evidence["mixing"])
+    for start in range(0, model.n_components_, 6):
+        count = min(6, model.n_components_ - start)
+        fig, axes = plt.subplots(count, 2, squeeze=False, figsize=(8, 2 * count), layout="constrained")
+        for i, (head, spectrum) in enumerate(axes, start):
+            weights = mixing[:, i]
+            scale = abs(weights).max()
+            if any(evidence["xy"]):
+                head.add_patch(plt.Circle((50, 50), 45, fill=False))
+            else:
+                head.text(50, 50, "No coordinates", ha="center")
+            head.set(xlim=(-10, 110), ylim=(110, -10), aspect="equal", title=f"IC {i} · front ↑")
+            head.axis("off")
+            for pos, w in zip(evidence["xy"], weights):
+                if pos:
+                    head.scatter(*pos, c=[w], cmap="RdBu_r", vmin=-scale, vmax=scale)
+            db = evidence["psd"][i]
+            spectrum.plot(np.arange(len(db)) * evidence["df"], db)
+            spectrum.set(xlabel="Hz", ylabel="PSD (dB/Hz)",
+                         title=f"IC {i} · variance {evidence['variance'][i]:.1%} · max |weight| {model.ch_names[abs(weights).argmax()]}")
+    plt.show(block=False)
+    print("在成分窗口中点击要排除的成分，关闭窗口后预览差值。")
+    model.plot_sources(current, block=True)
+    ids = sorted(model.exclude)
+    if not ids or len(ids) >= model.n_components_:
+        print("未选或全部选中，保留全部成分。")
+        return
+    candidate = model.apply(current.copy(), exclude=ids)
+    diff = current.get_data(model.ch_names) - candidate.get_data(model.ch_names)
+    mne.io.RawArray(diff, model.info.copy(), first_samp=current.first_samp).plot(
+        title="Removal preview · EEG before − after", block=True, remove_dc=False)
+    if input(f"确认移除 IC {ids}？输入 YES 确认，直接回车保留。") == "YES":
+        return candidate
 
 
 def trial_groups(raw):
@@ -315,16 +447,11 @@ def main(config):
         raise ValueError("未找到 EEG 导联，请在网页确认通道类型并导出含配置的脚本。")
     current, steps = preprocess(p)
     if p["ica"]:
-        model = fit_ica(p["count"])
-        print("在成分窗口中点击要排除的成分，关闭窗口后在终端确认。")
-        model.plot_sources(current, block=True)
-        ids = sorted(model.exclude)
-        if ids and len(ids) < model.n_components_:
-            if input(f"确认移除 IC {ids}？输入 YES 确认，直接回车保留。") == "YES":
-                model.apply(current)
-                steps.append(f"ICA {model.n_components_} 成分 · 移除 IC {ids}")
-        else:
-            print("未选或全部选中，保留全部成分。")
+        model, train = fit_ica(p["count"])
+        candidate = review_ica(model, train)
+        if candidate is not None:
+            current = candidate
+            steps.append(f"ICA {model.n_components_} 成分 · 移除 IC {sorted(model.exclude)}")
 
     if p["analysis"]:
         if not p["lead"]:
@@ -411,6 +538,10 @@ def preview(p):
     if decomposition is not None:
         chunk = decomposition.get_sources(current, start=a, stop=b)
         result["ics"] = chunk.get_data().tolist()
+        result["weights"] = [0.] * decomposition.n_components_
+        if lead in decomposition.ch_names:
+            i = decomposition.ch_names.index(lead)
+            result["weights"] = projection_uv(decomposition)[i].tolist()
     return result
 
 
@@ -433,8 +564,13 @@ def execute(action, p, channels=None):
         current, history = preprocess(p)
         decomposition = None
     if action == "fit":
-        decomposition = fit_ica(p["count"])
+        model = fit_ica(p["count"])[0]
+        evidence = ica_evidence(current, model)
+        decomposition = model
+        return dict(preview(p), evidence=evidence)
     if action == "exclude":
+        if not 0 < len(set(p["exclude"])) < decomposition.n_components_:
+            raise ValueError("请选择要移除的成分，并至少保留一个成分。")
         current = decomposition.apply(current.copy(), exclude=p["exclude"])
         history.append(f"ICA {decomposition.n_components_} 成分 · 移除 IC {p['exclude']}")
         decomposition = None

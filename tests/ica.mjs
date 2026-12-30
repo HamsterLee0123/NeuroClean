@@ -87,3 +87,24 @@ test("Full ICA follows effective rank above 12 and ignores a duplicate lead", ()
   assert.equal(full.unmix.length, 61);
   assert.equal(full.mixing.length, 62);
 });
+
+test("IC spectra, signed references and variance describe the removable projection", () => {
+  const fs = 256;
+  const tone = hz => Float64Array.from({ length: fs * 12 }, (_, i) =>
+    Math.sin(2 * Math.PI * hz * i / fs));
+  const eog = tone(3), ecg = tone(12);
+  const eeg = [eog.map((v,i) => 4*v + ecg[i] + 30), ecg.map((v,i) => 2*v - eog[i])];
+  const { psd, variance, scores, unmix, mixing, bias } = fitICA({ eeg, fs, eog, ecg });
+  const power = rows => rows.reduce((sum, x) => {
+    const mean = x.reduce((a,b) => a+b, 0) / x.length;
+    return sum + x.reduce((a,b) => a + (b-mean)**2, 0);
+  }, 0);
+  for (const [kind, hz] of [["eog", 3], ["ecg", 12]]) {
+    const k = scores[kind].findIndex(r => Math.abs(r) > .99);
+    assert.ok(k >= 0);
+    assert.equal(psd[k].indexOf(Math.max(...psd[k])), hz);
+    const source = eog.map((_,i) => unmix[k].reduce((s,w,j) => s+w*eeg[j][i], bias[k]));
+    const after = eeg.map((x,j) => x.map((v,i) => v-mixing[j][k]*source[i]));
+    assert.ok(Math.abs(1 - power(after)/power(eeg) - variance[k]) < 1e-10);
+  }
+});

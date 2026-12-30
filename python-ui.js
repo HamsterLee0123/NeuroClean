@@ -1,3 +1,4 @@
+import { caution, componentRows, removalPreview, wave } from "./ica-review.js";
 import { localScript } from "./mne-script.js";
 const el = id => document.getElementById("py-" + id);
 const peak = xs => xs.reduce((m,x) => Math.max(m, Math.abs(x)), 0) || 1;
@@ -83,7 +84,7 @@ function selected() {
   return Array.from(el("ics").querySelectorAll(":checked"), input => Number(input.value));
 }
 
-function render(data, fs, keepSelection) {
+function render(data, fs) {
   const { before, after, start, steps, ics, bad } = data;
   const scale = Math.max(peak(before), peak(after));
   el("steps").textContent = (bad ? "此路已标记为坏道 · " : "") + (steps.join(" → ") || "保留输入，尚未应用处理");
@@ -91,17 +92,27 @@ function render(data, fs, keepSelection) {
   el("after").replaceChildren(trace(after, scale, "#bc436a"));
   el("scale").textContent = start.toFixed(2) + "–" + (start+before.length/fs).toFixed(2) +
     " s · 共用纵轴 ±" + scale.toPrecision(3) + " µV";
-  const checked = keepSelection ? selected() : [];
   el("review").hidden = !ics;
-  el("ics").replaceChildren();
-  ics?.forEach((xs,i) => {
-    const label = document.createElement("label"), input = document.createElement("input");
-    input.type = "checkbox";
-    input.value = i;
-    input.checked = checked.includes(i);
-    label.append(input, "IC "+i, trace(xs));
-    el("ics").append(label);
+  if (!ics) {
+    el("ics").onchange = null;
+    el("ics").replaceChildren();
+    el("removal").replaceChildren();
+    return;
+  }
+  if (data.evidence) componentRows(el("ics"), data.evidence);
+  el("ics").querySelectorAll(".ic-source").forEach((row, i) => {
+    row.innerHTML = wave([ics[i]]);
   });
+  el("ics").onchange = () => {
+    const ids = selected();
+    el("exclude").disabled = bad || !ids.length || ids.length === ics.length;
+    el("removal").innerHTML = bad ? "坏道不参与 ICA，请选择有效导联预览。" :
+      removalPreview(after, ics, data.weights, ids);
+    if (!bad && ids.length)
+      el("removal").prepend(el("lead").value + " · " + start.toFixed(2) + " s 起 · ");
+    el("exclude").textContent = ids.length === ics.length ? "请至少保留一个成分" :
+      ids.length ? "确认从整段移除 IC " + ids.join("、") : "移除勾选的成分";
+  };
   el("ics").onchange();
 }
 
@@ -251,7 +262,7 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     else if (action === "epochs") showEpochs(result, download);
     else if (action !== "init") {
       if (action === "process" || action === "exclude") el("result").hidden = true;
-      render(result, info.fs, action === "preview");
+      render(result, info.fs);
     }
     el("tools").disabled = false;
     status("MNE-Python " + version + " · 本地就绪");
@@ -312,10 +323,7 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     if (!el("count").value || !el("count").reportValidity()) return;
     run("fit", {count: Number(el("count").value)});
   };
-  el("ics").onchange = () => {
-    const n = selected().length;
-    el("exclude").disabled = !n || n === el("ics").children.length;
-  };
+  el("caution").innerHTML = caution;
   el("exclude").onclick = () => run("exclude", {exclude: selected()});
   el("event").onchange = () => {
     el("result").hidden = true;

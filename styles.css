@@ -3015,31 +3015,20 @@ footer {
   color: var(--secondary);
 }
 dialog:has(#ica-review) {
-  width: min(660px, 95vw);
+  width: min(760px, 95vw);
   padding: 16px;
 }
-#ic-rows {
-  max-height: 34vh;
-  overflow: auto;
-}
-#ic-rows label {
-  cursor: pointer;
-  display: block;
-  border: 1px solid var(--line);
-  margin-bottom: 4px;
-  padding: 5px;
-  border-radius: 7px;
-}
-#ic-rows label:has(:checked) {
-  background: var(--accent-bg);
-  border-color: var(--primary);
-}
-#ica-review svg {
-  display: block;
-  width: 100%;
-  max-height: 72px;
-}
-#ic-preview {
+#ic-rows, #py-ics { max-height: 44vh; overflow: auto; margin: 8px 0 }
+.ic-row, #py-review { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere }
+.ic-row { border: 1px solid var(--line); padding: 8px 10px; border-radius: 8px; margin-bottom: 5px }
+.ic-row:has(:checked) { background: var(--accent-bg); border-color: var(--primary) }
+.ic-row label, #python-page .ic-row label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; margin: 0 0 2px; font-weight: 600 }
+.ic-row summary, .ic-help summary { cursor: pointer; color: var(--primary) }
+.ic-help { margin: 6px 0 }
+.ic-charts { display: grid; grid-template-columns: 30% minmax(0,1fr); align-items: center; gap: 8px; padding: 8px 0; text-align: center; font-size: 12px; color: var(--secondary) }
+.ic-charts svg { display: block; width: 100%; max-height: 145px; fill: currentColor }
+.ic-source svg, #ic-preview svg, #py-removal svg { display: block; width: 100%; max-height: 72px }
+#ic-preview, #py-removal {
   background: var(--subtle);
   padding: 6px;
   color: var(--muted);
@@ -3724,9 +3713,6 @@ body:has(#electrodes[open]) {overflow:hidden}
 #python-page svg.py-trace { width: 100%; display: block; margin: 8px 0; border-radius: 5px }
 .py-trace { height: 110px; background: repeating-linear-gradient(0deg,#eae7f3 0 1px,transparent 1px 25%),repeating-linear-gradient(90deg,#eae7f3 0 1px,#faf9fd 1px 10%) }
 .py-accent { color: #bc436a }
-#py-ics { max-height: 340px; overflow: auto }
-#py-ics label { display: flex; align-items: center; gap: 7px; margin: 0 }
-#py-ics svg.py-trace { height: 52px; flex: 1; min-width: 0 }
 @media (max-width: 760px) {
   #py-tools { grid-template-columns: minmax(0,1fr) }
   #python-page .card { padding: 14px }

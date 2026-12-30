@@ -1,3 +1,6 @@
+import { caution, componentRows, removalPreview, wave } from "./ica-review.js";
+import { electrodeLayout } from "./detector.js";
+import { positions } from "./electrodes.js";
 import { fitICA } from "./fastica.js";
 import { calculateMetrics } from "./signal.js";
 
@@ -31,12 +34,6 @@ export function fitWindow(record, offset) {
   return [start, start + length];
 }
 
-function plot(lines) {
-  const lo = Math.min(...lines.map((a) => Math.min(...a))),
-    hi = Math.max(...lines.map((a) => Math.max(...a)));
-  return `<svg viewBox="0 0 540 66" aria-hidden="true">${lines.map((a, j) => `<polyline fill="none" stroke="${j ? "#c4476a" : "#57489c"}" stroke-width="1.2" points="${Array.from(a, (v, i) => ((539 * i) / (a.length - 1)).toFixed(1) + "," + (62 - (58 * (v - lo)) / (hi - lo || 1)).toFixed(1)).join(" ")}"/>`).join("")}</svg>`;
-}
-
 export async function reviewICA(
   record,
   config,
@@ -63,7 +60,7 @@ export async function reviewICA(
   const result = await fitInWorker(body);
   if (signal.aborted) return;
   const data = result ?? fitICA(body);
-  const { unmix, bias, mixing, scores } = data;
+  const { unmix, bias, mixing } = data;
   const seconds = (performance.now() - started) / 1000;
   const width = Math.round(record.fs * 5),
     length = record.channels[0].length;
@@ -71,25 +68,29 @@ export async function reviewICA(
     0,
     Math.min(length - width, Math.round(offset * record.fs)),
   );
-  const rows = unmix.map((_, i) => {
-    const refs = Object.entries(scores)
-      .map(([k, v]) => k.toUpperCase() + " r " + v[i].toFixed(3))
-      .join(" · ");
-    return `<label><input type="checkbox" value="${i}"> IC ${i}　${refs}<div class="ic-source"></div></label>`;
-  });
+  const layout = electrodeLayout(record);
+  const refs = {};
+  for (const kind of ["eog", "ecg"])
+    refs[kind] = record.names[record.types.indexOf(kind.toUpperCase())];
   dialog(
     "ICA 成分复核",
     `<div id="ica-review">
     <p>浏览器 FastICA · 1 Hz 高通拟合 ${config.fit.map((v) => v.toFixed(1)).join("–")} s · 有效秩 ${data.rank} · 拟合 ${unmix.length} 个成分。各成分独立缩放。关闭窗口可放弃本次拟合。</p>
-    <p>${Object.keys(scores).length ? "r 为拟合窗内与首条参考的滤波相关系数（EOG 1–10 Hz，ECG 8–16 Hz，上限不超过采样率的 45%）。方向任意，高相关仍需复核。" : "没有可用的 EOG / ECG 参考，请勿仅凭波形推断伪迹类型。"}</p>
+    <p>图谱与统计基于拟合时段的输入。头皮图按导联名称示意定位。</p>
+    ${caution}
     <div class="lab-title"><button class="text-btn" id="ic-prev">← 前 5 秒</button><span id="ic-window"></span><button class="text-btn" id="ic-next">后 5 秒 →</button></div>
     <label id="ic-lead">预览导联 <select id="ic-channel"></select></label>
     <div id="ic-preview"></div>
     <strong>勾选要移除的成分</strong>
-    <div id="ic-rows">${rows.join("")}</div>
+    <div id="ic-rows"></div>
     <button id="ic-apply" class="primary-btn" disabled>勾选后应用</button>
     </div>`,
   );
+  componentRows($("ic-rows"), {
+    ...data, refs, names: indices.map(i => record.names[i]),
+    xy: indices.map(i => positions.get(layout[i]?.id)),
+    df: record.fs / (2 * (data.psd[0].length - 1)),
+  });
   const selector = $("ic-channel");
   for (const i of indices) selector.add(new Option(record.names[i], i));
   selector.value = indices.includes(channel) ? channel : indices[0];
@@ -111,33 +112,24 @@ export async function reviewICA(
     const preview = Number(selector.value),
       raw = record.channels[preview];
     const ids = selected();
-    const recon = raw
-      .slice(first, first + width)
-      .map((v, t) =>
-        ids.reduce(
-          (y, k) => y - mixing[indices.indexOf(preview)][k] * sources[k][t],
-          v,
-        ),
-      );
     $("ic-window").textContent =
       record.names[preview] + " · " + (first / record.fs).toFixed(1) + " s 起";
     $("ic-prev").disabled = first === 0;
     $("ic-next").disabled = first + width >= length;
     $("ic-preview").innerHTML =
-      "紫色原始 · 红色重建预览" +
-      plot([raw.slice(first, first + width), recon]);
+      removalPreview(raw.slice(first, first + width), sources, mixing[indices.indexOf(preview)], ids);
     $("ic-apply").disabled = !ids.length || ids.length === unmix.length;
     $("ic-apply").textContent =
       ids.length === unmix.length
         ? "请至少保留一个成分"
         : ids.length
-          ? "从整段排除 IC " + ids.join("、")
+          ? "确认从整段移除 IC " + ids.join("、")
           : "勾选后应用";
   }
   function draw() {
     sources = unmix.map((_, i) => component(i, first, first + width));
-    document.querySelectorAll(".ic-source").forEach((el, i) => {
-      el.innerHTML = plot([sources[i]]);
+    $("ic-rows").querySelectorAll(".ic-source").forEach((el, i) => {
+      el.innerHTML = wave([sources[i]]);
     });
     previewSelection();
   }
