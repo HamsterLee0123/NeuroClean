@@ -14,7 +14,22 @@
 
 ## 切换处理引擎
 
-右上角默认选中 **NeuroClean AI Engine**。原有 JS 工作台、TCN、CNN-F 和保真检查保持原流程。选择 **Python Engine**（`#python`）后才会启动独立的 Web Worker，通过 jsDelivr 加载 Pyodide 0.27.7、MNE-Python 1.8.0 及依赖（约 61 MB）。无需本机 Python 服务。未缓存时需要联网，长记录还会占用较多浏览器内存。
+右上角默认选中 **NeuroClean AI Engine**。切换至 **Python Engine**（`#python`）后，默认显示「生成本机脚本」。两个 MNE 入口共用预处理代码，均不会将处理结果写回 AI 工作台。
+
+### 生成本机脚本
+
+设置参数，点击「下载 Python 脚本」。脚本只包含代码和表单设置，不嵌入波形。浏览器中已导入记录时可带入当前表单。首次在本机 Python 环境安装依赖，之后在脚本目录运行第二行即可。
+
+```bash
+python -m pip install "mne>=1.8,<2" "scikit-learn>=1.4,<2"
+python neuroclean_mne.py
+```
+
+在弹窗选 BrainVision 头文件（配套文件放在一起）或连续记录 FIF。没有 Tk 时可直接运行 `python neuroclean_mne.py "Showcase.vhdr"`。默认保留原始采样值。ICA 需要本机图形界面，重新拟合、复核后在终端输入 `YES` 才移除所选成分。跨版本的计算结果可能有差异，不能套用旧成分编号。成功后在原文件旁新建独立目录，保存 `neuroclean_raw.fif`、`processing.json` 和可选的 `MNE-Morlet.csv`。
+
+### 在浏览器运行
+
+点击「在浏览器运行」才会启动 Web Worker，默认通过 jsDelivr 载入 Pyodide 0.27.7、MNE-Python 1.8.0 及依赖（约 61 MB）。首次加载需要联网，失败时可重试或切回本机脚本。长记录建议使用本机脚本。
 
 1. 一次选中同一记录的 `.vhdr`、`.vmrk`、`.eeg`。程序只在浏览器虚拟文件系统中对齐配套文件名，再用 MNE 原生读取。也可以复制 AI 工作台的输入和事件，复制路径按 µV 转为 V，无法还原原始设备文件的所有元数据。
 2. 可选标准电极布局，按名称标记坏道，选择平均参考和双向 Butterworth 滤波。未匹配的电极不补坐标，坏道保留在文件中，不插值。每次应用预处理都从本次输入重新计算。
@@ -62,7 +77,9 @@ python -m http.server 3000 --bind 127.0.0.1
 
 用桌面浏览器打开[工作台](http://127.0.0.1:3000/)，点击「试用眨眼示例」。选中高亮片段，点击「查看移除分量」，比较带通、CNN-T 和 CNN-F 的处理结果。切换 Delta、Theta、Alpha 等频段，查看功率变化。只有合成示例提供干净参考，导入记录的变化量以当前输入为基准。
 
-如需制作可直接打开的离线 HTML，请安装 [esbuild](https://esbuild.github.io/getting-started/) 命令行工具，在项目根目录执行 `python tools/build_offline.py`。生成的 `NeuroClean.html` 已内嵌前端、模型、后台处理程序和许可信息，AI 工作台可离线使用。Python Engine 的运行库单独联网加载。
+如需制作可直接打开的离线 HTML，请安装 [esbuild](https://esbuild.github.io/getting-started/) 命令行工具，在项目根目录执行 `python tools/build_offline.py`。生成的 `NeuroClean.html` 已内嵌前端、模型、后台处理程序和许可信息，AI 工作台和生成本机脚本均可离线使用。
+
+浏览器运行模式也支持[自托管 Pyodide](https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html)。将 0.27.7 的完整发行文件解压到站点的 `runtime/`，确保包含 MNE、scikit-learn、matplotlib、tqdm、jinja2 及其依赖。在网页 `<head>` 中加入 `<meta name="pyodide-base" content="./runtime/">`，通过同源 HTTP(S) 提供页面和运行库。
 
 仅在保真实验室选用「本机 MNE + SciPy」对照时，先按 Ctrl+C 停止静态服务器，改用以下命令，访问地址不变。
 

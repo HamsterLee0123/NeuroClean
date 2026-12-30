@@ -1,7 +1,7 @@
 // Classic worker, also embedded in the downloadable single-file build.
-const indexURL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+const cdn = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 let py;
-async function init(url) {
+async function init(url, indexURL = cdn) {
   importScripts(indexURL + "pyodide.js");
   py = await loadPyodide({ indexURL });
   self.postMessage({ progress: "加载 MNE、SciPy 与 scikit-learn…" });
@@ -17,7 +17,7 @@ self.onmessage = async ({ data: { action, params, files, channels } }) => {
   const paths = [];
   try {
     if (action === "init") {
-      self.postMessage({ action, version: await init(params.url) });
+      self.postMessage({ action, version: await init(params.url, params.runtime) });
       return;
     }
     if (action === "import") {
@@ -43,7 +43,7 @@ self.onmessage = async ({ data: { action, params, files, channels } }) => {
     self.postMessage({ action, error: e.message.trim().split("\n").slice(-2).join(" ") });
   } finally {
     if (py) {
-      py.globals.delete("samples");
+      if (py.globals.has("samples")) py.globals.delete("samples");
       for (const path of paths) if (py.FS.analyzePath(path).exists) py.FS.unlink(path);
     }
   }

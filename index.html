@@ -87,11 +87,52 @@
     </section>
     <main class="shell">
       <section id="python-page" class="page" hidden>
+        <div class="py-mode" role="group" aria-label="MNE 运行方式">
+          <button id="py-native" aria-pressed="true">生成本机脚本</button>
+          <button id="py-browser" aria-pressed="false">在浏览器运行</button>
+        </div>
+        <form id="py-local" class="work-grid">
+          <aside class="controls" id="py-options"></aside>
+          <div class="analysis">
+            <section class="card">
+              <div class="panel-title"><h3>本机 MNE-Python</h3><small>无需 Pyodide</small></div>
+              <p>下载一个独立的 .py 文件。脚本只包含处理参数和代码，运行时再选择本机 BrainVision 三件套中的 .vhdr 或连续记录 .fif。</p>
+              <label class="py-check"><input type="checkbox" id="py-local-ica">拟合并人工复核 ICA</label>
+              <div id="py-local-fit" hidden>
+                <label>成分上限<input id="py-local-count" type="number" min="2" step="1" value="12"></label>
+                <p>在本机窗口选择成分，关闭窗口后在终端输入 YES 才会移除。不会沿用其他拟合的成分编号。</p>
+              </div>
+              <label class="py-check"><input type="checkbox" id="py-local-analysis">分段平均与 Morlet 时频分析</label>
+              <div id="py-local-epochs" hidden>
+                <div class="py-row">
+                  <label>EEG 导联<input id="py-local-lead" placeholder="默认第一路好导联"></label>
+                  <label>事件名<input id="py-local-event" placeholder="留空使用等长 1 秒段"></label>
+                </div>
+                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。另存 Morlet CSV。</p>
+              </div>
+              <div class="py-buttons">
+                <button type="submit" class="primary-btn" id="py-download"><i data-icon="download"></i>下载 Python 脚本</button>
+                <button type="button" class="text-btn" id="py-reuse" hidden>带入浏览器表单参数</button>
+              </div>
+              <p id="py-local-status" role="status"></p>
+            </section>
+            <section class="card">
+              <h3>怎样运行？</h3>
+              <p>在脚本目录打开终端。先安装依赖，同一 Python 环境只需安装一次。</p>
+              <pre>python -m pip install "mne&gt;=1.8,&lt;2" "scikit-learn&gt;=1.4,&lt;2"</pre>
+              <p>运行脚本，在弹窗里选文件。没有图形界面时，可将文件路径作为命令参数传入。</p>
+              <pre>python neuroclean_mne.py</pre>
+              <p>输出保存在原文件旁新建的 NeuroClean 目录，包括连续脑电 FIF 和处理日志。原文件保持不变。默认不滤波，也不删除任何成分。</p>
+            </section>
+          </div>
+        </form>
+        <div id="py-web" hidden>
         <div class="py-banner">
           <div><strong id="py-state" role="status">正在启动 Python…</strong>
-            <div>首次使用需联网下载运行库（约 61 MB）。脑电在本页处理，切换引擎保留进度，刷新前请导出。</div>
+            <div><span id="py-origin">首次使用需联网下载运行库（约 61 MB）。</span>脑电在本页处理，切换引擎保留进度，刷新前请导出。</div>
           </div>
           <button id="py-retry" class="outline-btn" hidden>重新加载</button>
+          <button id="py-fallback" class="outline-btn" hidden>改用本机脚本</button>
         </div>
         <fieldset id="py-tools" class="work-grid" disabled>
           <aside class="controls">
@@ -167,6 +208,7 @@
             </fieldset>
           </div>
         </fieldset>
+        </div>
       </section>
       <section id="workspace-page" class="page">
         <div class="work-grid">

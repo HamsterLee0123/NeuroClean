@@ -1103,7 +1103,7 @@ function navigate(route, focus = null) {
     pythonPanel.refresh();
   }
   const titles = {
-    python: ["<span>Python</span> Engine", "Pyodide · MNE-Python　独立处理副本，保留 AI 工作台原有结果。"],
+    python: ["<span>Python</span> Engine", "生成本机 MNE 脚本，或通过 Pyodide 在浏览器处理。AI 工作台结果独立保留。"],
     workspace: [
       "<span>EEG</span> 智能去噪工作台",
       "本地分析多导联脑电，查看哪些片段被修改，哪些被保留。",

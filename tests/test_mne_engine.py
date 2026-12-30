@@ -1,10 +1,15 @@
 """Run with python tests/test_mne_engine.py in the MNE environment."""
+import json
 import runpy
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from pathlib import Path
 
+import mne
 import numpy as np
 
-execute = runpy.run_path(str(Path(__file__).resolve().parents[1] / "mne-engine.py"))["execute"]
+engine = runpy.run_path(str(Path(__file__).resolve().parents[1] / "mne-engine.py"))
+execute = engine["execute"]
 fs = 200
 t = np.arange(1000) / fs
 x = np.array([np.sin(2*np.pi*f*t) for f in (8, 10, 12, 15)]) * 20
@@ -30,4 +35,18 @@ except ValueError:
 else:
     raise AssertionError("Invalid cutoff should not replace the previous result")
 assert execute("epochs", dict(cfg, event=""))["n"] == 5
+# The desktop path must reproduce the same preprocessed samples and event counts.
+with TemporaryDirectory() as tmp:
+    path = Path(tmp) / "input_raw.fif"
+    execute.__globals__["source"].save(path, fmt="double")
+    with patch("sys.argv", ["neuroclean_mne.py", str(path)]):
+        engine["main"](dict(cfg, lead="", ica=False, analysis=True))
+    folder, = Path(tmp).glob("NeuroClean-*")
+    raw = mne.io.read_raw_fif(folder / "neuroclean_raw.fif")
+    np.testing.assert_allclose(raw.get_data()[0] * 1e6, result["after"], atol=1e-5)
+    assert raw.info["bads"] == ["Oz"]
+    log = json.loads((folder / "processing.json").read_text(encoding="utf-8"))
+    assert log["settings"]["lead"] == "Fp1"
+    assert log["epochs"] == {"kept": 3, "total": 4}
+    assert np.loadtxt(folder / "MNE-Morlet.csv", delimiter=",", skiprows=1).shape == (201, 16)
 print("MNE regression passed")

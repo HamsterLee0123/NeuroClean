@@ -1,4 +1,9 @@
-"""MNE operations for one browser worker. Inputs are held in memory, in volts."""
+"""NeuroClean | Local MNE-Python
+python -m pip install "mne>=1.8,<2" "scikit-learn>=1.4,<2"
+python neuroclean_mne.py recording.vhdr
+"""
+import argparse
+import csv
 import json
 import re
 import warnings
@@ -11,20 +16,13 @@ from mne.time_frequency import tfr_array_morlet
 from sklearn.exceptions import ConvergenceWarning
 
 mne.set_log_level("ERROR")
-source = current = decomposition = None
-history = []
+source = current = None
+
+# Form settings are data only. No EEG samples or paths are embedded.
+CONFIG = None
 
 
-def brainvision():
-    # Resolve renamed triplets only inside the worker's private file system.
-    for ext in ("vhdr", "vmrk"):
-        path = Path("/tmp/input." + ext)
-        text = path.read_bytes()
-        for key, suffix in [(b"DataFile", b"eeg"), (b"MarkerFile", b"vmrk")]:
-            text = re.sub(rb"(?im)^[ \t]*" + key + rb"[ \t]*=[^\r\n]*",
-                          key + b"=input." + suffix, text)
-        path.write_bytes(text)
-    raw = mne.io.read_raw_brainvision("/tmp/input.vhdr", preload=True)
+def detect_aux(raw):
     types = {}
     for name in raw.ch_names:
         match = re.search(r"(?i)^(?:EEG[ _-]*)?([HV]?EOG|ECG|EKG|EMG)", name)
@@ -33,20 +31,6 @@ def brainvision():
             types[name] = "eog" if kind.endswith("eog") else "ecg" if kind == "ekg" else kind
     if types:
         raw.set_channel_types(types)
-    return raw
-
-
-def from_workspace(p, channels):
-    types = [t.lower() if t in ("EEG", "EOG", "ECG", "EMG") else "misc" for t in p["types"]]
-    data = np.empty((len(types), len(channels[0])))
-    for i, row in enumerate(channels):
-        data[i] = row
-    data *= 1e-6
-    raw = mne.io.RawArray(data, mne.create_info(p["names"], p["fs"], types))
-    events = p["events"]
-    raw.set_annotations(mne.Annotations([e["onset"] for e in events],
-                                        [e.get("duration") or 0 for e in events],
-                                        [e["label"] for e in events]))
     return raw
 
 
@@ -60,7 +44,9 @@ def preprocess(p):
     bads = [s.strip() for s in re.split("[,，]", p["bads"]) if s.strip()]
     if not set(bads).issubset(names) or len(set(bads)) >= len(names):
         raise ValueError("请用逗号分隔 EEG 名称，至少保留一个好导联。")
-    raw.info["bads"] = bads
+    raw.info["bads"] = list(dict.fromkeys(raw.info["bads"] + bads))
+    if not mne.pick_types(raw.info, eeg=True).size:
+        raise ValueError("至少保留一个好导联。")
     steps = []
     if p["montage"]:
         raw.set_montage(p["montage"], match_case=False, on_missing="ignore")
@@ -72,7 +58,7 @@ def preprocess(p):
     if bads:
         steps.append("标记坏道 " + ", ".join(bads))
     if p["average"]:
-        if len(set(names) - set(bads)) < 2:
+        if len(set(names) - set(raw.info["bads"])) < 2:
             raise ValueError("平均参考至少需要两路有效 EEG。")
         raw.set_eeg_reference("average")
         steps.append("平均参考")
@@ -105,21 +91,6 @@ def fit_ica(count):
     return model
 
 
-def preview(p):
-    fs = current.info["sfreq"]
-    lead = p["lead"]
-    a = min(round(p["start"] * fs), current.n_times - 1)
-    b = min(a + round(fs * 5), current.n_times)
-    def trace(raw):
-        return (raw.get_data([lead], start=a, stop=b)[0] * 1e6).tolist()
-    result = dict(before=trace(source), after=trace(current), start=a/fs,
-                  bad=lead in current.info["bads"], steps=history)
-    if decomposition is not None:
-        chunk = decomposition.get_sources(current, start=a, stop=b)
-        result["ics"] = chunk.get_data().tolist()
-    return result
-
-
 def epochs(p):
     lead, label = p["lead"], p["event"]
     if lead in current.info["bads"]:
@@ -142,6 +113,142 @@ def epochs(p):
     return dict(n=len(ep), total=len(ep.drop_log) - sum("IGNORED" in x for x in ep.drop_log),
                 times=ep.times.tolist(), wave=(ep.average().data[0] * 1e6).tolist(),
                 power=power.tolist(), freqs=freqs.tolist())
+
+
+def read_triplet(folder):
+    for ext in ("vhdr", "vmrk"):
+        path = folder / ("input." + ext)
+        text = path.read_bytes()
+        for key, suffix in [(b"DataFile", b"eeg"), (b"MarkerFile", b"vmrk")]:
+            text = re.sub(rb"(?im)^[ \t]*" + key + rb"[ \t]*=[^\r\n]*",
+                          key + b"=input." + suffix, text)
+        path.write_bytes(text)
+    raw = mne.io.read_raw_brainvision(folder / "input.vhdr", preload=True)
+    return detect_aux(raw)
+
+
+def open_recording(path):
+    if path.suffix.lower() == ".fif":
+        return mne.io.read_raw_fif(path, preload=True)
+    if path.suffix.lower() != ".vhdr":
+        raise ValueError("请选择 BrainVision .vhdr 或连续记录 .fif")
+    try:
+        return detect_aux(mne.io.read_raw_brainvision(path, preload=True))
+    except FileNotFoundError:
+        # Same-stem fallback for a renamed triplet. No edits to the originals.
+        import shutil
+        from tempfile import TemporaryDirectory
+
+        files = [path, path.with_suffix(".vmrk"), path.with_suffix(".eeg")]
+        if not all(f.is_file() for f in files):
+            raise
+        print("未找到头文件指向的配套文件，将在临时目录读取同名三件套。")
+        with TemporaryDirectory() as directory:
+            for f in files:
+                shutil.copyfile(f, Path(directory) / ("input" + f.suffix.lower()))
+            return read_triplet(Path(directory))
+
+
+def main(config):
+    global source, current
+    parser = argparse.ArgumentParser(description="NeuroClean · 本机 MNE 预处理")
+    parser.add_argument("input", nargs="?", type=Path, help="BrainVision .vhdr 或连续记录 .fif")
+    path = parser.parse_args().input
+    if not path:
+        from tkinter import Tk, filedialog
+        root = Tk()
+        root.withdraw()
+        picked = filedialog.askopenfilename(filetypes=[("EEG", "*.vhdr *.fif")])
+        root.destroy()
+        if not picked:
+            return
+        path = Path(picked)
+    source = open_recording(path)
+    p = config.copy()
+    if not eeg_names(source):
+        raise ValueError("未找到 EEG 导联")
+    current, steps = preprocess(p)
+    if p["ica"]:
+        model = fit_ica(p["count"])
+        print("在成分窗口中点击要排除的成分，关闭窗口后在终端确认。")
+        model.plot_sources(current, block=True)
+        ids = sorted(model.exclude)
+        if ids and len(ids) < model.n_components_:
+            if input(f"确认移除 IC {ids}？输入 YES 确认，直接回车保留。") == "YES":
+                model.apply(current)
+                steps.append(f"ICA {model.n_components_} 成分 · 移除 IC {ids}")
+        else:
+            print("未选或全部选中，保留全部成分。")
+
+    if p["analysis"]:
+        if not p["lead"]:
+            p["lead"] = current.ch_names[mne.pick_types(current.info, eeg=True)[0]]
+        if p["lead"] not in eeg_names(current):
+            raise ValueError(f"未找到 EEG 导联，可选 {eeg_names(current)}")
+        if p["event"]:
+            _, codes = mne.events_from_annotations(current)
+            if p["event"] not in codes:
+                raise ValueError(f"未找到该事件，可选 {list(codes)}")
+        data = epochs(p)
+
+    from tempfile import mkdtemp
+    folder = Path(mkdtemp(prefix="NeuroClean-", dir=path.resolve().parent))
+    current.save(folder / "neuroclean_raw.fif")
+    print("输出目录", folder)
+    report = dict(mne=mne.__version__, settings=p, steps=steps, bads=current.info["bads"])
+    if p["analysis"]:
+        report["epochs"] = dict(kept=data["n"], total=data["total"])
+    (folder / "processing.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if p["analysis"]:
+        with (folder / "MNE-Morlet.csv").open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["time_s", "ERP_uV" if p["event"] else "mean_uV",
+                             *[f"{v:g}Hz_uV2" for v in data["freqs"]]])
+            writer.writerows(zip(data["times"], data["wave"], *data["power"]))
+        print(p["lead"], "有效分段", data["n"], "/", data["total"])
+
+
+if __name__ == "__main__" and CONFIG is not None:
+    main(CONFIG)
+
+
+# Browser adapter
+decomposition = None
+history = []
+
+
+def brainvision():
+    return read_triplet(Path("/tmp"))
+
+
+def from_workspace(p, channels):
+    types = [t.lower() if t in ("EEG", "EOG", "ECG", "EMG") else "misc" for t in p["types"]]
+    data = np.empty((len(types), len(channels[0])))
+    for i, row in enumerate(channels):
+        data[i] = row
+    data *= 1e-6
+    raw = mne.io.RawArray(data, mne.create_info(p["names"], p["fs"], types))
+    events = p["events"]
+    raw.set_annotations(mne.Annotations([e["onset"] for e in events],
+                                        [e.get("duration") or 0 for e in events],
+                                        [e["label"] for e in events]))
+    return raw
+
+
+def preview(p):
+    fs = current.info["sfreq"]
+    lead = p["lead"]
+    a = min(round(p["start"] * fs), current.n_times - 1)
+    b = min(a + round(fs * 5), current.n_times)
+    def trace(raw):
+        return (raw.get_data([lead], start=a, stop=b)[0] * 1e6).tolist()
+    result = dict(before=trace(source), after=trace(current), start=a/fs,
+                  bad=lead in current.info["bads"], steps=history)
+    if decomposition is not None:
+        chunk = decomposition.get_sources(current, start=a, stop=b)
+        result["ics"] = chunk.get_data().tolist()
+    return result
 
 
 def execute(action, p, channels=None):

@@ -131,7 +131,7 @@ Shaikh UQ, Kalra AM, Lowe A, Niazi IK. [Single-channel EEG denoising and artifac
 
 ## Python Engine
 
-- [Pyodide 0.27.7](https://github.com/pyodide/pyodide/releases/tag/0.27.7) 在浏览器 Web Worker 中运行 Python。运行库及依赖从版本固定的 [jsDelivr 目录](https://cdn.jsdelivr.net/pyodide/v0.27.7/full/) 按需载入。
+- [Pyodide 0.27.7](https://github.com/pyodide/pyodide/releases/tag/0.27.7) 在浏览器 Web Worker 中运行 Python。本机脚本生成不依赖 Pyodide。浏览器执行可使用同源运行库，默认从版本固定的 [jsDelivr 目录](https://cdn.jsdelivr.net/pyodide/v0.27.7/full/) 按需载入。
 - Gramfort et al. [MEG and EEG data analysis with MNE-Python](https://doi.org/10.3389/fnins.2013.00267). Frontiers in Neuroscience, 2013. 这里实际调用 MNE 1.8 的 [BrainVision 读取](https://mne.tools/1.8/generated/mne.io.read_raw_brainvision.html)、[ICA](https://mne.tools/1.8/generated/mne.preprocessing.ICA.html)、[Epochs](https://mne.tools/1.8/generated/mne.Epochs.html) 和 [Morlet 变换](https://mne.tools/1.8/generated/mne.time_frequency.tfr_array_morlet.html)。网页的预设频率、窗长与基线属于项目选项，需按实验设计核对。
 
 ## NC-auto-2.4 补充对照

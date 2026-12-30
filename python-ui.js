@@ -1,3 +1,4 @@
+import { localScript } from "./mne-script.js";
 const el = id => document.getElementById("py-" + id);
 const peak = xs => xs.reduce((m,x) => Math.max(m, Math.abs(x)), 0) || 1;
 
@@ -64,18 +65,97 @@ function render(data, fs, keepSelection) {
   el("ics").onchange();
 }
 
+function preproc(prefix = "") {
+  const field = key => el(prefix + key);
+  return {
+    montage: field("montage").value, bads: field("bads").value,
+    average: field("ref").value === "avg",
+    lo: field("lo").valueAsNumber, hi: field("hi").valueAsNumber
+  };
+}
+
+function setupScript(url, download) {
+  // A separate form keeps this path usable during worker initialization or failure.
+  const form = el("local"), settings = el("settings").cloneNode(true);
+  settings.id = "py-local-settings";
+  settings.disabled = false;
+  settings.querySelector("h3").textContent = "预处理参数";
+  settings.querySelector("button").remove();
+  settings.querySelector("p").textContent = "高通和低通均可留空。填写时使用双向四阶 Butterworth 滤波。坏道保留在文件中。";
+  for (const field of settings.querySelectorAll("[id]"))
+    field.id = field.id.replace("py-", "py-local-");
+  el("options").append(settings);
+  function options() {
+    el("local-fit").hidden = !el("local-ica").checked;
+    el("local-count").disabled = el("local-fit").hidden;
+    el("local-count").required = !el("local-fit").hidden;
+    el("local-epochs").hidden = !el("local-analysis").checked;
+    el("local-status").textContent = "";
+  }
+  form.oninput = options;
+  options();
+  el("reuse").onclick = () => {
+    for (const k of ["montage","bads","ref","lo","hi","count","lead","event"])
+      el("local-"+k).value = el(k).value;
+    options();
+    el("local-status").textContent = "已带入当前表单。ICA 复核和分段分析需单独勾选。";
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const status = el("local-status"), config = preproc("local-");
+    status.classList.remove("error");
+    el("download").disabled = true;
+    try {
+      if (config.lo <= 0 || config.hi <= 0 || config.lo >= config.hi)
+        throw Error("截止频率须大于 0，高通须低于低通。不滤波时留空。");
+      const response = await fetch(url);
+      if (!response.ok) throw Error("无法读取本地 MNE 模板。请使用完整的单文件网页。");
+      const analysis = el("local-analysis").checked;
+      const script = localScript(await response.text(), {
+        ...config, ica: el("local-ica").checked, count: el("local-count").valueAsNumber,
+        analysis, lead: analysis ? el("local-lead").value.trim() : "",
+        event: analysis ? el("local-event").value.trim() : ""
+      });
+      download(new Blob([script], {type:"text/x-python;charset=utf-8"}), "neuroclean_mne.py");
+      status.textContent = "已生成脚本。脑电文件将在本机运行时读取。";
+    } catch (err) {
+      status.classList.add("error");
+      status.textContent = err.message;
+    } finally {
+      el("download").disabled = false;
+    }
+  };
+}
+
 export function setupPython(getRecord, download, createWorker, url) {
-  let worker, version, info, name;
+  let worker, version, info, name, timer;
+  setupScript(url, download);
+  const runtime = document.querySelector('meta[name="pyodide-base"]')?.content;
+  if (runtime) el("origin").textContent = "使用本站托管的 Pyodide 运行库。";
+  function mode(local) {
+    el("local").hidden = !local;
+    el("web").hidden = local;
+    el("native").setAttribute("aria-pressed", String(local));
+    el("browser").setAttribute("aria-pressed", String(!local));
+    if (!local && !worker) start();
+  }
+  el("native").onclick = el("fallback").onclick = () => mode(true);
+  el("browser").onclick = () => mode(false);
   function status(message, error = false) {
     el("state").textContent = message;
     el("state").classList.toggle("error", error);
-    if (error && !document.getElementById("python-page").hidden)
+    if (error && !el("web").hidden && !document.getElementById("python-page").hidden)
       el("state").scrollIntoView({block: "center"});
   }
   function failure(message, fatal) {
     el("tools").disabled = fatal;
-    el("retry").hidden = !fatal;
-    status((fatal ? "Python 未就绪，请检查网络或浏览器内存。重载会清空 Python 会话。 " : "") + message, true);
+    if (fatal) {
+      clearTimeout(timer);
+      worker?.terminate();
+      worker = null;
+    }
+    el("fallback").hidden = el("retry").hidden = !fatal;
+    status((fatal ? "浏览器 Python 未就绪。可重试或下载本机脚本，AI 工作台不受影响。 " : "") + message, true);
   }
   function send(action, params = {}, extra = {}) {
     el("tools").disabled = true;
@@ -92,9 +172,10 @@ export function setupPython(getRecord, download, createWorker, url) {
   function receive({data: {action, progress, result, error, version: v}}) {
     if (progress) return status(progress);
     if (error) return failure(error, action === "init");
-    if (action === "init") version = v;
+    if (action === "init") { clearTimeout(timer); version = v; }
     if (action === "import" || action === "copy") {
       info = result;
+      el("reuse").hidden = false;
       el("empty").hidden = true;
       el("view").hidden = false;
       for (const key of ["settings","ica","analysis","save"]) el(key).disabled = false;
@@ -120,7 +201,7 @@ export function setupPython(getRecord, download, createWorker, url) {
   }
   function start() {
     worker?.terminate();
-    el("retry").hidden = true;
+    el("retry").hidden = el("fallback").hidden = true;
     el("empty").hidden = false;
     el("view").hidden = el("review").hidden = el("result").hidden = true;
     for (const key of ["settings","ica","analysis","save"]) el(key).disabled = true;
@@ -128,7 +209,8 @@ export function setupPython(getRecord, download, createWorker, url) {
       worker = createWorker();
       worker.onmessage = receive;
       worker.onerror = e => failure(e.message || "运行线程中断", true);
-      send("init", {url});
+      timer = setTimeout(() => failure("运行库加载超过 120 秒。", true), 120000);
+      send("init", {url, runtime: runtime && new URL(runtime, document.baseURI).href});
     } catch (e) { failure(e.message, true); }
   }
   function refresh() {
@@ -161,10 +243,7 @@ export function setupPython(getRecord, download, createWorker, url) {
     el("start").value = t >= info.duration ? 0 : t;
     run("preview");
   };
-  el("process").onclick = () => run("process", {
-    montage: el("montage").value, bads: el("bads").value, average: el("ref").value === "avg",
-    lo: el("lo").valueAsNumber, hi: el("hi").valueAsNumber
-  });
+  el("process").onclick = () => run("process", preproc());
   el("fit").onclick = () => {
     if (!el("count").value || !el("count").reportValidity()) return;
     run("fit", {count: Number(el("count").value)});
@@ -183,6 +262,5 @@ export function setupPython(getRecord, download, createWorker, url) {
   };
   el("epochs").onclick = () => run("epochs", {event: el("event").value});
   el("save").onclick = () => run("save");
-  start();
   return {refresh};
 }

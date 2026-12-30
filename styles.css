@@ -3801,3 +3801,21 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 .cnn-controls {margin-top:10px;justify-content:space-between}
 #lab-page #lab-weights {max-width:100%;font-size:12px;height:32px;color:var(--primary)}
 #lab-focus {font-size:12px;font-family:var(--mono)}
+
+.py-mode,.py-buttons {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.py-mode {background:var(--subtle);padding:5px;width:fit-content;border-radius:10px;margin-bottom:16px}
+.py-mode button {padding:10px 14px;border-radius:7px;color:var(--muted);font-weight:600;font-size:14px}
+.py-mode [aria-pressed=true] {background:white;box-shadow:0 1px 4px #34236624;color:var(--primary)}
+#py-local .py-check {display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink)}
+#py-local .py-check input {accent-color:var(--primary)}
+.py-buttons {margin-top:20px}
+#py-download {width:auto;padding-inline:18px}
+#py-local-status:empty {display:none}
+#py-local pre {background:var(--subtle);padding:12px;border-radius:7px;white-space:pre-wrap;font:13px/1.6 var(--mono);margin:0}
+#py-local-status.error {color:#aa2849}
+.py-banner {flex-wrap:wrap}
+.py-banner > div {flex:1 1 350px}
+@media(max-width:760px){
+  #py-local {grid-template-columns:minmax(0,1fr)}
+  .py-mode button {font-size:12px;padding:9px 7px}
+}
