@@ -1,3 +1,4 @@
+import { localized } from "./i18n.js";
 import {laneOf} from "./spatial.js";
 const colorsByLane = {blink:"#d76226",uncertain:"#426792",muscle:"#8250c9",high:"#d69a0b",protect:"#15825e"};
 const eventColor = e => colorsByLane[laneOf(e)];
@@ -166,7 +167,7 @@ export function drawCharts({
     if (!v) {
       ctx.font = "12px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("运行去噪后查看信号", left + w / 2, top + h / 2 - 7);
+      ctx.fillText(localized("运行去噪后查看信号"), left + w / 2, top + h / 2 - 7);
       return;
     }
     const count = spectral

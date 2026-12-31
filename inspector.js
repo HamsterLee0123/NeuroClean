@@ -1,3 +1,4 @@
+import { localized } from "./i18n.js";
 import { correctDrift, driftOptions } from "./drift.js";
 import { suggestions, signalHint, setType, profileReady, restoreProfile, confirmProfile } from "./channel-review.js";
 import { electrodeLayout } from "./detector.js";
@@ -183,7 +184,7 @@ export function showInspector({
     $("inspection").innerHTML =
       '<div class="qc-header"><strong>' +
       html(d.format) +
-      '</strong><span title="' +
+      '</strong><span translate="no" title="' +
       html(d.name) +
       '">' +
       html(d.name) +
@@ -465,9 +466,12 @@ export function showInspector({
     $("file-help").hidden = input;
     $("try-inspect").hidden = input || python;
     $("file-drop").classList.toggle("compact", input);
-    $("picked-name").textContent = input
-      ? files.map((f) => f.name).join(" + ") + " · 重新选择"
-      : "选择或拖入文件";
+    if (input) {
+      const names = document.createElement("span");
+      names.translate = false;
+      names.textContent = files.map(f => f.name).join(" + ");
+      $("picked-name").replaceChildren(names, " · 重新选择");
+    } else $("picked-name").textContent = "选择或拖入文件";
     $("confirm-import").disabled = true;
     $("inspection").innerHTML = "";
     $("import-error").textContent = "";
@@ -557,7 +561,7 @@ export function showInspector({
       if (form.inert || !result || result.blockers.length || !profileReady(profile)) return;
       const signal = controller.signal;
       try {
-        if (result.pairingWarning && !confirm(result.pairingWarning + "\n已核对受试者及采集编号，确认仍要导入？")) return;
+        if (result.pairingWarning && !confirm(localized(result.pairingWarning + "\n已核对受试者及采集编号，确认仍要导入？"))) return;
         const input = confirmProfile({...result},profile);
         if (result.pairingWarning) input.pairingConfirmed = true;
         form.inert = true;

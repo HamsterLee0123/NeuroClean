@@ -1,3 +1,4 @@
+import { setupLanguage, localized } from "./i18n.js";
 import { correctDrift, driftOptions, trend } from "./drift.js";
 import {reviewSpatial, laneOf, labelOf, ocularText, showEvidence} from "./spatial.js";
 import { setupPython } from "./python-ui.js";
@@ -583,7 +584,7 @@ function showDriftStats() {
 
 async function changeDrift(selection) {
   if (busy || selection === (record.drift?.mode ?? "off")) return;
-  if (clean && !confirm("更改基线将清除当前去噪结果并重新检测。继续吗？")) return;
+  if (clean && !confirm(localized("更改基线将清除当前去噪结果并重新检测。继续吗？"))) return;
   const job = new AbortController();
   activeJob = job;
   pause();
@@ -1165,7 +1166,7 @@ async function renderHistory() {
       ? list
           .map(
             (e, i) =>
-              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b>${html(e.name)}</b><small>${e.drift ? html(e.drift)+" → " : ""}${html(methodName(e.config))} · 强度 ${e.config.strength === "adaptive" ? "自适应" : html(e.config.strength)+"%"} · ${e.channelCount} 通道</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
+              `<div class="history-row"><i>${icon("file-wave")}</i><div class="history-copy"><b translate="no">${html(e.name)}</b><small>${e.drift ? html(e.drift)+" → " : ""}${html(methodName(e.config))} · 强度 ${e.config.strength === "adaptive" ? "自适应" : html(e.config.strength)+"%"} · ${e.channelCount} 路</small></div><time>${html(new Date(e.time).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time><button class="outline-btn" data-restore="${i}">查看结果</button></div>`,
           )
           .join("")
       : `<div class="empty-state">尚无处理记录。运行一次去噪后，结果会保存在这里。</div>`;
@@ -1712,3 +1713,5 @@ new ResizeObserver(draw).observe($("raw-plot"));
 new ResizeObserver(draw).observe($("clean-plot"));
 loadRecord(record);
 navigate(location.hash.slice(1));
+
+setupLanguage(draw);
