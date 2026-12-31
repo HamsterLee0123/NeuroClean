@@ -130,7 +130,8 @@ export async function readText(file, options) {
         const type = exg ? "EEG" : inferType(name);
         names.push(name);
         types.push(open && !exg && type === "EEG" ? "AUX" : type);
-        units.push(m ? unitName(m[1]) : exg ? "μV" : "");
+        const respUnit = type === "RESP" && label.match(/\[([^\]]+)\]$/);
+        units.push(m ? unitName(m[1]) : exg ? "μV" : respUnit ? respUnit[1].trim() : "");
       }
       manualRate = !timed && !rate;
       if (manualRate && !Number(options.fs))

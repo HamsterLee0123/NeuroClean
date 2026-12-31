@@ -1,4 +1,4 @@
-import { allocate, addEvent, limits } from "./quality.js";
+import { allocate, addEvent, limits, inferType } from "./quality.js";
 import { companion } from "./biomedical.js";
 
 // MAT level 5. Numeric arrays are views until the selected signal is copied.
@@ -195,14 +195,14 @@ export async function readMAT(file, files) {
     names.push(String(loc[i]?.labels ?? labels[i] ?? "Ch" + (i + 1)));
     const kind = String(loc[i]?.type || "").toUpperCase();
     types.push(
-      ["EOG", "ECG", "EMG", "STIM", "AUX"].includes(kind) ? kind : null,
+      ["EOG", "ECG", "EMG", "RESP", "STIM", "AUX"].includes(kind) ? kind : null,
     );
     units.push(
       loc[i]?.units ||
         loc[i]?.unit ||
         (Array.isArray(e.units) ? e.units[i] : e.units) ||
         e.unit ||
-        (eeglab ? "μV" : ""),
+        (eeglab && (types[i] || inferType(names[i])) !== "RESP" ? "μV" : ""),
     );
   }
   if (typeof data === "string") {

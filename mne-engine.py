@@ -12,6 +12,7 @@ from pathlib import Path
 import mne
 import numpy as np
 from mne.preprocessing import ICA
+from mne.io.constants import FIFF
 from mne.time_frequency import tfr_array_morlet
 from sklearn.exceptions import ConvergenceWarning
 
@@ -33,6 +34,8 @@ def detect_aux(raw):
             types[name] = "eog"
         elif re.search("ECG|EKG", label):
             types[name] = "ecg"
+        elif re.match(r"^(?:RESP(?:IRATION|IRATORY)?|BREATH(?:ING)?)(?![A-Z])|^呼吸", label):
+            types[name] = "resp"
         elif "EMG" in label:
             types[name] = "emg"
         elif re.match(r"^(STI[M]?|TRIG(?:GER)?|STATUS|MARKER|EVENT)(?:$|[ _0-9-])", label):
@@ -49,8 +52,14 @@ def apply_profile(raw, profile):
         return
     if [r["name"] for r in profile] != raw.ch_names:
         raise ValueError("通道名称或顺序与配置不一致，请重新确认。")
-    raw.set_channel_types({r["name"]: "misc" if r["type"] == "AUX" else r["type"].lower()
-                           for r in profile})
+    # Reapplying an unchanged type would reset a non-voltage RESP unit to volts.
+    changes = {}
+    for r, current_type in zip(profile, raw.get_channel_types()):
+        target = "misc" if r["type"] == "AUX" else r["type"].lower()
+        if target != current_type:
+            changes[r["name"]] = target
+    if changes:
+        raw.set_channel_types(changes)
     raw.info["bads"] = list(dict.fromkeys(raw.info["bads"] + [r["name"] for r in profile if r["bad"]]))
 
 
@@ -503,16 +512,19 @@ def brainvision(p):
 def from_workspace(p, channels):
     types = ["misc" if t == "AUX" else t.lower() for t in p["types"]]
     data = np.empty((len(types), len(channels[0])))
+    info = mne.create_info(p["names"], p["fs"], types)
     units = p.get("units")
     for i, row in enumerate(channels):
         data[i] = row
-        voltage = units[i] == "μV" if units else types[i] not in ("misc", "stim")
+        voltage = units[i] == "μV" if units else types[i] not in ("misc", "stim", "resp")
         if voltage:
             data[i] *= 1e-6
+        elif types[i] == "resp":
+            info["chs"][i]["unit"] = FIFF.FIFF_UNIT_NONE
     fs = p["fs"]
     # Other formats may use absolute timestamps rather than file offsets.
     first = round(p.get("origin", 0) * fs) if p.get("format") == "BrainVision" else 0
-    raw = mne.io.RawArray(data, mne.create_info(p["names"], fs, types), first_samp=first)
+    raw = mne.io.RawArray(data, info, first_samp=first)
     events = p["events"]
     labels = []
     for e in events:

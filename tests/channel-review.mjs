@@ -109,3 +109,23 @@ Ch1=Fp1,,1,µV`,
   assert.deepEqual((await read("old.eeg")).names, ["Fp1"]);
   await assert.rejects(read("other.eeg"), /不同的 EEG/);
 });
+
+test("RESP is a selectable, preserved sensor with per-channel units", async () => {
+  for (const label of ["RESP", "resp1", "Respiration", "EEG Resp Belt", "Breathing", "呼吸带"])
+    assert.equal(inferType(label), "RESP");
+  assert.notEqual(inferType("Response"), "RESP");
+  const csv = "Fp1,RESP [L/s],呼吸,Resp2 [mV],AUX1\n" + "1,37,2,0.5,8\n".repeat(400);
+  const file = new File([csv], "resp.csv");
+  const d = await readRecording([file], {fs:200,unit:"mV"});
+  assert.deepEqual(d.types, ["EEG","RESP","RESP","RESP","AUX"]);
+  assert.deepEqual(d.units, ["μV","L/s","原值","μV","原值"]);
+  assert.deepEqual(d.channels.map(x=>x[0]), [1000,37,2,500,8]);
+  assert.deepEqual(d.blockers, []);
+  const rows = suggestions(d);
+  setType(rows[4],"RESP");
+  const mapped = await readRecording([file], {fs:200,unit:"mV",types:rows.map(r=>r.type)});
+  confirmProfile(mapped, restoreProfile(JSON.stringify(rows),d.names));
+  assert.equal(mapped.types[4],"RESP");
+  const {clean} = await processRecord({record:mapped,config:{mode:"bandpass",strength:100}},()=>{});
+  assert.deepEqual(clean.slice(1),d.channels.slice(1));
+});

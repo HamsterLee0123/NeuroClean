@@ -7,7 +7,7 @@ export const limits = {
   samples: 4000000,
   events: 100000,
 };
-export const kinds = ["EEG", "EOG", "ECG", "EMG", "STIM", "AUX"];
+export const kinds = ["EEG", "EOG", "ECG", "EMG", "RESP", "STIM", "AUX"];
 export function inferType(label) {
   const n = label
     .trim()
@@ -20,11 +20,12 @@ export function inferType(label) {
   )
     return "STIM";
   if (/EOG|^EYE/.test(n)) return "EOG";
+  if (/^(?:RESP(?:IRATION|IRATORY)?|BREATH(?:ING)?)(?![A-Z])|^呼吸/.test(n)) return "RESP";
   if (/PPG|PULSE|BPM|HEART[ _-]*(?:RATE|BEAT)|^HEART$|(?:^|[ _-])HR(?:$|[ _0-9-])|心率|脉搏|心跳/.test(n)) return "AUX";
   if (/ECG|EKG|心电/.test(n)) return "ECG";
   if (/EMG/.test(n)) return "EMG";
   if (
-    /^(AUX|EXG|ACC|GYRO|GSR|RESP|TEMP|SPO2|BIP|MISC|SYNC|PHOTO|DC\d|EDA|IBI|BATTERY|SAMPLE INDEX|COUNTER|REF|GND)/.test(
+    /^(AUX|EXG|ACC|GYRO|GSR|TEMP|SPO2|BIP|MISC|SYNC|PHOTO|DC\d|EDA|IBI|BATTERY|SAMPLE INDEX|COUNTER|REF|GND)/.test(
       n,
     )
   )
@@ -253,13 +254,14 @@ export function inspect(d, options = {}) {
   const qc = channels.map((x, i) => {
     const type = types[i],
       raw = rawUnits[i] ?? "";
+    const requiresVoltage = !["STIM", "AUX", "RESP"].includes(type);
     let u = unitName(raw);
-    if (!u && !raw && !["STIM", "AUX"].includes(type))
+    if (!u && !raw && requiresVoltage)
       u = unitName(options.unit);
     if (type === "STIM") u = "";
     if (d.labels?.[i] && type !== "STIM")
       blockers.push(names[i] + " 含文本事件，须保留为 STIM。");
-    if (!u && !["STIM", "AUX"].includes(type)) {
+    if (!u && requiresVoltage) {
       if (raw)
         blockers.push(
           names[i] +
@@ -299,7 +301,7 @@ export function inspect(d, options = {}) {
     try {
       if (type === "EEG" && u) return eegQuality(x, fs, d.rails?.[i], d.railBlocks?.[i]);
       const q = quality(x, fs, d.rails?.[i], d.railBlocks?.[i]);
-      if (type === "AUX" || type === "STIM") delete q.localQC;
+      if (!requiresVoltage) delete q.localQC;
       q.flags = [];
       q.lines = [];
       return q;

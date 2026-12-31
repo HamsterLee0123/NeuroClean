@@ -257,3 +257,17 @@ execute("exclude", dict(cfg, exclude=[0]))
 y = execute.__globals__["current"].get_data(reject_by_annotation="omit")[:3]
 np.testing.assert_allclose(1 - y.var(axis=1).sum()/x.var(axis=1).sum(), result["evidence"]["variance"][0])
 print("ICA evidence, reference availability and removal preview passed")
+
+# Respiration sensors can be voltage leads or unscaled transducer samples.
+resp = dict(names=["Cz", "Resp belt", "Flow"], fs=fs, events=[],
+            types=["EEG", "RESP", "RESP"], units=["μV", "μV", "L/s"])
+resp["profile"] = [dict(name=n, type=t, bad=False) for n,t in zip(resp["names"],resp["types"])]
+execute("copy", resp, np.tile([[10.], [30.], [37.]], (1,400)))
+with TemporaryDirectory() as tmp:
+    path = Path(tmp) / "resp_raw.fif"
+    execute.__globals__["source"].save(path)
+    raw = mne.io.read_raw_fif(path)
+    assert raw.get_channel_types() == ["eeg", "resp", "resp"]
+    np.testing.assert_allclose(raw.get_data()[:,0], [10e-6,30e-6,37])
+    assert raw.info["chs"][2]["unit"] == engine["FIFF"].FIFF_UNIT_NONE
+print("RESP channel and unit checks passed")

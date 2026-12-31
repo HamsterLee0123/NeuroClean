@@ -229,7 +229,7 @@ export function showInspector({
       "</span></div>" +
       '<details class="qc-details"><summary>单位与检查说明</summary><p>' +
       html(d.notes.join(" ")) +
-      " 载入前请核对通道类型。电压统一为 μV，保留原采样率和参考方式。波形中的橙色虚线代表事件起点。触发码与辅助通道不参与去噪。借鉴 PyLossless [2]，每 2 秒检查一次窗内标准差（>50 μV），末尾不足一窗略过。JSON 保留超限窗口相对起点。全段振幅仅作提示，保留全部导联。智能清洗另按约半秒窗口检查平直、极值平台与峰峰值，核对结果见报告 localQC。" +
+      " 载入前请核对通道类型。电压统一为 μV，保留原采样率和参考方式。波形中的橙色虚线代表事件起点。呼吸、触发码与辅助通道不参与去噪。借鉴 PyLossless [2]，每 2 秒检查一次窗内标准差（>50 μV），末尾不足一窗略过。JSON 保留超限窗口相对起点。全段振幅仅作提示，保留全部导联。智能清洗另按约半秒窗口检查平直、极值平台与峰峰值，核对结果见报告 localQC。" +
       (n < d.fs
         ? "不足 1 秒，未检查工频。"
         : "工频检查最多抽取 16 个 1 秒窗口。") +
@@ -249,7 +249,7 @@ export function showInspector({
       $("qc-table").insertAdjacentHTML("beforebegin", `<div class="channel-review">
         <strong>通道确认 · ${pending ? pending+" 路待确认" : "类型已齐"} · 坏道 ${profile.filter(r=>r.bad).length} · 参考候选 ${profile.filter(r=>r.ref).length}</strong>
         ${editing && pending ? `<label><input type="checkbox" id="only-pending" ${pendingOnly?"checked":""}>仅待确认</label>
-        <select id="batch-type" aria-label="批量设置全部待确认通道"><option value="">全部待确认设为…</option>${kinds.map(t=>"<option>"+t+"</option>").join("")}</select>` : ""}
+        <select id="batch-type" aria-label="批量设置全部待确认通道"><option value="">全部待确认设为…</option>${kinds.map(t=>'<option value="'+t+'">'+kindLabel(t)+"</option>").join("")}</select>` : ""}
         ${editing?'<button id="read-profile" class="text-btn" type="button">载入模板</button><input type="file" id="profile-file" accept=".json" hidden>':""}
         <button id="save-profile" class="text-btn" type="button" ${profileReady(profile)?"":"disabled"}>保存模板</button>
         <small>按接线核对，点击名称预览。信号提示取前 20 秒，仅供参考。坏道保留原值，不参与处理。参考勾选仅供 MNE 选择平均参考时使用。${python && d.segment?"这里只检查所选段，MNE 读取整份文件。":""}</small>
@@ -328,10 +328,10 @@ export function showInspector({
               kinds
                 .map(
                   (k) =>
-                    "<option " +
+                    '<option value="' + k + '" ' +
                     (k === kind ? "selected" : "") +
                     ">" +
-                    k +
+                    kindLabel(k) +
                     "</option>",
                 )
                 .join("") +
@@ -610,4 +610,8 @@ export function showInspector({
       );
     };
   }
+}
+
+function kindLabel(kind) {
+  return kind === "RESP" ? "RESP（呼吸）" : kind;
 }

@@ -56,6 +56,7 @@ export async function readFIF(file) {
           302: "EMG",
           402: "ECG",
           502: "AUX",
+          602: "RESP",
         }[k];
         if (!role)
           throw Error(
@@ -291,11 +292,8 @@ export async function readXDF(file) {
       name = field(d, "label") || "Ch" + (i + 1);
     names.push(name);
     units.push(field(d, "unit"));
-    types.push(
-      inferType(field(d, "type") || name) === "EEG"
-        ? inferType(name)
-        : inferType(field(d, "type")),
-    );
+    const type = inferType(field(d, "type") || "");
+    types.push(type === "EEG" ? inferType(name) : type);
   }
   const notes = [
     "按标称频率读取，不做时钟漂移拟合。标记按各流时钟偏移中位数对齐，请核对同步。",
