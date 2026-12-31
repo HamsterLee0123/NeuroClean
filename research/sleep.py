@@ -10,7 +10,7 @@ from scipy.signal import welch
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
 from sklearn.model_selection import GroupKFold
-from train import Denoiser, SEED, torch, baseline
+SEED = 4821
 
 STAGES = ['W','N1','N2','N3','REM']
 
@@ -26,6 +26,7 @@ def weights_path(kind):
 
 
 def network(kind):
+    from train import Denoiser, torch
     from upgrade import Mask
     key = kind.removeprefix('syn_').removeprefix('real_')
     model = Mask() if key == "mlp" else Denoiser(key)
@@ -50,14 +51,15 @@ def network(kind):
     return model.eval()
 
 
-@torch.no_grad()
 def denoise(x, model):
+    import torch
     # Reflect at each 30 s epoch boundary; 50% overlap with periodic Hann.
     blocks = torch.from_numpy(np.pad(x, ((0,0),(100,100)),mode='reflect')).unfold(1,200,100)
     flat = blocks.reshape(-1,200)
     scale = flat.std(1, correction=0, keepdim=True)
     z = (flat-flat.mean(1,True))/scale.clamp_min(1e-9)
-    residual = torch.cat([v-model(v) for v in z.split(256)])*scale
+    with torch.no_grad():
+        residual = torch.cat([v-model(v) for v in z.split(256)])*scale
     r = residual.view_as(blocks)*torch.hann_window(200)
     return x-(r[:,:-1,100:]+r[:,1:,:100]).reshape(x.shape).numpy()
 
@@ -107,6 +109,7 @@ if __name__ == '__main__':
     kinds = ["T", "F"] if lab else ["cnn", "unet"]
     upgrade = "--upgrade" in sys.argv[2:]
     if upgrade:
+        from train import baseline
         kinds = ["mlp", "syn_mlp", "syn_T", "syn_F", "bandpass", "neural"]
     real = "--real" in sys.argv[2:]
     if real:

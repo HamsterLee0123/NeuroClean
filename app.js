@@ -35,7 +35,7 @@ function methodName(config) {
   if (config.mode === "auto" && !config.branch) return "智能清洗 · 实验性";
   if (config.mode === "auto") return config.branch === "NC-auto-Mix"
     ? "Mix 眼电清洗（实验性）" : "NC-auto-2.4 · Real-F 历史结果";
-  if (config.mode === "eog") return "多通道 EOG 回归";
+  if (config.mode === "eog") return config.byEvent ? "眨眼事件 EOG 回归" : "多通道 EOG 回归";
   if (config.mode === "ica")
     return (
       (config.mne ? "ICA · MNE " + config.mne : "浏览器 FastICA") +
@@ -85,7 +85,10 @@ function settings() {
     strength: mode === "auto" ? "adaptive" : Number($("strength").value),
   };
   if (mode === "auto") config.branch = "NC-auto-Mix";
-  if (mode === "eog") config.strength = 100;
+  if (mode === "eog") {
+    config.strength = 100;
+    config.byEvent = $("eog-fit").value === "events";
+  }
   if (mode === "ica") config.fullRank = $("ica-size").value === "full";
   if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
   if (config.mode === "targeted") {
@@ -626,7 +629,7 @@ function redrawConfig() {
   $("target-list").hidden = $("target-legend").hidden = mode === "ecg";
   $("mains-option").hidden = !config.targets?.includes("mains");
   $("ecg-option").hidden = $("ecg-model").hidden = mode !== "ecg";
-  $("ica-size").disabled = busy;
+  $("eog-fit").disabled = $("ica-size").disabled = busy;
   $("lag-hint").hidden = !config.lagged;
   const lags = metrics?.lags;
   $("lag-results").hidden = !lags || !config.lagged || applied?.ecgChannel !== config.ecgChannel;
@@ -653,11 +656,17 @@ function redrawConfig() {
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !clean;
   $("audit").disabled = busy;
-  $("eog-guide").hidden = mode !== "eog";
+  $("eog-mode").hidden = $("eog-guide").hidden = mode !== "eog";
   if (mode === "eog") {
-    const refs = record.names.filter((_,i) => record.types[i] === "EOG");
-    $("eog-guide").textContent = problem || "全段联合回归 · " + refs.join("、") +
-      "。仅修改 EEG，可能同时移除与眼动同步的脑活动。";
+    const r = metrics?.eogRegression;
+    const guide = config.byEvent
+      ? "优先用垂直 EOG。至少 3 次可靠眨眼，前半拟合，后半验证。仅处理事件前后各 0.5 秒。"
+      : "全段联合回归，排除平直、削顶、大振幅或冗余的参考。";
+    const fitted = r?.byEvent === config.byEvent
+      ? " 已用 " + r.references.join("、") + (r.byEvent ? "，拟合 " + r.train.length + " 次，留出 " + r.test.length + " 次" : "") +
+        "。" + (r.skipped?.length ? "拟合窗质检未通过，跳过 "+r.skipped.length+" 路 EEG。" : "") +
+        r.excluded.map(e=>e.name+" "+e.reason+"。").join("") : "";
+    $("eog-guide").textContent = problem || guide + "仅修改 EEG，可能同时移除与眼动同步的脑活动。" + fitted;
   }
   $("ica-guide").hidden = !ica;
   $("ica-limit").textContent = ica ? problem : "";
@@ -912,6 +921,7 @@ function loadRecord(next, result = null, baselineChange = false) {
   const namedECG = record.names[record.types.indexOf("ECG")];
   $("ecg-channel").value = namedECG ?? "";
   $("ecg-method").value = applied?.lagged ? "lag" : "sync";
+  $("eog-fit").value = applied?.byEvent ? "events" : "all";
   $("ica-size").value = applied?.fullRank ? "full" : "quick";
   if (applied?.mode === "targeted") {
     setTargets(applied.targets);
@@ -965,7 +975,7 @@ function setProcessing(value) {
   redrawConfig();
 }
 function createWorker() {
-  return new Worker(new URL("./worker.js?v=5", import.meta.url), {
+  return new Worker(new URL("./worker.js?v=6", import.meta.url), {
     type: "module",
     credentials: "same-origin",
   });
@@ -1504,7 +1514,7 @@ function showLab(example, focus, route) {
     route === "conflict" ? conflictRecord : example ? blinkDemo : record,
     example ? 0 : channel,
     example ? 0 : focus ? focus.peak - 4 : offset,
-    { html, dialog, download, focus, shared: example ? null : syncReview,
+    { html, dialog, download, focus, createWorker, shared: example ? null : syncReview,
       icaOutput: !example && applied?.mode === "ica" ? clean : null },
   );
 }
@@ -1569,10 +1579,11 @@ $("expert-tools").ontoggle = () => {
   }
 };
 $("check-leads").onclick = () => $("inspect").click();
-$("ica-size").onchange = $("target-options").onchange = redrawConfig;
+$("eog-fit").onchange = $("ica-size").onchange = $("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
 $("reset").onclick = () => {
   $("strength").value = 85;
+  $("eog-fit").value = "all";
   $("ica-size").value = "quick";
   $("ecg-method").value = "sync";
   mode = "auto";

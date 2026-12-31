@@ -1,10 +1,13 @@
+import { runBlinkStudy } from "./blink-study.js";
+import { tryWorker } from "./engine.js";
+import { labels } from "./audit.js";
 import { fitEOG } from "./eog-regression.js";
 import { eye2Preview } from "./eye2-view.js";
 import { eyePreview } from "./eye-view.js";
 import { mix } from "./model/mix.js";
 import { curves } from "./model/mix-curves.js";
 import { reviewSpatial, showEvidence, ocularText, muscleText } from "./spatial.js";
-import { jointEvidence, correlation, referenceLead, trace } from "./joint.js";
+import { jointEvidence, correlation, trace } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
@@ -31,7 +34,7 @@ const reviews = new WeakMap();
 const localServer =
   ["localhost", "127.0.0.1"].includes(location.hostname) &&
   location.protocol === "http:";
-let session;
+let session, studyController;
 async function localPreprocess(body) {
   const r = await fetch("/api/preprocess", {
     method: "POST",
@@ -214,12 +217,49 @@ function scatter(stats) {
   return svg + "</svg>";
 }
 
+function blinkTable(study, html) {
+  const { regression:r, methods, fs, reference, independent, test, funnel } = study;
+  const names = {raw:"原始输入",BP:"带通",ICA:"ICA",EOG:"EOG 回归","NC-auto-Mix":"智能 Mix"};
+  const keys = Object.keys(bands);
+  const rows = Object.entries(methods).map(([name,m]) => {
+    const label = "<th>" + (names[name] ?? name) + "</th>";
+    if (!m) {
+      const why = name === "ICA" ? "未确认 ICA 输出" : name === "EOG" ?
+        (r.rank ? "拟合窗内本路 EEG 质检未通过" : "可靠眨眼不足 3 次或无可用参考") : study.skipped.join("、");
+      return "<tr>" + label + '<td colspan="9">' + html(why) + "</td></tr>";
+    }
+    const values = [m.lockedUv,m.absR,m.peakToPeak,...keys.map(k=>m.db?.[k])];
+    const ranges = m.ranges.slice(0,8).map(([a,b]) => fmt(a/fs,3)+"–"+fmt(b/fs,3)+" s");
+    const coverage = fmt(100*m.coverage,3) + "%";
+    const edits = m.changed ? "<details><summary>"+coverage+" · "+m.ranges.length+" 段</summary>" +
+      (test.length ? "验证窗改动 "+m.changedEvents+"/"+test.length+"<br>" : "") +
+      ranges.join("<br>") + (m.ranges.length > 8 ? "<br>完整范围见 JSON" : "") + "</details>" : "未修改";
+    return "<tr>"+label+values.map((v,i)=>"<td>"+fmt(v,i===1?3:2)+"</td>").join("")+"<td>"+edits+"</td></tr>";
+  }).join("");
+  const reason = Object.entries(funnel.decisions).map(([k,n]) => (labels[k] ?? k)+" "+n).join(" · ");
+  const excluded = r.excluded.map(e=>e.name+" "+e.reason).join("、");
+  const info = [
+    r.rank ? r.references.join("、")+" 拟合 "+r.train.length+" 次" : "未拟合回归",
+    "本路验证 "+test.length+" 次",
+    reference ? (independent ? "留出参考 " : "同源参考 ")+reference : "无合格评价参考",
+    test.length && methods["NC-auto-Mix"] && "智能 Mix 改动 "+methods["NC-auto-Mix"].changedEvents+"/"+test.length+" 个验证窗",
+    excluded && "排除 "+excluded,
+    r.blocked?.length && "屏蔽 "+r.blocked.length+" 段参考异常",
+  ].filter(Boolean).join(" · ");
+  return "<p>"+html(info)+"</p>" +
+    '<div class="lab-overflow"><table><thead><tr><th>方法</th><th>锁时峰 μV</th><th>EOG |r|</th><th>峰峰 μV</th><th>' +
+    keys.join("</th><th>") + "</th><th>整段实际修改</th></tr></thead><tbody>"+rows+"</tbody></table></div>" +
+    "<small>锁时峰取验证窗前 200 ms 校正基线后的平均波形在 ±250 ms 内的绝对峰。峰峰值与 5 Hz 低通 |r| 按事件平均，各频带为相对输入的功率变化（dB）。相关下降不能证明去噪有效或神经活动保真。缺失值记作 —。</small>" +
+    "<small>范围相对本段起点，JSON 保存全部采样点区间，左闭右开。智能 Mix 全导联统计 · "+html(reason || "无候选事件")+"</small>";
+}
+
 export function openLab(
   record,
   channel,
   offset,
-  { html, dialog, download, shared, icaOutput, focus: initialFocus },
+  { html, dialog, download, shared, createWorker, icaOutput, focus: initialFocus },
 ) {
+  studyController?.abort();
   let regression;
   const key = (session = {}),
     fs = record.fs,
@@ -270,6 +310,7 @@ export function openLab(
   }
   setStart(offset);
   function invalidate() {
+    studyController?.abort();
     runId++;
     answerId++;
     el("results").hidden = true;
@@ -293,6 +334,7 @@ export function openLab(
     };
   el("run").onclick = () => run();
   async function run(focus = null) {
+    studyController?.abort();
     const id = ++runId;
     answerId++;
     el("results").hidden = true;
@@ -386,7 +428,7 @@ export function openLab(
       if (!inject) {
         regression ??= fitEOG(record);
         const window100 = x => resample(x.subarray(first, first+n),fs);
-        const refIndex = referenceLead(record, "EOG", start, start+8);
+        const refIndex = regression.primary;
         if (refIndex >= 0) eog = trace(window100(record.channels[refIndex]),100,"blink");
         outputs.unshift(waves[0]);
         names.unshift("输入");
@@ -417,6 +459,37 @@ export function openLab(
             return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
           }).join("") + "</tr>";
         }).join("") + "</tbody></table>";
+      let study;
+      el("blink-study").hidden = inject;
+      el("blink-results").replaceChildren();
+      el("blink-status").textContent = "";
+      el("blink-run").disabled = false;
+      el("blink-run").onclick = async () => {
+        studyController = new AbortController();
+        const { signal } = studyController;
+        const stale = () => signal.aborted || session !== key || runId !== id;
+        const status = el("blink-status");
+        el("blink-run").disabled = true;
+        const progress = p => {
+          if (!stale()) status.textContent = p < 1 ? "智能 Mix · "+Math.round(100*p)+"%" : "正在计算留出指标…";
+        };
+        progress(0);
+        try {
+          const { byLead, events, warnings } = shared;
+          const input = { record:{...record,beforeECG:undefined,beforeDrift:undefined},
+            scan:{byLead,events,warnings},ch,ica:icaOutput?.[ch] };
+          const response = await tryWorker(createWorker,{study:input},signal,progress);
+          if (stale()) return;
+          study = response ?? await runBlinkStudy(input,progress);
+          if (stale()) return;
+          el("blink-results").innerHTML = blinkTable(study,html);
+          status.textContent = study.test.length ? "" : "没有合格验证窗，仅报告整段修改范围。";
+        } catch (error) {
+          if (!stale()) status.textContent = error.message;
+        } finally {
+          if (!stale()) el("blink-run").disabled = false;
+        }
+      };
       // This arm uses the synchronized native recording, never the injected pulse.
       document.getElementById("eye-range").hidden=inject;
       document.getElementById("eye-live").hidden=inject;
@@ -941,6 +1014,7 @@ export function openLab(
           selective: selective.report,
           eogRegressionRefs: regressed && regression.indices.map(i => record.names[i]),
           confirmedICA: !!confirmed,
+          blinkValidation: study,
           experimentalEye: eyeReport,
           experimentalEye2: eye2Report,
           channelQuality: record.qc?.[ch] ?? null,
@@ -1012,6 +1086,7 @@ export function openLab(
             base +
             "的频带功率变化（dB）</h2>" +
             matrix(stats) +
+            (study ? "<h2>眨眼留出验证 · 整段记录</h2>" + blinkTable(study,html) : "") +
             "<h2>候选峰频 · Hz</h2>" + peakTable(stats) + "<p>" + peakNote + "</p>" +
             '<div style="max-width:500px">' +
             scatter(stats) +

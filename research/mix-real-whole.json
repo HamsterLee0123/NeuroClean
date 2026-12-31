@@ -1,0 +1,701 @@
+[
+  {
+    "subject": 1008,
+    "excluded": [
+      1
+    ],
+    "rank": 29,
+    "iterations": 47,
+    "leads": [
+      {
+        "channel": "FP1",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "Mix-F": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "NC-auto-Mix": {
+            "changed": 0,
+            "coverage": 0
+          }
+        }
+      },
+      {
+        "channel": "FP2",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "Mix-F": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "NC-auto-Mix": {
+            "changed": 0,
+            "coverage": 0
+          }
+        }
+      }
+    ],
+    "funnel": {
+      "outcomes": {
+        "unchanged": 1160,
+        "modifiedUncertain": 21,
+        "referenceImproved": 0,
+        "riskRollback": 0
+      },
+      "eeg": 29,
+      "skipped": 0,
+      "noMarks": 0,
+      "decisions": {
+        "mixEyeOnly": 162,
+        "unresolvedHigh": 970,
+        "mixBoundary": 20,
+        "apply": 21,
+        "rhythm": 7,
+        "mixed": 1
+      },
+      "trials": 21,
+      "failedChecks": {},
+      "changedFraction": 0.0045797413793103444
+    }
+  },
+  {
+    "subject": 1009,
+    "excluded": [
+      0
+    ],
+    "rank": 29,
+    "iterations": 48,
+    "leads": [
+      {
+        "channel": "FP1",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "Mix-F": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "NC-auto-Mix": {
+            "changed": 134,
+            "coverage": 0.0041875
+          }
+        }
+      },
+      {
+        "channel": "FP2",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "Mix-F": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "NC-auto-Mix": {
+            "changed": 134,
+            "coverage": 0.0041875
+          }
+        }
+      }
+    ],
+    "funnel": {
+      "outcomes": {
+        "unchanged": 1773,
+        "modifiedUncertain": 72,
+        "referenceImproved": 0,
+        "riskRollback": 9
+      },
+      "eeg": 29,
+      "skipped": 0,
+      "noMarks": 0,
+      "decisions": {
+        "apply": 72,
+        "rhythm": 871,
+        "mixEyeOnly": 103,
+        "mixed": 44,
+        "unresolvedHigh": 723,
+        "mixBoundary": 29,
+        "rollback": 9,
+        "localQC": 2,
+        "persistent": 1
+      },
+      "trials": 81,
+      "failedChecks": {
+        "morphology": 5,
+        "spatial": 3,
+        "localAlpha": 8,
+        "reference": 6,
+        "localSigma": 5,
+        "neighbor": 1
+      },
+      "changedFraction": 0.01569719827586207
+    }
+  },
+  {
+    "subject": 1010,
+    "excluded": [
+      1
+    ],
+    "rank": 29,
+    "iterations": 85,
+    "leads": [
+      {
+        "channel": "FP1",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 31997,
+            "coverage": 0.99990625
+          },
+          "Mix-F": {
+            "changed": 31996,
+            "coverage": 0.999875
+          },
+          "NC-auto-Mix": {
+            "changed": 154,
+            "coverage": 0.0048125
+          }
+        }
+      },
+      {
+        "channel": "FP2",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "Mix-F": {
+            "changed": 31994,
+            "coverage": 0.9998125
+          },
+          "NC-auto-Mix": {
+            "changed": 283,
+            "coverage": 0.00884375
+          }
+        }
+      }
+    ],
+    "funnel": {
+      "outcomes": {
+        "unchanged": 782,
+        "modifiedUncertain": 84,
+        "referenceImproved": 0,
+        "riskRollback": 4
+      },
+      "eeg": 29,
+      "skipped": 0,
+      "noMarks": 0,
+      "decisions": {
+        "mixEyeOnly": 144,
+        "apply": 84,
+        "unresolvedHigh": 612,
+        "mixed": 6,
+        "persistent": 1,
+        "rollback": 4,
+        "mixBoundary": 13,
+        "rhythm": 6
+      },
+      "trials": 88,
+      "failedChecks": {
+        "reference": 1,
+        "Delta": 3,
+        "morphology": 1,
+        "localAlpha": 1
+      },
+      "changedFraction": 0.012921336206896552
+    }
+  },
+  {
+    "subject": 1011,
+    "excluded": [
+      1,
+      3
+    ],
+    "rank": 29,
+    "iterations": 77,
+    "leads": [
+      {
+        "channel": "FP1",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "Mix-F": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "NC-auto-Mix": {
+            "changed": 0,
+            "coverage": 0
+          }
+        }
+      },
+      {
+        "channel": "FP2",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "局部大振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "Mix-F": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "NC-auto-Mix": {
+            "changed": 0,
+            "coverage": 0
+          }
+        }
+      }
+    ],
+    "funnel": {
+      "outcomes": {
+        "unchanged": 1276,
+        "modifiedUncertain": 13,
+        "referenceImproved": 0,
+        "riskRollback": 2
+      },
+      "eeg": 29,
+      "skipped": 0,
+      "noMarks": 0,
+      "decisions": {
+        "unresolvedHigh": 1224,
+        "mixEyeOnly": 14,
+        "mixed": 1,
+        "apply": 13,
+        "localQC": 7,
+        "rollback": 2,
+        "mixBoundary": 14,
+        "unsupported": 2,
+        "protectedPeak": 5,
+        "rhythm": 9
+      },
+      "trials": 15,
+      "failedChecks": {
+        "eog": 1,
+        "Delta": 1,
+        "spatial": 2,
+        "reference": 1
+      },
+      "changedFraction": 0.00390625
+    }
+  },
+  {
+    "subject": 1013,
+    "excluded": [
+      0
+    ],
+    "rank": 12,
+    "iterations": 19,
+    "leads": [
+      {
+        "channel": "FP1",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "异常振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "Mix-F": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "NC-auto-Mix": {
+            "changed": 1533,
+            "coverage": 0.04790625
+          }
+        }
+      },
+      {
+        "channel": "FP2",
+        "fs": 500,
+        "reference": null,
+        "independent": false,
+        "regression": {
+          "references": [],
+          "rank": 0,
+          "excluded": [
+            {
+              "name": "VEOG L",
+              "reason": "异常振幅"
+            }
+          ],
+          "method": "centered multivariate OLS",
+          "byEvent": true,
+          "samples": 0,
+          "train": [],
+          "test": [],
+          "skipped": []
+        },
+        "test": [],
+        "methods": {
+          "raw": {
+            "changed": 0,
+            "coverage": 0
+          },
+          "BP": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "ICA": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "EOG": null,
+          "Mix-T": {
+            "changed": 31999,
+            "coverage": 0.99996875
+          },
+          "Mix-F": {
+            "changed": 32000,
+            "coverage": 1
+          },
+          "NC-auto-Mix": {
+            "changed": 1333,
+            "coverage": 0.04165625
+          }
+        }
+      }
+    ],
+    "funnel": {
+      "outcomes": {
+        "unchanged": 95,
+        "modifiedUncertain": 292,
+        "referenceImproved": 0,
+        "riskRollback": 163
+      },
+      "eeg": 29,
+      "skipped": 0,
+      "noMarks": 1,
+      "decisions": {
+        "apply": 292,
+        "rollback": 163,
+        "unresolvedHigh": 30,
+        "rhythm": 12,
+        "mixBoundary": 52,
+        "mixEyeOnly": 1
+      },
+      "trials": 455,
+      "failedChecks": {
+        "eog": 96,
+        "localAlpha": 41,
+        "spatial": 138,
+        "neighbor": 56,
+        "Delta": 94,
+        "Theta": 42,
+        "localSigma": 45,
+        "reference": 34,
+        "Alpha": 1,
+        "localBeta": 2,
+        "morphology": 2
+      },
+      "changedFraction": 0.05002370689655172
+    }
+  }
+]

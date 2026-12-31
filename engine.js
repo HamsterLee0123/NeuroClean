@@ -19,8 +19,10 @@ export async function processRecord(
   const started = performance.now();
   const clean = [];
   const lags = [];
-  const eog = config.mode === "eog" ? fitEOG(record) : null;
-  if (eog && !eog.indices.length) throw Error("没有可用的同步 EOG。请检查参考通道类型、平直或缺失数据。");
+  const eog = config.mode === "eog" ? fitEOG(record, config.byEvent) : null;
+  if (eog && !eog.indices.length) throw Error(eog.valid.length
+    ? "可靠且不重叠的眨眼不足 3 次，未拟合。"
+    : "没有可用的同步 EOG。" + eog.report.excluded.map(e=>e.name+" "+e.reason).join("、"));
   const process = eog ? eog.correct :
     config.mode === "targeted"
       ? config.lagged && config.strength > 0
@@ -40,10 +42,7 @@ export async function processRecord(
     onProgress((i + 1) / record.channels.length);
   }
   const metrics = calculateMetrics(record, clean);
-  if (eog) metrics.eogRegression = {
-    references: eog.indices.map(i => record.names[i]), rank: eog.indices.length,
-    method: "centered multivariate OLS", samples: record.channels[0].length,
-  };
+  if (eog) metrics.eogRegression = eog.report;
   if (lags.length) metrics.lags = lags;
   metrics.seconds = (performance.now() - started) / 1000;
   return { clean, metrics };

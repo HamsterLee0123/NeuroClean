@@ -1,8 +1,13 @@
+import { runBlinkStudy } from "./blink-study.js";
 import { fitICA } from "./fastica.js";
 import { processRecord } from "./engine.js";
 
 self.onmessage = async ({ data }) => {
   try {
+    if (data.study) {
+      self.postMessage(await runBlinkStudy(data.study, progress => self.postMessage({ progress })));
+      return;
+    }
     if (data.ica) {
       self.postMessage(
         fitICA(data.ica, (progress) => self.postMessage({ progress })),

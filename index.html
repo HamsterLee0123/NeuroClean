@@ -332,6 +332,12 @@
                 <p id="basic-note"></p>
                 <button id="check-leads" class="text-btn">检查坏导联 ↗</button>
               </div>
+              <label class="target-parameter" id="eog-mode" hidden>回归拟合
+                <select id="eog-fit">
+                  <option value="all">全段多通道</option>
+                  <option value="events">眨眼事件 · 分开拟合与验证</option>
+                </select>
+              </label>
               <p id="eog-guide" role="status" hidden></p>
               <div id="ica-guide" hidden>
                 <strong>浏览器本地计算 · 无需安装</strong>
@@ -886,6 +892,14 @@
             <div class="lab-overflow" id="lab-comparison"></div>
             <small id="lab-eog-note"></small>
             <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的全窗对照仅供研究。工作台仅用 Mix-F 试算有证据支持的局部眼电事件。</small>
+            <section id="lab-blink-study" hidden>
+              <div class="lab-title mix-heading"><h3>眨眼留出验证 · 整段记录</h3>
+                <button class="text-btn" id="lab-blink-run">运行整段验证 ↗</button>
+              </div>
+              <p>用同步 EOG 和额前 EEG 定位事件，后半用于评价。至少 3 个不重叠事件才用前半拟合回归。ICA 使用工作台人工确认的结果。智能 Mix 在本地重跑全部保护检查，不写回工作台。整段带通使用工作台参数，独立于上方 8 秒窗设置。</p>
+              <p role="status" id="lab-blink-status"></p>
+              <div id="lab-blink-results"></div>
+            </section>
             <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
               <div class="gate-options">
                 <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
@@ -902,6 +916,17 @@
             </div>
             <small>圆点标出所选条件。按平均残留匹配时，每种方法统一缩放校正量，满强度仍达不到目标就标为「未达到」。匹配使用测试集均值，仅供事后比较。分片留出无法保证受试者独立。</small>
             <p id="lab-mix-note"></p>
+            <details>
+              <summary>局部眼电注入 · Pareto 曲线与睡眠复核</summary>
+              <p>同一测试池的 128 对片段，仅在中间 1 秒注入眼电。横轴为平均绝对残留投影，纵轴为未注入区域的变化 RMS。黑点表示非支配解，两个指标越低越好。</p>
+              <img src="./assets/mix-pareto.svg" style="width:100%;max-width:900px" alt="眼电残留与未注入区域失真的 Pareto 曲线"/>
+              <p>匹配至 50% 残留时，Mix-T 和 Mix-F 对未注入区域的改动分别为 4.99 和 5.21 μV，未见 Mix-F 优势。此项仅比较单通道方法。</p>
+              <p>在 5 人的多导联记录中注入已知眼电，重采样采用线性延拓。匹配至 75% 残留，Mix-T 和 Mix-F 的区外改动为 2.32 和 2.34 μV。回归未达到目标，ICA 有 1 人未收敛，未纳入五人曲线。</p>
+              <img src="./assets/mix-paired-line.svg" style="width:100%;max-width:900px" alt="多导联配对注入的 Pareto 曲线，线性延拓复核"/>
+              <small>Sleep-EDF 的 500 段复核中，全窗 Mix-T 和 Mix-F 均未检出慢波候选，N3 Delta 分别变化 −9.64 和 −8.78 dB。请勿用全窗模型自动处理睡眠记录。100 Hz 数据未运行智能 Mix。
+                <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix-validation.md" target="_blank" rel="noopener">查看冻结数据、边界效应与局限 ↗</a>
+              </small>
+            </details>
           </article>
           <article class="card lab-scores" id="gate-panel">
             <div class="lab-title">
