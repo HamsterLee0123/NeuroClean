@@ -86,6 +86,24 @@ test("NC-auto-Mix writes only approved ocular residuals from Mix-F on the origin
   assert.equal(log.policy.epoch, 16);
   assert.ok(log.changed > 0 && log.funnel.outcomes.riskRollback > 0);
   const rows = log.groups.flatMap(g => g.rows);
+  const selected = rows.filter(e => e.changed).map(e => e.attempts.find(a => a.strength === e.strength));
+  assert.ok(selected.some(a => a.db.Delta < -3 && Math.abs(a.backgroundDeltaDb) <= 3));
+  assert.ok(selected.some(a => a.rawPeerShift > .25 && a.maxPeerShift <= .25));
+  assert.ok(selected.every(a => a.rhythms.checked === a.rhythms.retained));
+  assert.ok(rows.some(e => e.attempts?.some(a => a.eogAdjusted && a.failed.includes("spatial"))));
+  // Fixed demo, all EEG samples. Known zero injection is independent of
+  // the detected masks. The previous guard left 86.79% pooled projection.
+  let dot = 0, power = 0;
+  for (const [ch, x] of record.channels.entries()) {
+    if (record.types[ch] !== "EEG") continue;
+    for (let j=0; j<x.length; j++) {
+      const noise = x[j]-d.reference[ch][j];
+      if (!noise) assert.equal(clean[ch][j],x[j]);
+      dot += noise*(clean[ch][j]-d.reference[ch][j]);
+      power += noise*noise;
+    }
+  }
+  assert.ok(Math.abs(dot/power) < .8679);
   const first = rows.find(e => e.changed);
   assert.ok(first.start < first.eyeEvent.seed[0] && first.end > first.eyeEvent.seed[1]);
   assert.ok(first.start < 1 && first.end > 1);
@@ -371,4 +389,13 @@ test("a rejected projection that violated fidelity limits restores the input", a
     assert.equal(row.outcome, "riskRollback");
     assert.ok(row.attempts.some(a => a.fidelityRisk && a.failed.includes("morphology")));
   }
+});
+
+test("Delta guard distinguishes common ocular loss, residual damage and amplification", () => {
+  const x = Float64Array.from({length:800}, (_,i) => Math.sin(.04*Math.PI*i));
+  const y = x.map(v => .3*v);
+  assert.ok(riskCheck(x,y).failed.includes("Delta"));
+  assert.ok(!riskCheck(x,y,0).failed.includes("Delta"));
+  for (const db of [-3.01,3.01,NaN]) assert.ok(riskCheck(x,y,db).failed.includes("Delta"));
+  assert.ok(riskCheck(y,x,0).failed.includes("Delta"));
 });

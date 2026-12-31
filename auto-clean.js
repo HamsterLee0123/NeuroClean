@@ -10,6 +10,7 @@ import {
   bands,
   spectrum,
   bandPeak,
+  bandPowers,
   deepDenoise,
   powers,
   resample,
@@ -56,19 +57,52 @@ function peak(x) {
   return x.reduce((m, v) => Math.max(m, Math.abs(v - mean)), 0);
 }
 
-export function riskCheck(before, after) {
-  const input = powers(before),
-    candidate = powers(after);
+// Fit only the bounded low-frequency EOG excursion, relative to the line
+// between its endpoints. These copies are for scoring only, never for output.
+function excursion(x, a, b) {
+  const slope = (x[b-1]-x[a])/(b-a-1);
+  return Float64Array.from(x.subarray(a,b), (v,i) => v-x[a]-i*slope);
+}
+
+function ocularAxis(e, channels, fs) {
+  if (!e.eyeEvent || !e.reference || e.reference.index !== e.eyeEvent.source ||
+      !(Math.abs(e.reference.r) >= policy.spatialR) ||
+      Math.abs(e.reference.r) >= policy.referenceDuplicateR) return;
+  const first = Math.round(e.start*fs), end = Math.round(e.end*fs);
+  const left = Math.max(0,first-Math.round(.25*fs));
+  const low = trace(channels[e.reference.index].subarray(left,end+Math.round(.25*fs)),fs,"blink");
+  const axis = excursion(low,first-left,end-left);
+  const energy = axis.reduce((s,v) => s+v*v,0);
+  if (energy > 1e-10) return {first,end,axis,energy};
+}
+
+function background(x, base, axes) {
+  const y = Float64Array.from(x);
+  for (const {first,end,axis,energy} of axes) {
+    const a = first-base;
+    const local = excursion(x,a,end-base);
+    const gain = local.reduce((s,v,i) => s+v*axis[i],0)/energy;
+    for (let i=0; i<axis.length; i++) y[a+i] -= gain*axis[i];
+  }
+  return y;
+}
+
+export function riskCheck(before, after, backgroundDeltaDb) {
+  const p = spectrum(before), q = spectrum(after);
+  const input = bandPowers(p), candidate = bandPowers(q);
   const db = {};
   for (const k of Object.keys(input))
     db[k] = 10 * Math.log10((candidate[k] + 1e-10) / (input[k] + 1e-10));
   const peakRatio = peak(after) / Math.max(peak(before), 1e-9);
-  const failed = Object.keys(db).filter(
-    (k) => !Number.isFinite(db[k]) || Math.abs(db[k]) > policy.maxChangeDb,
-  );
+  const failed = Object.keys(db).filter(k => {
+    if (!Number.isFinite(db[k]) || db[k] > policy.maxChangeDb) return true;
+    // Only an EOG-supported decrease is confounded. Still veto gains and
+    // check both signs of the EOG-adjusted change at the original limit.
+    if (k === "Delta" && backgroundDeltaDb != null)
+      return !(Math.abs(backgroundDeltaDb) <= policy.maxChangeDb);
+    return db[k] < -policy.maxChangeDb;
+  });
   if (!(peakRatio <= policy.maxPeakRatio)) failed.push("peak");
-  const p = spectrum(before),
-    q = spectrum(after);
   const newPeaks = [];
   for (let k = 4; k < 120; k++) {
     if (q[k] < 1e-9 || q[k] < p[k] * 10 ** (policy.newPeakGainDb / 10))
@@ -78,7 +112,7 @@ export function riskCheck(before, after) {
       newPeaks.push(k / 4);
   }
   if (newPeaks.length) failed.push("newPeak");
-  return { input, candidate, db, peakRatio, newPeaks, failed };
+  return { input, candidate, db, backgroundDeltaDb, peakRatio, newPeaks, failed };
 }
 
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
@@ -94,7 +128,7 @@ function nsr(x, fs, pos) {
 }
 
 // These measurements do not use either network's output scores.
-function effect(raw, trial, fs, a, b, e, channels, base) {
+function effect(raw, trial, fs, a, b, e, channels, base, axis) {
   const x = trace(raw, fs, e.type),
     y = trace(trial, fs, e.type);
   const left = Math.max(0, a - Math.round(0.25 * fs));
@@ -136,11 +170,17 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
   }
   // Residual and reference failures concern efficacy, not signal preservation.
   const efficacyFailures = failed.length;
-  let maxPeerShift = 0;
+  const adjust = z => axis ? background(z,base,[axis]) : z;
+  const peerInput = adjust(raw), peerOutput = adjust(trial);
+  let maxPeerShift = 0, rawPeerShift = 0;
   for (const p of e.others) {
     const ref = peer(p.index);
-    const r = correlation(raw, ref, left, right),
-      s = correlation(trial, ref, left, right);
+    const other = adjust(ref);
+    const r = correlation(peerInput, other, left, right), s = correlation(peerOutput, other, left, right);
+    const r0 = axis ? correlation(raw, ref, left, right) : r;
+    const s0 = axis ? correlation(trial, ref, left, right) : s;
+    if (r0 != null && s0 != null) rawPeerShift = Math.max(rawPeerShift,Math.abs(s0-r0));
+    if (axis && r0 != null && r == null) failed.push("spatial");
     if (r != null && s == null) failed.push("spatial");
     if (r != null && s != null)
       maxPeerShift = Math.max(maxPeerShift, Math.abs(s - r));
@@ -164,7 +204,7 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     highChange = Math.sqrt(delta / Math.max(1e-12, energy));
     if (!(highChange <= policy.maxHighChange)) failed.push("highChange");
   }
-  return { before, after, reduction, reference, projection, maxPeerShift, highChange, failed,
+  return { before, after, reduction, reference, projection, maxPeerShift, rawPeerShift, eogAdjusted: !!axis, highChange, failed,
     fidelityRisk: failed.length > efficacyFailures };
 }
 
@@ -185,8 +225,9 @@ export function localChanges(before, after) {
   return changes;
 }
 
-function contextCheck(x, y, originalRhythms, frames) {
-  const guard = riskCheck(x, y);
+function contextCheck(x, y, originalRhythms, frames, backgroundDeltaDb) {
+  const guard = riskCheck(x, y, backgroundDeltaDb);
+  guard.rhythms = { checked: originalRhythms.length, retained: 0 };
   const next = stft(y);
   guard.local = localChanges(frames, next);
   for (const [band, {min, max}] of Object.entries(guard.local))
@@ -194,18 +235,15 @@ function contextCheck(x, y, originalRhythms, frames) {
       guard.failed.push("local" + band);
   const candidates = rhythms(y, next);
   for (const r of originalRhythms) {
-    const match = candidates.find(
-      (t) => t.type === r.type && t.a < r.b && t.b > r.a,
-    );
+    const match = candidates.find(t => t.type === r.type && t.a < r.b && t.b > r.a);
     const shape = correlation(x, y, r.a, r.b);
     if (
       !match ||
       !(shape >= policy.minShapeR) ||
       Math.abs((match.b - match.a) / (r.b - r.a) - 1) > policy.durationTolerance
     ) {
-      guard.failed.push("morphology");
-      break;
-    }
+      if (!guard.failed.includes("morphology")) guard.failed.push("morphology");
+    } else guard.rhythms.retained++;
   }
   return guard;
 }
@@ -334,7 +372,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
   const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 }, weights.models);
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
   const view = out.subarray(base, base + n);
-  const context = { base, input, candidates, framesBefore, view, group, accepted: [] };
+  const context = { base, input, candidates, framesBefore, view, group, accepted: [], axes: [] };
   // Keep only contexts that a later write can still affect.
   while (recent.length && recent[0].base + n <= Math.round(from * fs))
     recent.shift();
@@ -347,6 +385,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
     const initial = nsr(view, fs, w.pos)?.[head];
     e.attempts = [];
     e.reason = "rollback";
+    const axis = eyeOnly && ocularAxis(e,channels,fs);
     let best;
     for (const strength of policy.strengths) {
       // Only the new interval is speculative. Previous edits remain in view.
@@ -359,7 +398,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
           2;
         view[t] = slice[t] + (strength / 100) * m * (candidate[t] - analysis[t]);
       }
-      const check = effect(slice, view, fs, a, b, e, channels, base);
+      const check = effect(slice, view, fs, a, b, e, channels, base, axis);
       const attempt = { strength, ...check };
       e.attempts.push(attempt);
       if (!attempt.failed.length) {
@@ -376,14 +415,26 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
         for (const c of recent) {
           if (c.base + n <= base + a || (c !== context && !c.accepted.length))
             continue;
+          // Recheck every overlapping context with all its accepted edits.
+          // A clipped event cannot supply a complete EOG axis: stay conservative.
+          const axes = axis ? [...recent.flatMap(ctx => ctx.axes), axis] : [];
+          const inside = axes.filter(t => t.first < c.base+n && t.end > c.base);
+          let backgroundDeltaDb;
+          if (inside.length && inside.every(t => t.first >= c.base && t.end <= c.base+n)) {
+            const delta = z => powers(resample(centered(background(z,c.base,inside)),fs)).Delta;
+            const before = delta(raw.subarray(c.base,c.base+n)), after = delta(c.view);
+            backgroundDeltaDb = 10*Math.log10((after+1e-10)/(before+1e-10));
+          }
           const guard = contextCheck(
             c.input,
             resample(centered(c.view), fs),
-            c.candidates, c.framesBefore,
+            c.candidates, c.framesBefore, backgroundDeltaDb,
           );
           if (guard.failed.length) attempt.fidelityRisk = true;
           if (c === context) {
             attempt.db = guard.db;
+            attempt.backgroundDeltaDb = guard.backgroundDeltaDb;
+            attempt.rhythms = guard.rhythms;
             attempt.local = guard.local;
             attempt.newPeaks = guard.newPeaks;
             attempt.failed.push(...guard.failed);
@@ -404,6 +455,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
               prior,
               channels,
               c.base,
+              ocularAxis(prior,channels,fs),
             );
             if (old.fidelityRisk) attempt.fidelityRisk = true;
             const frame = c.group.windows.find((w) => w.start === prior.window);
@@ -428,6 +480,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
       e.strength = best.strength;
       e.reason = "apply";
       context.accepted.push(e);
+      if (axis) context.axes.push(axis);
       for (const [c, guard] of best.updates) c.group.guard = guard;
     }
   }
@@ -504,6 +557,7 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
   });
   reviewSpatial(record,byLead,[]);
   if (weights === mix) {
+    log.policy.fidelity = "EOG-adjusted-1";
     log.policy.selection = "minimum-ocular-projection";
     for (const [ch,list] of byLead.entries()) byLead[ch] = blinkEvents(record,list,ch);
   }

@@ -52,4 +52,4 @@ for sid in [1008,1009,1010,1011,1013]:
     row = dict(subject=sid, excluded=ica.exclude,rank=ica.n_components_,iterations=ica.n_iter_,**json.loads(p.stdout))
     rows.append(row)
     print(sid,[(v["channel"],len(v["test"]),v["reference"],v["regression"]["excluded"]) for v in row["leads"]],flush=True)
-Path(f"research/mix-real-{mode}.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2,allow_nan=False)+"\n")
+Path(f"research/mix-real-{mode}-guard.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2,allow_nan=False)+"\n")

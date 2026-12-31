@@ -279,7 +279,7 @@ export function bandPeak(p, [low, high]) {
 export function powers(x) {
   return bandPowers(spectrum(x));
 }
-function bandPowers(p) {
+export function bandPowers(p) {
   return Object.fromEntries(
     Object.entries(bands).map(([key, [l, h]]) => [
       key,

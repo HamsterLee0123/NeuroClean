@@ -26,6 +26,12 @@ def slow_crossings(epochs):
 
 
 root = Path(sys.argv[1])
+local = "--local" in sys.argv
+if local:
+    from evaluate import sources, rms
+    from scipy.signal import resample_poly, windows
+    eye = resample_poly(sources(root)[2][1],25,64,axis=1)[:,50:150]*windows.tukey(100,.1)
+    eye = eye*(50/rms(eye))[:,None]
 for line in Path("research/sleep.sha256").read_text().splitlines():
     digest, name = line.split()
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
@@ -40,17 +46,34 @@ for sid in range(10):
         ix = np.flatnonzero(y == stage)
         ids.extend(ix[np.linspace(0, len(ix)-1, min(10,len(ix)), dtype=int)])
     sample = x[ids]
-    p = subprocess.run(["node","research/mix-sleep.mjs"], input=sample.astype("<f4").tobytes(),
+    payload = sample
+    command = ["node","research/mix-sleep.mjs"]
+    if local:
+        command.append("--local")
+        payload = np.c_[sample, eye[(50*sid+np.arange(len(sample))) % len(eye)]]
+    p = subprocess.run(command, input=payload.astype("<f4").tobytes(),
                        capture_output=True, check=True)
     methods = json.loads(p.stderr)
     waves = np.frombuffer(p.stdout,"<f4").reshape(len(ids), len(methods), 3000)
     assert np.array_equal(waves[:,0], sample)
     n3 = y[ids] == 3
     delta = power(sample[n3], 100)[:,0]
-    for col, result in enumerate(methods.values()):
+    for col, (name,result) in enumerate(methods.items()):
         z = waves[:,col]
         db = 10*np.log10(power(z[n3],100)[:,0]/delta)
-        result["n3Crossings"] = slow_crossings(z[n3])
+        if local:
+            diff = z.astype(float)-sample
+            assert not diff[:,:1450].any() and not diff[:,1550:].any()
+            error = diff[:,1450:1550]
+            local_base = power(sample[n3,1450:1550],100)[:,0]
+            local_delta = power(z[n3,1450:1550],100)[:,0]
+            result["insideAbsDeltaDb"] = float(abs(10*np.log10(local_delta/local_base)).mean())
+            result["insideRmseUv"] = rms(error).mean()
+            if name == "injected" or name.startswith(("ocular","matched")):
+                noise = waves[:,list(methods).index("injected"),1450:1550].astype(float)-sample[:,1450:1550]
+                result["residual"] = abs((error*noise).sum(1)/(noise**2).sum(1)).mean()
+        else:
+            result["n3Crossings"] = slow_crossings(z[n3])
         result.update(deltaDb=float(db.mean()), absDeltaDb=float(abs(db).mean()), features=features(z))
     rows.append(dict(subject=sid, labels=y[ids], n=len(ids), methods=methods))
     print("Sleep", sid, flush=True)
@@ -68,9 +91,15 @@ summary = {}
 for name in methods:
     values = [r["methods"][name] for r in rows]
     s = {k:float(np.mean([v[k] for v in values])) for k in ["macroF1","deltaDb","absDeltaDb"]}
-    s["n3Crossings"] = sum(v["n3Crossings"] for v in values)
+    if local:
+        for key in ("residual","insideRmseUv","insideAbsDeltaDb","strength"):
+            if key in values[0]:
+                s[key] = np.mean([v[key] for v in values])
+    else:
+        s["n3Crossings"] = sum(v["n3Crossings"] for v in values)
     for kind in ["slow","spindle"]:
         s[kind] = {k:sum(v[kind][k] for v in values) for k in ["detected","matched"]}
     summary[name] = s
 print(summary)
-Path("research/mix-sleep.json").write_text(json.dumps(dict(epochs=len(y),rows=rows,summary=summary),allow_nan=False,indent=2)+"\n")
+path = "research/mix-sleep-local.json" if local else "research/mix-sleep.json"
+Path(path).write_text(json.dumps(dict(epochs=sum(r["n"] for r in rows) if local else len(y),rows=rows,summary=summary),allow_nan=False,indent=2)+"\n")

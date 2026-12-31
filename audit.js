@@ -106,6 +106,11 @@ function explain(group, e, record) {
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
           (a.projection ? " · 眼电投影 RMS " + a.projection.map(v => fmt(v,3)).join(" → ") + " μV" : "") +
           (a.reference ? " · 筛选参考 r " + a.reference.map(v => fmt(v)).join(" → ") : "") +
+          (a.eogAdjusted ? " · 同区最大相关变化（原始 / 扣除眼电投影） " +
+            fmt(a.rawPeerShift) + " / " + fmt(a.maxPeerShift) : "") +
+          (a.backgroundDeltaDb == null ? "" : " · Delta 变化（原始 / 扣除眼电投影） " +
+            fmt(a.db.Delta) + " / " + fmt(a.backgroundDeltaDb) + " dB") +
+          (a.rhythms?.checked ? " · 节律候选保留 " + a.rhythms.retained + "/" + a.rhythms.checked : "") +
           (a.local ? " · 1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
             (k === "lowGamma" ? "30–45 Hz" : k) + " " + fmt(Math.abs(v.min)>v.max ? v.min : v.max) + " dB"
           ).join("、") : "") +
@@ -168,6 +173,8 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     const [headline, stages, failures] = box.querySelectorAll("p");
     headline.textContent = eeg + " 路 EEG，跳过 " + skipped + " 路，无局部标记 " + noMarks +
       " 路。试算 " + trials + " 个导联子段，实际改动占全部 EEG 采样值 " + (100*changedFraction).toPrecision(3) + "%。";
+    if (log.policy?.fidelity)
+      headline.textContent += "授权事件外改动采样点 " + log.outsideMaskChanged + "。事件边界不代表真实污染边界。";
     const totals = (counts, dict) => Object.entries(counts).sort((a,b)=>b[1]-a[1])
       .map(([k,v]) => (dict[k] || k) + " × " + v).join("，");
     stages.textContent = "各子段最终决定　" + (totals(decisions, labels) || "无候选");

@@ -42,3 +42,38 @@ for name, title, targets in [
     path = Path(f"assets/{name}.svg")
     fig.savefig(path,metadata={"Date":None})
     path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines())+"\n")
+
+# The grouped curve uses one strength per method. Here match within each
+# participant separately, using the first crossing of |1 + strength * p|.
+rows = json.loads(Path("research/mix-paired-line.json").read_text())["rows"]
+fig, (ax, paired) = plt.subplots(1,2,figsize=(10,4.5),layout="constrained",width_ratios=[1.3,1])
+fig.suptitle("PURSUE   /   Within-participant matching at 50% residual",weight="bold")
+for i,row in enumerate(rows):
+    matched = []
+    for method in ("Mix-T","Mix-F"):
+        v = row["methods"][method]
+        slope = v["projection"]
+        points = [(100*abs(1+k/20*slope),k/20*v["outsideUv"]) for k in range(21)]
+        ax.plot(*zip(*points),".-",lw=1,ms=3,color=colors[method],alpha=.75,label=method if i==0 else None)
+        if slope <= -.5:
+            matched.append(-.5*v["outsideUv"]/slope)
+    if len(matched) == 2:
+        t,f = matched
+        paired.barh(i,f-t,color=colors["Mix-F"] if f>t else colors["Mix-T"],height=.45)
+        paired.text(f-t,i,f"  {f-t:+.3f}" if f>=t else f"{f-t:+.3f}  ",
+                    ha="left" if f>=t else "right",va="center")
+    else:
+        paired.text(0,i,"  Unmatched")
+ax.axvline(50,color="#444455",ls="--",lw=1)
+ax.set(xlabel="Absolute residual projection (%)",ylabel="Outside-mask change, RMS (µV)")
+ax.legend(frameon=False)
+paired.set_yticks(range(len(rows)),[str(row["subject"]) for row in rows])
+paired.invert_yaxis()
+paired.axvline(0,color="#444455",lw=1)
+paired.set(xlabel="Outside-mask RMS difference, F − T (µV)",xlim=(-.05,.14))
+for panel in (ax,paired):
+    panel.spines[["top","right"]].set_visible(False)
+    panel.grid(axis="x",alpha=.18)
+path = Path("assets/mix-subjects.svg")
+fig.savefig(path,metadata={"Date":None})
+path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines())+"\n")

@@ -42,4 +42,7 @@ const leads = ["FP1","FP2"].map((name,index)=>{
   for (const m of Object.values(row.methods)) if (m) { delete m.ranges; delete m.power; }
   return row;
 });
-console.log(JSON.stringify({leads, funnel:log.funnel}));
+const trials = log.groups.flatMap(g => g.rows.flatMap(e => e.attempts ?? []));
+console.log(JSON.stringify({leads, funnel:log.funnel, fidelity:log.policy.fidelity,
+  adjustedTrials:trials.filter(a => a.eogAdjusted).length,
+  adjustedDeltaChecks:trials.filter(a => a.backgroundDeltaDb != null).length}));
