@@ -1,0 +1,22 @@
+{
+  "study":"NC-Mix-Ablation-1",
+  "baseline":"fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd",
+  "seed":4821,
+  "development":[1008,1009,1010,1011,1013],
+  "test":[1014,1015,1016,1017,1018,1019,1020,1021,1022,1023],
+  "sleep":[0,1,2,3,4,5,6,7,8,9],
+  "video":[16,17,18,19],
+  "target":[0.5,0.75,0.9],
+  "alpha":[0,0.05,0.1,0.15,0.2,0.25,0.3,0.35,0.4,0.45,0.5,0.55,0.6,0.65,0.7,0.75,0.8,0.85,0.9,0.95,1],
+  "gainGrid":[0.05,0.1,0.2],
+  "offAxisGrid":[0.25,0.5,0.75],
+  "developmentLoss":"mean per subject of mean absolute R + orthogonal RMS / RMS(reference) + identity change / RMS(reference); tie: lower off-axis limit then higher gain",
+  "common":"PURSUE first 32s real, next 32s injected from stimulus 11 minus one second. 0.5 Hz highpass, order 2 zero phase. Native reference. FP1 primary.",
+  "snrDb":[-5,0,5,null],
+  "lengthSec":[0.4,0.7,1],
+  "eegnet":"16 blocks of 4 disjoint 2s EEG rows, repeat within test for paired rate/padding sensitivity",
+  "sleepProtocol":"2 evenly spaced epochs per stage per subject. 8s model windows, fixed 1s central challenge. No smart arms at 100Hz.",
+  "guard":"unchanged pre-screen and TCN, peak, slope, morphology, local spectrum and non-Delta limits; substitute event off-axis correction fraction, minimum projected benefit, reference QC, flank invariance and high frequency safety for Delta/spatial veto",
+  "eventIoU":0.25,
+  "bootstrap":10000
+}
