@@ -307,14 +307,10 @@
                 </div>
               </details>
               <div id="review-card">
-                <label for="auto-branch">清洗范围</label>
-                <select id="auto-branch">
-                  <option value="NC-auto-2.4">眼电与肌电（默认）</option>
-                  <option value="NC-auto-Mix">仅眼电（实验性）</option>
-                </select>
-                <strong id="review-note" role="status"></strong>
+                <strong>推荐 · Mix 眼电清洗（实验性）</strong>
+                <div id="review-note" role="status"></div>
                 <p id="review-warning" hidden></p>
-                <p id="review-scope"></p>
+                <p>Mix-F 根据同步 EOG 或额前波形估计眨眼范围，比较四档强度。肌电只标注，证据不足时保留输入。</p>
                 <small>探索性阈值 · 原始输入保留 · 可撤销</small>
               </div>
               <details id="expert-tools">
@@ -397,7 +393,7 @@
               <div class="range-ends"><span>轻度</span><span>强力</span></div>
               </details>
               <button class="primary-btn" id="run">
-                <i data-icon="sparkles"></i><span>一键智能清洗</span
+                <i data-icon="sparkles"></i><span>运行 Mix 眼电清洗</span
                 ><i data-icon="arrow-right"></i>
               </button>
               <button class="outline-btn" id="cancel-run" hidden>取消处理</button>
@@ -786,8 +782,8 @@
               <div class="cnn-controls">
                 <label>CNN 预览权重
                   <select id="lab-weights">
-                    <option value="real">NC-Real-1 · 实录弱监督</option>
-                    <option value="mix">NC-Mix-1 · 受控混合训练（只读）</option>
+                    <option value="mix">Mix-T / Mix-F · 实验对照</option>
+                    <option value="real">Real-T / Real-F · 历史对照</option>
                   </select>
                 </label>
                 <small id="lab-focus"></small>
@@ -832,12 +828,6 @@
                     预览此段
                   </button>
                 </div>
-              </div>
-              <div id="lab-write" hidden>
-                <strong id="lab-range"></strong>
-                <p id="lab-caution"></p>
-                <label id="lab-check"><input type="checkbox" id="lab-override"> 已复核风险，仍处理此段</label>
-                <button class="primary-btn" id="lab-confirm">确认写入工作台</button>
               </div>
               <small id="lab-impact"></small>
               <div class="lab-title">
@@ -895,7 +885,7 @@
             <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
             <div class="lab-overflow" id="lab-comparison"></div>
             <small id="lab-eog-note"></small>
-            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的混合训练结果仅供预览。要试用 Mix-F 局部眼电校正，请在工作台选择「仅眼电（实验性）」。</small>
+            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的全窗对照仅供研究。工作台仅用 Mix-F 试算有证据支持的局部眼电事件。</small>
             <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
               <div class="gate-options">
                 <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
@@ -1088,7 +1078,7 @@
           </div>
           <article id="study-methods" class="card">
             <h2>哪些片段值得处理？</h2>
-            <p>工作台 NC-Real-1 使用实录弱监督训练。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
+            <p>历史对照 NC-Real-1 使用实录弱监督训练。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
             <div class="method-grid">
               <section><h3>01　逻辑回归 · 标记疑似伪迹</h3>
                 <code>s = 1 / (1 + exp(−b − wᵀf))</code>
@@ -1102,7 +1092,7 @@
               </section>
               <section><h3>02　CNN-F · 预测要移除的成分</h3>
                 <code>ŷ = x − CNN(x)<br>L<sub>T</sub> = mean((ŷ − y)²)<br>L<sub>F</sub> = L<sub>T</sub> + 0.05 × mean<sub>b</sub> |ln P<sub>b</sub>(ŷ) − ln P<sub>b</sub>(y)|</code>
-                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。工作台 NC-Real-1 采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
+                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。历史对照 NC-Real-1 采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
                 <p>NC-Mix-1 使用相同结构与损失，y 为混合前的 EEGdenoiseNet 实录片段。输入按 40% 眼电、40% 肌电、20% 无添加的概率采样，污染信噪比在 −5 到 +5 dB 均匀抽取。Adam 学习率 0.002，批量 64，训练 20 轮，按验证 MSE 选出 T 第 19 轮、F 第 16 轮。</p>
                 <details><summary>卷积参数与频带</summary>
                   <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。训练功率用 1 秒 Hann 窗，步长 0.5 秒，功率下限 10⁻⁶。</p>
@@ -1136,7 +1126,7 @@
               <p>2.4 额区复核后，93 次命中、1 次误报、13 次漏报。精确率 98.9%，召回率 87.7%，每分钟误报 0.15 次。这是检测结果，清洗另有门控。</p>
               <p>BLINK 留出的 4 人共 106 次眨眼。排除损坏时段，以中心时间 ±250 ms 一对一匹配。Fp1 命中 100 次，误报 3 次，漏报 6 次。要求 Fp1 和 Fp2 同时命中后，命中 94 次，误报 1 次，漏报 12 次。减少了两次误报，也多漏掉六次眨眼。这里按事件计数，与上表按窗口计数不同。</p>
             </details>
-            <h3>NC-auto-2.4 · 实际改了多少？</h3>
+            <h3>NC-auto-2.4 · 历史对照</h3>
             <p>下面的回归检查包含所有跳过、回退和未修改的窗口。每窗 8 秒，每个导联子段独立决策。同一个事件可能涉及多个子段。</p>
             <div id="study-coverage" class="lab-overflow"></div>
             <p>BLINK 验证组在眨眼标记附近改动 0 点，范围外改动 29 点。旧留出组虽有改善，眼电和肌电对应频带的 RMS 降幅仍不足 1%。未改动无法证明保真。</p>
@@ -1167,7 +1157,7 @@
             <p id="study-counts"></p>
             <div id="study-table" class="lab-overflow"></div>
             <p>眨眼参考用同一记录内其他眨眼的中位模板估计并扣除。下颌动作参考按同一受试者、同一电极的静息水平衰减 25 Hz 以上的过量能量。静息目标为输入本身。误差越小只说明越接近该目标。</p>
-            <p>CNN-F 是工作台的频带保护候选。请同时对比 CNN-T，额外的频谱约束可能增加波形误差。未完成独立临床验证。</p>
+            <p>工作台用 Mix-F 试算眼电，Mix-T 为实验对照。额外的频谱约束可能增加波形误差。未完成独立临床验证。</p>
           </article>
           <article class="card" id="study-findings">
             <h2>睡眠分期能否保留？</h2>

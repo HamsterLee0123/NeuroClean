@@ -20,7 +20,6 @@ import {
   experiment,
   markers,
   review,
-  reviewedPatch,
   cnn,
   powers,
 } from "./preservation.js";
@@ -47,7 +46,7 @@ for (const [name, [low, high]] of Object.entries(bands))
   el("band").add(new Option(`${name} · ${low}–${high} Hz`, name));
 
 const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-(y ? y[i] : 0))**2,0)/x.length);
-const benchNames = ["带通", "弱监督 CNN-T", "弱监督 CNN-F", "混合训练 CNN-T", "混合训练 CNN-F"];
+const benchNames = ["带通", "Real-T", "Real-F", "Mix-T", "Mix-F"];
 
 function drawBenchmark() {
   const kind = el("noise").value;
@@ -219,7 +218,7 @@ export function openLab(
   record,
   channel,
   offset,
-  { html, dialog, download, shared, onConfirm, icaOutput, focus: initialFocus },
+  { html, dialog, download, shared, icaOutput, focus: initialFocus },
 ) {
   let regression;
   const key = (session = {}),
@@ -662,7 +661,7 @@ export function openLab(
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
 
         const applied = reviewed.some((v,j)=>v!==input[j]);
-        const guidance = useMix() ? "此处仅预览。工作台可选「仅眼电」 试算眼电，实验室审核和保真分析仍用 NC-Real-1。" :
+        const guidance = useMix() ? "此处展示 Mix-T 与 Mix-F 全窗候选。工作台仅用 Mix-F 局部试算眼电。" :
           inject ? "注入对照只读。" : applied ? "审核结果仅预览已选段，未写入工作台。" : "审核结果尚无改动。";
         el("preview-note").textContent = "CNN-T / CNN-F 显示整窗推理，差值小图共用 ±" + deltaScale + " μV。" + guidance;
         el("deltas").innerHTML = [2,3].map(i => {
@@ -786,37 +785,6 @@ export function openLab(
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
             "%，同时筛查短时爆发和连续宽频活动。请核查持续高频来源。";
         el("actions").hidden = useMix() || inject || e?.score == null;
-        el("write").hidden = useMix() || !onConfirm || inject || e?.score == null;
-        if (!el("write").hidden) {
-          const a = Math.round(e.start * 100), b = Math.round(e.end * 100);
-          const guard = selective.guard;
-          const conflict = e.emg?.lane === "protect" || guard.conflict.subarray(a, b).some(Boolean);
-          const supported = evidence.filter(row =>
-            row.type === (e.type === "疑似眼电" ? "blink" : "muscle") &&
-            row.start < start + e.end && row.end > start + e.start);
-          const weak = e.ocular?.supported === false || !supported.length || supported.some(row => !row.supported);
-          const risk = weak || conflict;
-          const overlap = events.some((other, i) => i !== selected && decisions[i] != null &&
-            other.start < e.end && other.end > e.start);
-          el("range").textContent = title + " · " + stamp(e) + " · 仅写入此段";
-          el("caution").textContent = (weak ? "部分时段的来源证据不足。" : "有同区或独立参考支持。") +
-            (conflict ? "与候选节律重叠，建议保留。" : "") +
-            (overlap ? "请先撤销重叠的复核决定。" : "仅 CNN-F 预览可写入。");
-          el("check").hidden = !risk;
-          el("override").checked = false;
-          function syncConfirm() {
-            el("confirm").disabled = overlap || decisions[selected] !== 3 ||
-              el("repair").value !== "3" || (risk && !el("override").checked);
-          }
-          el("repair").onchange = el("override").onchange = syncConfirm;
-          syncConfirm();
-          el("confirm").onclick = () => {
-            if (useMix() || session !== key || id !== runId || el("confirm").disabled) return;
-            const { from, to, samples } = reviewedPatch(raw, fs, waves, e);
-            onConfirm(record, { ch, from: first + from, to: first + to,
-              type: e.type === "疑似眼电" ? "blink" : "muscle", conflict, weak }, samples);
-          };
-        }
         const removed = reviewed.reduce(
           (s, v, i) => s + (v - waves[0][i]) ** 2,
           0,
@@ -833,7 +801,7 @@ export function openLab(
             "选段最大改动 " + Math.max(0,...delta).toFixed(3) + " µV。";
           el("impact").textContent = selectedNote + " " + el("impact").textContent;
         }
-        if (useMix()) el("impact").textContent = "混合训练只读。切回 NC-Real-1 可继续审核。";
+        if (useMix()) el("impact").textContent = "当前为 Mix 对照。切换 Real-T / Real-F 可复核历史方法，结果仅供预览。";
         el("undo").disabled = useMix() || !history.some(
           (a) => a.action === "审核" && !a.undone,
         );

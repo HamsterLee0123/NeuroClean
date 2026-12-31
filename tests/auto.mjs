@@ -27,12 +27,12 @@ test("Large spectral shifts and new peaks fail the risk checks", () => {
   assert.ok(g.failed.includes("peak") && g.failed.includes("Alpha"));
 });
 
-test("Auto-clean logs TCN, leaves raw data, references, rejected and unmarked samples intact", async () => {
+test("Historical Real-F control logs TCN, leaves raw data, references, rejected and unmarked samples intact", async () => {
   const d = demo("blink");
   const record = inspect({ ...d, units: d.names.map(() => "μV") });
   const before = record.channels.map((x) => x.slice());
   const scan = screen(record);
-  const { clean, log } = await autoClean(record, scan, () => {});
+  const { clean, log } = await autoClean(record, scan, () => {}, undefined, "NC-auto-2.4");
   assert.deepEqual(record.channels, before);
   assert.deepEqual(clean.at(-1), before.at(-1));
   assert.equal(log.tcn[0].length, 19);
@@ -78,10 +78,10 @@ test("NC-auto-Mix writes only approved ocular residuals from Mix-F on the origin
   const d = demo("blink");
   const record = inspect({ ...d, units: d.names.map(() => "μV") });
   const { fs } = record, before = record.channels.map(x => x.slice());
-  const config = { mode: "auto", branch: "NC-auto-Mix" };
+  const config = { mode: "auto" };
   const { clean, log } = await processRecord({ record, scan: screen(record), config }, () => {});
   assert.deepEqual(record.channels, before);
-  assert.equal(log.policy.id, config.branch);
+  assert.equal(log.policy.id, "NC-auto-Mix");
   assert.equal(log.policy.denoiser, "NC-Mix-1 CNN-F");
   assert.equal(log.policy.epoch, 16);
   assert.ok(log.changed > 0 && log.funnel.outcomes.riskRollback > 0);
@@ -136,13 +136,52 @@ test("NC-auto-Mix leaves muscle marks and overlapping blinks unchanged", async (
   const d = demo("blink");
   const record = inspect({ ...d, units: d.names.map(() => "μV") });
   const scan = screen(record);
-  scan.byLead = scan.byLead.map(list => list.flatMap(e => [e, { ...e, type: "muscle" }]));
-  const { clean, log } = await autoClean(record, scan, () => {}, undefined, "NC-auto-Mix");
+  scan.byLead = scan.byLead.map((list,ch) => list.flatMap(e =>
+    [e, { ...e, type: "muscle", emg: ch < 2 ? { broad:true, burst:true } : { peak:38 } }]));
+  const { clean, log } = await processRecord({
+    record, scan, config: { mode: "auto", branch: "NC-auto-2.4" },
+  }, () => {});
+  assert.equal(log.policy.id, "NC-auto-Mix");
   const rows = log.groups.flatMap(g => g.rows);
   assert.ok(rows.some(e => e.reason === "mixed" && e.strongEye));
   assert.ok(rows.some(e => e.reason === "mixEyeOnly"));
   assert.equal(log.funnel.trials, 0);
   assert.deepEqual(clean, record.channels);
+});
+
+test("only a strong EOG can open an unresolved high overlap, with every guard still active", async () => {
+  const d = demo("blink");
+  const record = inspect({ ...d, units: d.names.map(() => "μV") });
+  const scan = screen(record);
+  scan.byLead = scan.byLead.map(list => list.filter(e => e.start < 5));
+  // First alert touches only the recovered tail. Second crosses the four-second core.
+  scan.byLead[0].push({ type:"muscle", start:.96, end:1.1 }, { type:"muscle", start:3.99, end:4.2 });
+  scan.byLead[1].push({ type:"muscle", start:.7, end:1, emg:{ peak:38 } },
+    { type:"muscle", start:4, end:4.5, emg:{ broad:true, burst:true } });
+  scan.byLead[3].push({ type:"muscle", start:4, end:4.25 });
+  const run = () => autoClean(record, scan, () => {});
+  const { log, clean } = await run();
+  const rows = log.groups.flatMap(g => g.rows);
+  assert.equal(log.policy.id, "NC-auto-Mix");
+  assert.ok(rows.some(e => e.reason === "unresolvedHigh"));
+  assert.ok(rows.some(e => e.reason === "protectedPeak"));
+  assert.ok(rows.some(e => e.reason === "mixEyeOnly"));
+  assert.ok(rows.every(e => !e.attempts || e.type === "blink"));
+  assert.ok(rows.some(e => e.highOverlap && e.reason === "rhythm" && !e.attempts));
+  const eyes = rows.filter(e => e.highOverlap && e.attempts);
+  assert.equal(eyes.length,2);
+  for (const e of eyes) {
+    assert.ok(e.changed && e.attempts.length === 4);
+    const allowed = e.attempts.filter(a => !a.failed.length);
+    assert.ok(allowed.every(a => a.highChange <= .05));
+    assert.equal(e.strength, allowed.sort((a,b) => a.projection[1]-b.projection[1])[0].strength);
+    assert.ok(e.attempts.some(a => a.highChange > .05 && a.failed.includes("highChange")));
+  }
+  assert.deepEqual(clean[1], record.channels[1]);
+  record.types[8] = "AUX";
+  const spatialOnly = await run();
+  assert.deepEqual(spatialOnly.clean[0], record.channels[0]);
+  assert.ok(spatialOnly.log.groups.some(g => g.ch === 0 && g.rows.some(e => e.reason === "mixed")));
 });
 
 test("Mix rejects truncated evidence and checks the full event for QC and muscle", async () => {
@@ -152,7 +191,7 @@ test("Mix rejects truncated evidence and checks the full event for QC and muscle
   scan.byLead = scan.byLead.map(list => list.filter(e => e.start < 1));
   // Outside the short detector hit, but inside the recovered blink.
   record.qc[0].localQC = [{ start: .94, end: .99, level: 2 }];
-  scan.byLead[1].push({ start: .96, end: 1.07, type: "muscle" });
+  scan.byLead[1].push({ start: .96, end: 1.07, type: "muscle", emg: { broad:true, burst:true } });
   const run = () => autoClean(record, scan, () => {}, undefined, "NC-auto-Mix");
   const { clean, log } = await run();
   for (const [ch,reason] of [[0,"localQC"],[1,"mixed"]]) {
@@ -238,12 +277,12 @@ test("500/1000 Hz preserve the original grid, triggers and the uncovered tail", 
   }
 });
 
-test("adaptive guard accepts the first passing strength and preserves the rest", async () => {
+test("historical Real-F guard accepts the first passing strength and preserves the rest", async () => {
   const fs=256;
   const x=demo("blink").reference[0].slice(0,fs*8).map((v,i)=>
     v-120*Math.exp(-Math.abs(i/fs-2.18)/(i/fs<2.18 ? .025 : .15)));
   const rec=inspect({fs,names:["Fp1","Fp2"],channels:[x,x.slice()],units:["μV","μV"]});
-  const {clean,log}=await autoClean(rec,screen(rec),()=>{});
+  const {clean,log}=await autoClean(rec,screen(rec),()=>{},undefined,"NC-auto-2.4");
   const accepted=log.groups.flatMap(g=>g.rows).filter(r=>r.reason==="apply");
   assert.ok(log.changed>0 && accepted.length>0);
   assert.equal(log.policy.id, "NC-auto-2.4");
@@ -296,7 +335,7 @@ test("only a held-out reference or clean target can establish metric improvement
     const d = inspect({ fs, names: ["Fp1","Fp2","VEOG","HEOG"], channels,
       units: channels.map(() => "μV") });
     if (target) d.reference = [target, target];
-    const { log, clean } = await autoClean(d, screen(d), () => {});
+    const { log, clean } = await autoClean(d, screen(d), () => {}, undefined, "NC-auto-2.4");
     const rows = log.groups.flatMap(g => g.rows);
     assert.equal(Object.values(log.funnel.outcomes).reduce((a,b) => a+b), rows.length);
     const row = rows.find(e => e.changed);
@@ -325,7 +364,7 @@ test("a rejected projection that violated fidelity limits restores the input", a
   const x = demo("blink").reference[0].slice(0, 8*fs).map((v, i) =>
     v - 200*Math.exp(-Math.abs(i/fs - 2.18)/(i/fs < 2.18 ? .025 : .15)));
   const record = inspect({fs, names:["Fp1","Fp2"], channels:[x, x.slice()], units:["μV","μV"]});
-  const { log, clean } = await autoClean(record, screen(record), () => {});
+  const { log, clean } = await autoClean(record, screen(record), () => {}, undefined, "NC-auto-2.4");
   assert.deepEqual(clean, record.channels);
   assert.equal(log.funnel.outcomes.riskRollback, 2);
   for (const row of log.groups.flatMap(g => g.rows)) {

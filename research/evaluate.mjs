@@ -61,7 +61,7 @@ if (batch === true) {
   const { log, clean } = await autoClean(
     r,
     { byLead, warnings, events: [] },
-    () => {},
+    () => {}, undefined, "NC-auto-2.4", // Reproduce the published Real-F control.
   );
   report.funnel = log.funnel;
   emit("NC", clean, start);

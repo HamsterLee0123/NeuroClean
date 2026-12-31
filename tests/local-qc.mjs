@@ -18,7 +18,7 @@ function record(names, channels) {
   return inspect({ fs, names, channels, units: names.map(() => "μV") });
 }
 function clean(r, byLead = r.channels.map((x) => scanChannel(x, fs).events)) {
-  return autoClean(r, { byLead, events: [], warnings: [] }, () => {});
+  return autoClean(r, { byLead, events: [], warnings: [] }, () => {}, undefined, "NC-auto-2.4");
 }
 
 test("opposite DC offsets preserve candidate decisions and native baselines", async () => {

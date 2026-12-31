@@ -16,14 +16,15 @@ function excursion(x, a, b, fs) {
   let peak = a;
   for (let i = a; i < b; i++)
     if (Math.abs(x[i]-center) > Math.abs(x[peak]-center)) peak = i;
-  const height = x[peak]-center;
-  if (Math.abs(height) <= Math.max(1e-6, 6*noise)) return;
-  const threshold = Math.max(.1*Math.abs(height), 3*noise);
+  const height = Math.abs(x[peak]-center);
+  if (height <= Math.max(1e-6, 6*noise)) return;
+  const threshold = Math.max(.1*height, 3*noise);
   const hold = Math.round(.04*fs);
   function edge(step) {
     let quiet = 0;
     for (let i = peak; i >= 0 && i < x.length; i += step) {
-      quiet = (x[i]-center)*Math.sign(height) <= threshold ? quiet+1 : 0;
+      // A polarity reversal within a biphasic blink is not a return to baseline.
+      quiet = Math.abs(x[i]-center) <= threshold ? quiet+1 : 0;
       if (quiet === hold) return i-step*(hold-1);
     }
   }
@@ -62,6 +63,7 @@ export function blinkEvents(record, list, ch) {
     const start = (origin + Math.min(...aligned.map(p => p.pair[0])))/fs;
     const end = (origin + Math.max(...aligned.map(p => p.pair[1])) + 1)/fs;
     const eyeEvent = { seed: [e.start,e.end], source: edges[0].i, leads: aligned.map(p => p.i) };
+    if (end-start > 1) eyeEvent.ambiguous = true;
     result.push({ ...e, start, end, eyeEvent });
   }
   // Multiple detector hits on the same excursion must never be written twice.
@@ -69,8 +71,10 @@ export function blinkEvents(record, list, ch) {
   return result.sort((a,b) => a.start-b.start).filter(e => {
     if (!e.eyeEvent) return true;
     if (previous && e.start < previous.end) {
-      if (Math.abs(e.start-previous.start) > .1 || Math.abs(e.end-previous.end) > .1)
-        previous.eyeEvent.ambiguous = true;
+      const prior = previous.eyeEvent;
+      if (e.eyeEvent.ambiguous || prior.source !== e.eyeEvent.source ||
+          e.end-previous.start > 1 || e.start-previous.start > .1 ||
+          Math.abs(e.end-previous.end) > .1) prior.ambiguous = true;
       previous.end = Math.max(previous.end,e.end);
       return false;
     }

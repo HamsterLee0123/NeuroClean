@@ -18,7 +18,7 @@ import { calculateMetrics } from "./signal.js";
 
 // Exploratory operating points, not validated clinical cutoffs.
 const policy = {
-  id: "NC-auto-2.4",
+  id: "NC-auto-Mix",
   localPolicy,
   tcnScope: "candidate-windows",
   strengths: [25, 50, 75, 100],
@@ -234,10 +234,10 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
   for (const e of rows) {
     const { localRisk: level, strongEye } = e;
     if (level) e.quality = qcLabels[level];
-    if (eyeOnly && e.type !== "blink") e.reason = "mixEyeOnly";
-    else if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
+    if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
     else if (e.emg?.lane === "protect") e.reason = "protectedPeak";
     else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
+    else if (eyeOnly && e.type !== "blink") e.reason = "mixEyeOnly";
     else if (e.needsReference) e.reason = "persistent";
     else if (!e.supported) e.reason = "unsupported";
     else if (eyeOnly && !(e.ocular?.supported && (
@@ -249,7 +249,12 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
       // Recovered blinks may extend past the current four-second core.
       const cross = (eyeOnly ? byLead[ch] : rows).filter(b => b.type !== e.type && overlap(b, e));
       if (cross.length) {
-        if (!eyeOnly && strongEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
+        // Only a time-aligned EOG can resolve an uncertain high-frequency alert.
+        // The high-band envelope and rhythm checks remain mandatory.
+        const supportedEye = eyeOnly
+          ? e.eyeEvent.source === e.reference?.index && Math.abs(e.reference.r) >= policy.spatialR
+          : strongEye;
+        if (supportedEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
         else e.reason = "mixed";
       }
     }
@@ -463,7 +468,7 @@ function referenceCheck(record, clean, ch, e, used) {
 }
 
 export async function autoClean(record, scan, progress, yieldPage, branch = policy.id) {
-  if (branch !== policy.id && branch !== "NC-auto-Mix") throw Error("未知的智能清洗分支。");
+  if (branch !== policy.id && branch !== "NC-auto-2.4") throw Error("未知的智能清洗分支。");
   const weights = branch === "NC-auto-Mix" ? mix : real;
   const started = performance.now();
   const { fs, channels, types, qc } = record;

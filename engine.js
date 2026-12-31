@@ -14,7 +14,8 @@ export async function processRecord(
   beforeChannel,
 ) {
   if (config.mode === "auto")
-    return autoClean(record, scan, onProgress, beforeChannel, config.branch);
+    // Historic configurations can be viewed but cannot restore automatic EMG removal.
+    return autoClean(record, scan, onProgress, beforeChannel);
   const started = performance.now();
   const clean = [];
   const lags = [];

@@ -4,10 +4,10 @@ export const labels = {
   localQC: "局部质检保护，保留输入",
   persistent: "持续高频，参考或配对证据不足",
   protectedPeak: "稳定频谱峰，优先保留",
-  unresolvedHigh: "高频来源待查，保留输入",
+  unresolvedHigh: "高频来源待查，仅标注",
   unsupported: "缺少同区或独立参考支持",
   mixed: "眼电与肌电或高频线索重叠",
-  mixEyeOnly: "NC-auto-Mix 仅处理眼电，保留高频候选",
+  mixEyeOnly: "肌电线索有支持，仅标注",
   mixBoundary: "无法可靠估计完整眼电事件，保留输入",
   mixEvidence: "Mix-F 缺少强 EOG 相关或充分的额前空间证据",
   weak: "TCN 未达阈值或无法估计",
@@ -74,7 +74,7 @@ function explain(group, e, record) {
   if (e.quality) lines.push(e.quality);
   if (e.pairedMuscle) lines.push("同侧额颞宽频增强与包络同步");
   if (e.reference) lines.push("筛选参考 " + e.reference.name);
-  if (e.highOverlap) lines.push("额区与 EOG 支持眼电，高频待查，额外检查高频包络");
+  if (e.highOverlap) lines.push("同步 EOG 支持眼电，高频待查，额外检查高频包络与节律");
   if (e.emg) lines.push(muscleText(e.emg));
   if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
   if (e.evidence)

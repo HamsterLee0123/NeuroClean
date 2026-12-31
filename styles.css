@@ -3571,24 +3571,20 @@ body:has(#electrodes[open]) {overflow:hidden}
   .placement {font-size:12px;margin-top:6px}
 }
 
-#review-card, #basic-tools, #expert-tools, #lab-write, .cap-layout {
+#review-card, #basic-tools, #expert-tools, .cap-layout {
   margin-top:12px;
   font:13px/1.65 var(--sans);
   color:var(--secondary);
 }
-#review-card, #lab-write, .cap-layout {
+#review-card, .cap-layout {
   padding:12px;
   border-radius:8px;
   background:var(--subtle);
 }
-#review-card strong, #lab-range {color:var(--primary-hover)}
-#review-card p, #basic-tools p, #lab-caution {margin:6px 0}
+#review-card strong {color:var(--primary-hover)}
+#review-card p, #basic-tools p {margin:6px 0}
 #expert-tools summary {cursor:pointer;font-weight:600}
 #expert-tools[open] summary {color:var(--primary)}
-#lab-write {overflow-wrap:anywhere;border-left:3px solid var(--primary)}
-#lab-confirm {width:100%;margin-top:10px}
-#lab-check {color:#873c20}
-#lab-check input {vertical-align:middle;accent-color:var(--primary)}
 .cap-layout label {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-weight:600}
 .cap-layout select {flex:1;min-width:0;background:white;padding:8px;border:1px solid var(--line);border-radius:6px}
 .cap-layout small:not(:empty) {display:block;margin-top:6px}
@@ -3837,8 +3833,7 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 #drift-panel summary { cursor:pointer; color:var(--ink); font-weight:600 }
 #drift-mode { float:right; font-weight:500; color:var(--primary) }
 #drift-panel p { margin:8px 0; overflow-wrap:anywhere }
-#auto-branch { margin-bottom:8px }
-#auto-branch, #drift-panel select { width:100%; margin-top:5px; padding:7px; font-size:14px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:white }
+#drift-panel select { width:100%; margin-top:5px; padding:7px; font-size:14px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:white }
 #drift-panel .drift-actions,#drift-state { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px }
 #drift-panel .outline-btn { width:auto; padding:6px 12px; min-height:32px; font-size:13px }
 #drift-panel button:disabled {opacity:.5}
