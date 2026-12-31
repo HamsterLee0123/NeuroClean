@@ -634,7 +634,7 @@ export function openLab(
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
 
         const applied = reviewed.some((v,j)=>v!==input[j]);
-        const guidance = useMix() ? "混合训练仅预览，审核和保真分析仍用 NC-Real-1。" :
+        const guidance = useMix() ? "此处仅预览。工作台可选 NC-auto-Mix 试算眼电，实验室审核和保真分析仍用 NC-Real-1。" :
           inject ? "注入对照只读。" : applied ? "审核结果仅预览已选段，未写入工作台。" : "审核结果尚无改动。";
         el("preview-note").textContent = "CNN-T / CNN-F 显示整窗推理，差值小图共用 ±" + deltaScale + " μV。" + guidance;
         el("deltas").innerHTML = [2,3].map(i => {

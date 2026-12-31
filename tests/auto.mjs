@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { autoClean, riskCheck } from "../auto-clean.js";
+import { processRecord } from "../engine.js";
+import { mix } from "../model/mix.js";
+import { deepDenoise } from "../preservation.js";
 import { demo } from "../signal.js";
 import { inspect } from "../quality.js";
 import { scanChannel, sharedEvents } from "../detector.js";
@@ -69,6 +72,66 @@ test("Auto-clean logs TCN, leaves raw data, references, rejected and unmarked sa
     total += end - first;
   }
   assert.equal(total, n);
+});
+
+test("NC-auto-Mix writes only approved ocular residuals from Mix-F on the original grid", async () => {
+  const d = demo("blink");
+  const record = inspect({ ...d, units: d.names.map(() => "μV") });
+  const { fs } = record, before = record.channels.map(x => x.slice());
+  const config = { mode: "auto", branch: "NC-auto-Mix" };
+  const { clean, log } = await processRecord({ record, scan: screen(record), config }, () => {});
+  assert.deepEqual(record.channels, before);
+  assert.equal(log.policy.id, config.branch);
+  assert.equal(log.policy.denoiser, "NC-Mix-1 CNN-F");
+  assert.equal(log.policy.epoch, 16);
+  assert.ok(log.changed > 0 && log.funnel.outcomes.riskRollback > 0);
+  let count = 0;
+  for (const g of log.groups) {
+    const base = Math.round(g.start * fs);
+    const raw = record.channels[g.ch].subarray(base, base + 8 * fs);
+    const expected = before[g.ch];
+    for (const e of g.rows) {
+      if (e.attempts) {
+        assert.equal(e.type, "blink");
+        assert.ok(e.supported && e.ocular.supported);
+      }
+      if (e.reason !== "apply") {
+        assert.equal(e.modification, undefined);
+        continue;
+      }
+      const mean = raw.reduce((sum, v) => sum + v, 0) / raw.length;
+      const input = Float64Array.from(raw, v => v - mean);
+      const mixF = deepDenoise(input, fs, { mode: "F", strength: 100 }, mix.models);
+      const a = Math.round(e.start * fs), b = Math.round(e.end * fs), fade = Math.round(.05 * fs);
+      for (let t = a; t < b; ++t) {
+        const taper = (1 - Math.cos(Math.PI * Math.min(1, (t-a)/fade, (b-1-t)/fade))) / 2;
+        expected[t] += (e.strength / 100) * taper * (mixF[t-base] - input[t-base]);
+      }
+      const delta = Array.from(expected.subarray(a,b), (v,i) => v - raw[a-base+i]);
+      const samples = delta.filter(v => v !== 0).length;
+      assert.deepEqual(e.modification, {
+        weights: log.policy.denoiser, epoch: 16, samples,
+        rmsUv: Math.sqrt(delta.reduce((sum,v) => sum + v*v, 0) / delta.length),
+        peakUv: Math.max(...delta.map(Math.abs)),
+      });
+      count += samples;
+    }
+  }
+  assert.equal(count, log.changed);
+  assert.deepEqual(clean, before);
+});
+
+test("NC-auto-Mix leaves muscle marks and overlapping blinks unchanged", async () => {
+  const d = demo("blink");
+  const record = inspect({ ...d, units: d.names.map(() => "μV") });
+  const scan = screen(record);
+  scan.byLead = scan.byLead.map(list => list.flatMap(e => [e, { ...e, type: "muscle" }]));
+  const { clean, log } = await autoClean(record, scan, () => {}, undefined, "NC-auto-Mix");
+  const rows = log.groups.flatMap(g => g.rows);
+  assert.ok(rows.some(e => e.reason === "mixed" && e.strongEye));
+  assert.ok(rows.some(e => e.reason === "mixEyeOnly"));
+  assert.equal(log.funnel.trials, 0);
+  assert.deepEqual(clean, record.channels);
 });
 
 test("No usable signals or low sample rate produces an explicit unchanged result", async () => {
@@ -150,12 +213,19 @@ test("adaptive guard accepts the first passing strength and preserves the rest",
   const {clean,log}=await autoClean(rec,screen(rec),()=>{});
   const accepted=log.groups.flatMap(g=>g.rows).filter(r=>r.reason==="apply");
   assert.ok(log.changed>0 && accepted.length>0);
+  assert.equal(log.policy.id, "NC-auto-2.4");
   for (const r of accepted) {
+    assert.equal(r.modification.weights, "NC-Real-1 CNN-F");
     assert.equal(r.outcome, "modifiedUncertain");
     assert.equal(r.strength,25);
     assert.equal(r.attempts.length,1);
     assert.ok(r.attempts[0].reduction >= log.policy.minReduction[r.type]);
   }
+  // Two synchronized frontal leads alone cannot establish frontal dominance.
+  const result = await autoClean(rec, screen(rec), () => {}, undefined, "NC-auto-Mix");
+  assert.ok(result.log.groups.some(g => g.rows.some(e => e.reason === "mixEvidence")));
+  assert.equal(result.log.funnel.trials, 0);
+  assert.deepEqual(result.clean, rec.channels);
   assert.equal(log.outsideMaskChanged,0);
   clean[0].forEach((v,i)=>{
     if (!accepted.some(r=>i>=Math.round(r.start*fs)&&i<Math.round(r.end*fs))) assert.equal(v,x[i]);

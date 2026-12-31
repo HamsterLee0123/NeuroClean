@@ -307,10 +307,15 @@
                 </div>
               </details>
               <div id="review-card">
+                <label for="auto-branch">清洗分支</label>
+                <select id="auto-branch">
+                  <option value="NC-auto-2.4">NC-auto-2.4 · Real-F 对照</option>
+                  <option value="NC-auto-Mix">NC-auto-Mix · Mix-F 眼电实验</option>
+                </select>
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
-                <p>全段幅值偏大时，逐段检查波形。对有充分证据的眼电和肌电，从 25% 到 100% 逐档试算。疑似削顶、平直或节律冲突时保留原样。</p>
-                <small>NC-auto-2.4 · 阈值为探索性设置 · 结果可撤销</small>
+                <p id="review-scope"></p>
+                <small>探索性阈值 · 原始输入保留 · 可撤销</small>
               </div>
               <details id="expert-tools">
                 <summary>高级设置</summary>
@@ -421,7 +426,7 @@
                 <button id="undo" class="text-btn" disabled>撤销处理</button>
               </div>
               <div id="clean-summary" hidden>
-                <div><strong id="clean-count"></strong><p id="clean-outcomes"></p><p id="clean-stages"></p><p id="clean-reasons"></p><p id="clean-notes"></p><p id="clean-power"></p></div>
+                <div><strong id="clean-model"></strong><p id="clean-count"></p><p id="clean-outcomes"></p><p id="clean-stages"></p><p id="clean-reasons"></p><p id="clean-notes"></p><p id="clean-power"></p></div>
                 <button class="text-btn" id="audit">查看决策依据 ↗</button>
               </div>
               <div id="progress-line" hidden><div></div></div>
@@ -887,7 +892,7 @@
             <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
             <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
             <div class="lab-overflow" id="lab-comparison"></div>
-            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。新权重仅在上表试算，不写入审核结果、门控或工作台。</small>
+            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的混合训练结果仅供预览。要试用 Mix-F 局部眼电校正，请在工作台选择 NC-auto-Mix。</small>
             <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
               <div class="gate-options">
                 <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
@@ -1095,7 +1100,7 @@
               <section><h3>02　CNN-F · 预测要移除的成分</h3>
                 <code>ŷ = x − CNN(x)<br>L<sub>T</sub> = mean((ŷ − y)²)<br>L<sub>F</sub> = L<sub>T</sub> + 0.05 × mean<sub>b</sub> |ln P<sub>b</sub>(ŷ) − ln P<sub>b</sub>(y)|</code>
                 <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。工作台 NC-Real-1 采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
-                <p>实验室 NC-Mix-1 使用相同结构与损失，y 为混合前的 EEGdenoiseNet 实录片段。输入按 40% 眼电、40% 肌电、20% 无添加的概率采样，污染信噪比在 −5 到 +5 dB 均匀抽取。Adam 学习率 0.002，批量 64，训练 20 轮，按验证 MSE 选出 T 第 19 轮、F 第 16 轮。</p>
+                <p>NC-Mix-1 使用相同结构与损失，y 为混合前的 EEGdenoiseNet 实录片段。输入按 40% 眼电、40% 肌电、20% 无添加的概率采样，污染信噪比在 −5 到 +5 dB 均匀抽取。Adam 学习率 0.002，批量 64，训练 20 轮，按验证 MSE 选出 T 第 19 轮、F 第 16 轮。</p>
                 <details><summary>卷积参数与频带</summary>
                   <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。训练功率用 1 秒 Hann 窗，步长 0.5 秒，功率下限 10⁻⁶。</p>
                   <p>Delta 1–4、Theta 4–8、Alpha 8–13、Sigma 11–16、Beta 13–30 Hz，左闭右开。Alpha 与 Sigma 有重叠。</p>
@@ -1153,7 +1158,7 @@
             <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/eye.md" target="_blank" rel="noopener">查看实验细节、逐人结果与置信区间 ↗</a>
             <h3>NC-Mix-1 · 混合训练与保真风险</h3>
             <p>在另取的 128 对 EEGdenoiseNet 留出片段上，0 dB 眼电的 CNN-F 全窗 RRMSE 从 0.979 降至 0.416，肌电从 0.986 降至 0.911，仍高于带通的 0.774。无添加时从 0.023 升至 0.145。已知眼电污染位置时，只修改该区域可把局部注入实验的全窗 RRMSE 从 0.557 降至 0.428。实际数据没有这种位置真值。</p>
-            <p>另取 PURSUE 3 人各 64 秒，全窗混合训练 CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。这两项都不能证明神经保真。实验权重暂不用于智能清洗。</p>
+            <p>另取 PURSUE 3 人各 64 秒，全窗混合训练 CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。这两项都不能证明神经保真。这些全窗结果不能用于评价工作台 NC-auto-Mix 的局部眼电校正。</p>
             <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix.md" target="_blank" rel="noopener">训练、已知掩码与外部验证 ↗</a>
             <h3>五种重建模型 · 相对弱监督参考的 MSE</h3>
             <p id="study-counts"></p>

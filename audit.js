@@ -6,7 +6,9 @@ export const labels = {
   protectedPeak: "稳定频谱峰，优先保留",
   unresolvedHigh: "高频来源待查，保留输入",
   unsupported: "缺少同区或独立参考支持",
-  mixed: "眼电与肌电线索重叠",
+  mixed: "眼电与肌电或高频线索重叠",
+  mixEyeOnly: "NC-auto-Mix 仅处理眼电，保留高频候选",
+  mixEvidence: "Mix-F 缺少强 EOG 相关或充分的额前空间证据",
   weak: "TCN 未达阈值或无法估计",
   rhythm: "节律冲突，保留",
   rollback: "候选未通过检查，保留输入",
@@ -51,6 +53,10 @@ function explain(group, e) {
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，筛选参考相关 " + fmt(e.reference?.r),
   );
+  if (e.modification) {
+    const { weights, epoch, samples, rmsUv, peakUv } = e.modification;
+    lines.push(`实际采用 ${weights} 第 ${epoch} 轮，修改 ${samples} 点，子段差值 RMS ${rmsUv.toPrecision(3)} μV，最大绝对差 ${peakUv.toPrecision(3)} μV`);
+  }
   if (e.referenceCheck) {
     const { name, metric, before, after, improved } = e.referenceCheck;
     const title = metric === "rmseUv" ? "干净真值 RMSE（μV）" : "留出参考 " + name + " 相关 r";
@@ -267,7 +273,8 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         " · " +
         (e.outcome && e.outcome !== "unchanged" ? outcomes[e.outcome] :
           (e.outcome ? "未修改 · " : "") + (e.reason === "localQC" ? e.quality : labels[e.reason])) +
-        (e.strength ? " · " + e.strength + "%" : "");
+        (e.strength ? " · " + e.strength + "%" : "") +
+        (e.modification ? " · " + e.modification.weights + " · 改动 " + e.modification.samples + " 点" : "");
       b.onclick = () => {
         $("modal").close();
         locate(g.ch, e);

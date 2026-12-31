@@ -13,7 +13,7 @@ export async function processRecord(
   beforeChannel,
 ) {
   if (config.mode === "auto")
-    return autoClean(record, scan, onProgress, beforeChannel);
+    return autoClean(record, scan, onProgress, beforeChannel, config.branch);
   const started = performance.now();
   const clean = [];
   const lags = [];

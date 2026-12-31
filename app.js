@@ -32,7 +32,9 @@ const nice = (n) => Number(n.toFixed(2)).toString();
 const clock = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function methodName(config) {
-  if (config.mode === "auto") return "智能清洗 · 实验性";
+  if (config.mode === "auto" && !config.branch) return "智能清洗 · 实验性";
+  if (config.mode === "auto") return config.branch === "NC-auto-Mix"
+    ? "NC-auto-Mix · Mix-F 眼电实验" : "NC-auto-2.4 · Real-F 对照";
   if (config.mode === "ica")
     return (
       (config.mne ? "ICA · MNE " + config.mne : "浏览器 FastICA") +
@@ -81,6 +83,7 @@ function settings() {
     mode: mode === "ecg" ? "targeted" : mode,
     strength: mode === "auto" ? "adaptive" : Number($("strength").value),
   };
+  if (mode === "auto") config.branch = $("auto-branch").value;
   if (mode === "ica") config.fullRank = $("ica-size").value === "full";
   if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
   if (config.mode === "targeted") {
@@ -634,16 +637,22 @@ function redrawConfig() {
     ).join(" ｜ ");
   }
   $("review-card").hidden = !automatic;
+  $("auto-branch").disabled = busy;
+  const eyeOnly = config.branch === "NC-auto-Mix";
+  $("review-scope").textContent = eyeOnly
+    ? "仅试算疑似眼电。需强 EOG 相关，或同时有同区支持、额前同步和额前优势。肌电、高频待查及其重叠段保留原样。"
+    : "对有充分证据的眼电和肌电，从 25% 到 100% 逐档试算。疑似削顶、平直或节律冲突时保留原样。";
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
-  $("review-warning").textContent = warnings.length + " 路持续高频提示。肌电需独立参考或同侧额颞配对支持，请复核电极与设备噪声。";
+  $("review-warning").textContent = warnings.length + " 路持续高频提示。" +
+    (eyeOnly ? "Mix-F 不处理肌电。" : "肌电需独立参考或同侧额颞配对支持，请复核电极与设备噪声。");
   $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
   const problem = $("drift-select").value !== (record.drift?.mode ?? "off") ? "请先应用基线设置或选回当前方式。" :
     ica ? icaProblem(record) : targeted ? targetProblem(config, record)
     : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
   $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
     ? "仅标记 · 自动清洗需 ≥125 Hz、至少 8 秒"
-    : "分段质检 · 眼电与肌电筛查 · 保真风险检查");
+    : eyeOnly ? "仅校正疑似眼电 · 实验性" : "分段质检 · 眼电与肌电筛查 · 保真风险检查");
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !clean;
   $("audit").disabled = busy;
@@ -664,7 +673,7 @@ function redrawConfig() {
   $("strength").style.setProperty("--pct", config.strength + "%");
   $("run").disabled = busy || Boolean(problem);
   const label = {
-    auto: "一键智能清洗",
+    auto: eyeOnly ? "运行 NC-auto-Mix" : "一键智能清洗",
     ica: "拟合并复核 ICA",
     bandpass: "运行带通滤波",
     targeted: mode === "ecg" ? "运行心电回归" : "运行专项去噪",
@@ -676,7 +685,7 @@ function redrawConfig() {
     const matches =
       applied?.mode === config.mode &&
       (automatic || (ica ? !!applied.fullRank === config.fullRank : applied?.strength === config.strength)) &&
-      (automatic || ica || methodName(applied) === methodName(config));
+      (ica || methodName(applied) === methodName(config));
     const changed = !!clean && !matches;
     $("last-run").hidden = !changed;
     if (changed) {
@@ -764,6 +773,10 @@ function showSummary() {
   $("clean-reasons").textContent = why
     ? [why.detail, "可按导联和时间查询原因，或在保真实验室预览整窗候选。"].filter(Boolean).join("。")
     : "1% 局部降幅是探索性门槛。局部指标包含脑活动，即使参考指标改善也可能残留伪迹。";
+  const { id, denoiser, epoch } = auditLog.policy;
+  $("clean-model").textContent = epoch
+    ? id + " · " + (changed ? "已采用 " : attempts.length ? "仅试算 " : "未调用 ") + denoiser + " · 第 " + epoch + " 轮"
+    : id;
   $("clean-count").textContent = changed
     ? `AI 修改 ${affected} 路 EEG · 共 ${changed.toLocaleString()} 个采样值` +
       (auditLog.funnel ? " · 占全部 EEG " + (100*auditLog.funnel.changedFraction).toPrecision(3) + "%" : "")
@@ -895,6 +908,7 @@ function loadRecord(next, result = null, baselineChange = false) {
   const namedECG = record.names[record.types.indexOf("ECG")];
   $("ecg-channel").value = namedECG ?? "";
   $("ecg-method").value = applied?.lagged ? "lag" : "sync";
+  $("auto-branch").value = applied?.branch ?? "NC-auto-2.4";
   $("ica-size").value = applied?.fullRank ? "full" : "quick";
   if (applied?.mode === "targeted") {
     setTargets(applied.targets);
@@ -1299,7 +1313,7 @@ async function exportSignals() {
   const output = outputSignals();
   if (!output || busy) return;
   const data = record;
-  const suffix = clean ? "_clean" : record.drift ? "_baseline" : "_ecg";
+  const suffix = applied?.branch === "NC-auto-Mix" ? "_NC-auto-Mix" : clean ? "_clean" : record.drift ? "_baseline" : "_ecg";
   const tsv = $("export-type").value === "TSV";
   const sep = tsv ? "\t" : ",";
   const parts = [
@@ -1424,7 +1438,7 @@ $("guides").innerHTML = [
   ],
   [
     "智能清洗 · 实验性",
-    "全段均值和峰峰值仅供参考。每约 0.25 秒检查半秒波形。平直、疑似削顶、触及量程或局部峰峰值超过 1000 μV 时保护该段。超过 500 且不超过 1000 μV 时，眼电另需额区同步、额区占优和独立眼电参考，肌电另需同侧额颞配对证据。仅模型副本去均值。点击「查看决策依据」可按导联和时间查询。对通过初筛的候选运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
+    "默认 NC-auto-2.4 使用 Real-F 作为研究对照。NC-auto-Mix 仅用 Mix-F 试算眼电，另需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且占优。与肌电或高频待查重叠时保留输入。全段均值和峰峰值仅供参考。每约 0.25 秒检查半秒波形。平直、疑似削顶、触及量程或局部峰峰值超过 1000 μV 时保护该段。超过 500 且不超过 1000 μV 时，眼电另需额区同步、额区占优和独立眼电参考，肌电另需同侧额颞配对证据。仅模型副本去均值。点击「查看决策依据」可按导联和时间查询。对通过初筛的候选运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
   ],
   [
     "多通道与共同事件",
@@ -1575,10 +1589,11 @@ $("expert-tools").ontoggle = () => {
   }
 };
 $("check-leads").onclick = () => $("inspect").click();
-$("ica-size").onchange = $("target-options").onchange = redrawConfig;
+$("auto-branch").onchange = $("ica-size").onchange = $("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
 $("reset").onclick = () => {
   $("strength").value = 85;
+  $("auto-branch").value = "NC-auto-2.4";
   $("ica-size").value = "quick";
   $("ecg-method").value = "sync";
   mode = "auto";

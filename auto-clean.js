@@ -2,6 +2,8 @@ import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
 import { musclePairR, jointEvidence, correlation, trace, referenceLead } from "./joint.js";
 import { rhythms, stft } from "./rhythm.js";
+import { mix } from "./model/mix.js";
+import { real } from "./model/real.js";
 import { noiseEstimate } from "./noise-tcn.js";
 import {
   bands,
@@ -10,7 +12,6 @@ import {
   deepDenoise,
   powers,
   resample,
-  version,
 } from "./preservation.js";
 import { calculateMetrics } from "./signal.js";
 
@@ -26,8 +27,7 @@ const policy = {
   durationTolerance: 0.2,
   minShapeR: 0.95,
   newPeakGainDb: 6,
-  detector: version + " + TCN run 9",
-  denoiser: version + " CNN-F",
+  detector: real.version + " + TCN run 9",
   nsrDb: 0,
   tcnHz: 125,
   cnnHz: 100,
@@ -200,7 +200,8 @@ function contextCheck(x, y, originalRhythms, frames) {
   return guard;
 }
 
-function assess(record, ch, byLead, from, to, log, out, recent) {
+function assess(record, ch, byLead, from, to, log, out, recent, weights) {
+  const eyeOnly = weights === mix;
   const { fs, channels } = record,
     raw = channels[ch];
   const start = Math.max(
@@ -223,15 +224,20 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   for (const e of rows) {
     const { localRisk: level, strongEye } = e;
     if (level) e.quality = qcLabels[level];
-    if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
+    if (eyeOnly && e.type !== "blink") e.reason = "mixEyeOnly";
+    else if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
     else if (e.emg?.lane === "protect") e.reason = "protectedPeak";
     else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
     else if (e.needsReference) e.reason = "persistent";
     else if (!e.supported) e.reason = "unsupported";
+    else if (eyeOnly && !(e.ocular?.supported && (
+      Math.abs(e.reference?.r) >= policy.spatialR ||
+      (e.ocular.paired && e.ocular.regional && e.ocular.fdi > 0)
+    ))) e.reason = "mixEvidence";
     else {
       const cross = rows.filter(b => b.type !== e.type && overlap(b, e));
       if (cross.length) {
-        if (strongEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
+        if (!eyeOnly && strongEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
         else e.reason = "mixed";
       }
     }
@@ -309,7 +315,7 @@ function assess(record, ch, byLead, from, to, log, out, recent) {
   group.rows = split;
   const active = split.filter((e) => !e.reason);
   if (!active.length) return;
-  const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 });
+  const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 }, weights.models);
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
   const view = out.subarray(base, base + n);
   const context = { base, input, candidates, framesBefore, view, group, accepted: [] };
@@ -441,13 +447,15 @@ function referenceCheck(record, clean, ch, e, used) {
     improved: support >= policy.spatialR && Math.abs(after) < Math.abs(before) };
 }
 
-export async function autoClean(record, scan, progress, yieldPage) {
+export async function autoClean(record, scan, progress, yieldPage, branch = policy.id) {
+  if (branch !== policy.id && branch !== "NC-auto-Mix") throw Error("未知的智能清洗分支。");
+  const weights = branch === "NC-auto-Mix" ? mix : real;
   const started = performance.now();
   const { fs, channels, types, qc } = record;
   const seconds = channels[0].length / fs;
   const clean = channels.map((x) => x.slice());
   const log = {
-    policy,
+    policy: { ...policy, id: branch, denoiser: weights.version + " CNN-F", epoch: weights.models.F.epoch },
     at: new Date().toISOString(),
     groups: [],
     skipped: [],
@@ -509,6 +517,7 @@ export async function autoClean(record, scan, progress, yieldPage) {
         log,
         clean[ch],
         recent,
+        weights,
       );
     }
     const accepted = log.groups
@@ -561,6 +570,17 @@ export async function autoClean(record, scan, progress, yieldPage) {
   for (const { ch, rows } of log.groups) {
     for (const e of rows) {
       if (e.changed) {
+        // Measure the final native-grid delta, including both tapered edges.
+        const a = Math.round(e.start * fs), b = Math.round(e.end * fs);
+        let samples = 0, sum = 0, peakUv = 0;
+        for (let i = a; i < b; i++) {
+          const delta = clean[ch][i] - channels[ch][i];
+          if (delta !== 0) samples++;
+          sum += delta * delta;
+          peakUv = Math.max(peakUv, Math.abs(delta));
+        }
+        e.modification = { weights: log.policy.denoiser, epoch: log.policy.epoch,
+          samples, rmsUv: Math.sqrt(sum / (b - a)), peakUv };
         e.referenceCheck = referenceCheck(record, clean, ch, e, used);
         e.outcome = e.referenceCheck?.improved ? "referenceImproved" : "modifiedUncertain";
       } else if (e.reason === "rollback" && e.attempts.some(a => a.fidelityRisk)) {

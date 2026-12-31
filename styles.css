@@ -3835,7 +3835,8 @@ button[data-type=muscle] {--hit:#6945ae;--tint:#eee6ff}
 #drift-panel summary { cursor:pointer; color:var(--ink); font-weight:600 }
 #drift-mode { float:right; font-weight:500; color:var(--primary) }
 #drift-panel p { margin:8px 0; overflow-wrap:anywhere }
-#drift-panel select { width:100%; margin-top:5px; padding:7px; font-size:14px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:white }
+#auto-branch { margin-bottom:8px }
+#auto-branch, #drift-panel select { width:100%; margin-top:5px; padding:7px; font-size:14px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:white }
 #drift-panel .drift-actions,#drift-state { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px }
 #drift-panel .outline-btn { width:auto; padding:6px 12px; min-height:32px; font-size:13px }
 #drift-panel button:disabled {opacity:.5}
