@@ -1232,6 +1232,8 @@ dialog::backdrop {
   border-radius: 7px;
   background: var(--subtle);
 }
+.mode-families:has([data-method="eog"]) { grid-template-columns: repeat(3, 1fr) }
+#eog-guide { font-size:13px; line-height:1.6; overflow-wrap:anywhere }
 .mode-families button {
   font-size: 13px;
   border-radius: 4px;

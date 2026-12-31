@@ -239,7 +239,7 @@
               <div class="panel-title">
                 <span class="title-pack"
                   ><i data-icon="database"></i>
-                  <h3><span class="step-no">01</span>导入 EEG</h3></span
+                  <h3><span class="step-no">01</span>识别伪迹</h3></span
                 ><button id="examples" class="text-btn" title="选择实录或合成示例">
                   示例库<i data-icon="arrow-up-right"></i>
                 </button>
@@ -307,10 +307,10 @@
                 </div>
               </details>
               <div id="review-card">
-                <label for="auto-branch">清洗分支</label>
+                <label for="auto-branch">清洗范围</label>
                 <select id="auto-branch">
-                  <option value="NC-auto-2.4">NC-auto-2.4 · Real-F 对照</option>
-                  <option value="NC-auto-Mix">NC-auto-Mix · Mix-F 眼电实验</option>
+                  <option value="NC-auto-2.4">眼电与肌电（默认）</option>
+                  <option value="NC-auto-Mix">仅眼电（实验性）</option>
                 </select>
                 <strong id="review-note" role="status"></strong>
                 <p id="review-warning" hidden></p>
@@ -325,6 +325,7 @@
                 </div>
                 <div class="mode-families">
                   <button data-method="ica">ICA 复核</button>
+                  <button data-method="eog">EOG 回归</button>
                   <button data-method="ecg">ECG 回归</button>
                 </div>
               <div id="basic-tools" hidden>
@@ -335,6 +336,7 @@
                 <p id="basic-note"></p>
                 <button id="check-leads" class="text-btn">检查坏导联 ↗</button>
               </div>
+              <p id="eog-guide" role="status" hidden></p>
               <div id="ica-guide" hidden>
                 <strong>浏览器本地计算 · 无需安装</strong>
                 <p>先分离成分，再勾选并预览。确认后才从整段 EEG 扣除所选成分。</p>
@@ -402,7 +404,7 @@
               <details id="study-links">
                 <summary>研究工具</summary>
               <button id="open-lab" class="qc-link">
-                <i data-icon="sparkles"></i>保真实验室<span>对照 CNN-T / F</span
+                <i data-icon="sparkles"></i>Research Lab<span>模型对照</span
                 ><i data-icon="arrow-right"></i>
               </button>
               <button id="try-conflict" class="qc-link">
@@ -417,7 +419,7 @@
               <div class="panel-title viewer-head">
                 <span class="title-pack"
                   ><i data-icon="wave"></i>
-                  <h3><span class="step-no">03</span>查看结果</h3>
+                  <h3><span class="step-no">03</span>查看科学证据</h3>
                   <span class="viewer-status">
                     <em></em
                     ><span id="result-status" aria-live="polite">准备中</span>
@@ -892,7 +894,8 @@
             <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
             <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
             <div class="lab-overflow" id="lab-comparison"></div>
-            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的混合训练结果仅供预览。要试用 Mix-F 局部眼电校正，请在工作台选择 NC-auto-Mix。</small>
+            <small id="lab-eog-note"></small>
+            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的混合训练结果仅供预览。要试用 Mix-F 局部眼电校正，请在工作台选择「仅眼电（实验性）」。</small>
             <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
               <div class="gate-options">
                 <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>

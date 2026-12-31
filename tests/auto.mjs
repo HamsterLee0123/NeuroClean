@@ -85,6 +85,12 @@ test("NC-auto-Mix writes only approved ocular residuals from Mix-F on the origin
   assert.equal(log.policy.denoiser, "NC-Mix-1 CNN-F");
   assert.equal(log.policy.epoch, 16);
   assert.ok(log.changed > 0 && log.funnel.outcomes.riskRollback > 0);
+  const rows = log.groups.flatMap(g => g.rows);
+  const first = rows.find(e => e.changed);
+  assert.ok(first.start < first.eyeEvent.seed[0] && first.end > first.eyeEvent.seed[1]);
+  assert.ok(first.start < 1 && first.end > 1);
+  assert.ok(rows.some(e => e.changed && e.start < 4 && e.end > 4));
+  assert.ok(rows.some(e => e.strength > 25 && !e.attempts[0].failed.length));
   let count = 0;
   for (const g of log.groups) {
     const base = Math.round(g.start * fs);
@@ -94,6 +100,11 @@ test("NC-auto-Mix writes only approved ocular residuals from Mix-F on the origin
       if (e.attempts) {
         assert.equal(e.type, "blink");
         assert.ok(e.supported && e.ocular.supported);
+        assert.deepEqual(e.attempts.map(a => a.strength), [25,50,75,100]);
+        const eligible = e.attempts.filter(a => !a.failed.length);
+        eligible.sort((a,b) => a.projection[1] - b.projection[1]);
+        assert.equal(e.strength, eligible[0]?.strength);
+        assert.ok(eligible.every(a => a.projection[1] < a.projection[0]));
       }
       if (e.reason !== "apply") {
         assert.equal(e.modification, undefined);
@@ -132,6 +143,28 @@ test("NC-auto-Mix leaves muscle marks and overlapping blinks unchanged", async (
   assert.ok(rows.some(e => e.reason === "mixEyeOnly"));
   assert.equal(log.funnel.trials, 0);
   assert.deepEqual(clean, record.channels);
+});
+
+test("Mix rejects truncated evidence and checks the full event for QC and muscle", async () => {
+  const d = demo("blink");
+  const record = inspect({ ...d, units: d.names.map(() => "μV") });
+  const scan = screen(record);
+  scan.byLead = scan.byLead.map(list => list.filter(e => e.start < 1));
+  // Outside the short detector hit, but inside the recovered blink.
+  record.qc[0].localQC = [{ start: .94, end: .99, level: 2 }];
+  scan.byLead[1].push({ start: .96, end: 1.07, type: "muscle" });
+  const run = () => autoClean(record, scan, () => {}, undefined, "NC-auto-Mix");
+  const { clean, log } = await run();
+  for (const [ch,reason] of [[0,"localQC"],[1,"mixed"]]) {
+    assert.ok(log.groups.some(g => g.ch === ch && g.rows.some(e => e.eyeEvent && e.reason === reason)));
+    assert.deepEqual(clean[ch], record.channels[ch]);
+  }
+  record.channels = record.channels.map(x => x.subarray(128));
+  scan.byLead = scan.byLead.map(list => list.map(e => ({...e,start:e.start-.5,end:e.end-.5})));
+  const truncated = await run();
+  assert.ok(truncated.log.groups.some(g => g.rows.some(e => e.reason === "mixBoundary")));
+  assert.equal(truncated.log.changed,0);
+  assert.deepEqual(truncated.clean, record.channels);
 });
 
 test("No usable signals or low sample rate produces an explicit unchanged result", async () => {

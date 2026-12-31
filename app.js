@@ -35,6 +35,7 @@ function methodName(config) {
   if (config.mode === "auto" && !config.branch) return "智能清洗 · 实验性";
   if (config.mode === "auto") return config.branch === "NC-auto-Mix"
     ? "NC-auto-Mix · Mix-F 眼电实验" : "NC-auto-2.4 · Real-F 对照";
+  if (config.mode === "eog") return "多通道 EOG 回归";
   if (config.mode === "ica")
     return (
       (config.mne ? "ICA · MNE " + config.mne : "浏览器 FastICA") +
@@ -84,6 +85,7 @@ function settings() {
     strength: mode === "auto" ? "adaptive" : Number($("strength").value),
   };
   if (mode === "auto") config.branch = $("auto-branch").value;
+  if (mode === "eog") config.strength = 100;
   if (mode === "ica") config.fullRank = $("ica-size").value === "full";
   if (mode === "ecg") config.lagged = $("ecg-method").value === "lag";
   if (config.mode === "targeted") {
@@ -640,7 +642,7 @@ function redrawConfig() {
   $("auto-branch").disabled = busy;
   const eyeOnly = config.branch === "NC-auto-Mix";
   $("review-scope").textContent = eyeOnly
-    ? "仅试算疑似眼电。需强 EOG 相关，或同时有同区支持、额前同步和额前优势。肌电、高频待查及其重叠段保留原样。"
+    ? "根据 EOG 或同步额前波形估计眨眼起止。比较四档强度，选择通过检查且眼电投影最低的一档。证据不足或与肌电重叠时保留原样。"
     : "对有充分证据的眼电和肌电，从 25% 到 100% 逐档试算。疑似削顶、平直或节律冲突时保留原样。";
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
@@ -648,6 +650,7 @@ function redrawConfig() {
     (eyeOnly ? "Mix-F 不处理肌电。" : "肌电需独立参考或同侧额颞配对支持，请复核电极与设备噪声。");
   $("review-warning").title = warnings.map(w => record.names[w.channel]).join("、");
   const problem = $("drift-select").value !== (record.drift?.mode ?? "off") ? "请先应用基线设置或选回当前方式。" :
+    mode === "eog" && !record.types.includes("EOG") ? "需要同步 EOG 参考，请先核对通道类型。" :
     ica ? icaProblem(record) : targeted ? targetProblem(config, record)
     : automatic && (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
   $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
@@ -656,10 +659,16 @@ function redrawConfig() {
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !clean;
   $("audit").disabled = busy;
+  $("eog-guide").hidden = mode !== "eog";
+  if (mode === "eog") {
+    const refs = record.names.filter((_,i) => record.types[i] === "EOG");
+    $("eog-guide").textContent = problem || "全段联合回归 · " + refs.join("、") +
+      "。仅修改 EEG，可能同时移除与眼动同步的脑活动。";
+  }
   $("ica-guide").hidden = !ica;
   $("ica-limit").textContent = ica ? problem : "";
   for (const el of all(".strength-label,#strength,.range-ends"))
-    el.hidden = ica || automatic;
+    el.hidden = ica || automatic || mode === "eog";
   const selected = artifactTypes.filter((type) =>
     config.targets?.includes(type.id),
   );
@@ -673,7 +682,8 @@ function redrawConfig() {
   $("strength").style.setProperty("--pct", config.strength + "%");
   $("run").disabled = busy || Boolean(problem);
   const label = {
-    auto: eyeOnly ? "运行 NC-auto-Mix" : "一键智能清洗",
+    auto: eyeOnly ? "智能清洗眼电" : "一键智能清洗",
+    eog: "运行 EOG 回归",
     ica: "拟合并复核 ICA",
     bandpass: "运行带通滤波",
     targeted: mode === "ecg" ? "运行心电回归" : "运行专项去噪",
@@ -694,7 +704,7 @@ function redrawConfig() {
     }
     $("viewer").dataset.status = (clean ? matches : outputSignals()) ? "ready" : "pending";
     const inputStatus = record.drift ? "基线已校正" : record.beforeECG ? "心电已校正" : "等待处理";
-    const outputStatus = !auditLog ? "处理完成" : auditLog.changed ? "已修改，待复核" :
+    const outputStatus = metrics?.eogRegression ? (metrics.removed ? "已回归，待复核" : "未修改输入") : !auditLog ? "处理完成" : auditLog.changed ? "已修改，待复核" :
       record.drift ? "仅基线校正" : "保留输入";
     setStatus(!clean ? inputStatus : matches ? outputStatus : "配置已修改");
   }
@@ -917,7 +927,7 @@ function loadRecord(next, result = null, baselineChange = false) {
       $("ecg-channel").value = applied.ecgChannel;
   }
   mode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
-    : ["bandpass", "targeted", "ica"].includes(applied?.mode) ? applied.mode : "auto";
+    : ["bandpass", "targeted", "ica", "eog"].includes(applied?.mode) ? applied.mode : "auto";
   $("expert-tools").open = mode !== "auto";
   $("strength").value = applied && mode !== "auto" ? applied.strength : 85;
   $("channel").innerHTML = record.names
@@ -1060,7 +1070,9 @@ async function run() {
 }
 
 async function storeResult(source, result, config) {
-  const message = !result.log ? "处理完成" : result.log.changed ? "已修改，去噪效果需复核" :
+  const message = result.metrics.eogRegression
+    ? (result.metrics.removed ? "EOG 回归已修改波形，需复核" : "未修改输入")
+    : !result.log ? "处理完成" : result.log.changed ? "已修改，去噪效果需复核" :
     (source.drift ? "基线已校正，AI 未再修改 · " : "未修改输入 · ") +
     explainUnchanged(result.log, source.types.filter(t => t === "EEG").length).title;
   try {
@@ -1438,7 +1450,7 @@ $("guides").innerHTML = [
   ],
   [
     "智能清洗 · 实验性",
-    "默认 NC-auto-2.4 使用 Real-F 作为研究对照。NC-auto-Mix 仅用 Mix-F 试算眼电，另需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且占优。与肌电或高频待查重叠时保留输入。全段均值和峰峰值仅供参考。每约 0.25 秒检查半秒波形。平直、疑似削顶、触及量程或局部峰峰值超过 1000 μV 时保护该段。超过 500 且不超过 1000 μV 时，眼电另需额区同步、额区占优和独立眼电参考，肌电另需同侧额颞配对证据。仅模型副本去均值。点击「查看决策依据」可按导联和时间查询。对通过初筛的候选运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。每个子段依次试算 25%、50%、75%、100%，采用首个通过档位。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA 和 ECG 回归。每次运行都从工作台输入重新开始。",
+    "默认 NC-auto-2.4 使用 Real-F 作为研究对照。NC-auto-Mix 仅用 Mix-F 试算眼电，另需 EOG |r| ≥ 0.65 或同区支持、额前成对同步且占优。与肌电或高频待查重叠时保留输入。全段均值和峰峰值仅供参考。每约 0.25 秒检查半秒波形。平直、疑似削顶、触及量程或局部峰峰值超过 1000 μV 时保护该段。超过 500 且不超过 1000 μV 时，眼电另需额区同步、额区占优和独立眼电参考，肌电另需同侧额颞配对证据。仅模型副本去均值。点击「查看决策依据」可按导联和时间查询。对通过初筛的候选运行 TCN，125 Hz、2 秒窗、1 秒步长。局部标记有空间或参考支持、对应噪信比估计达到 0 dB 且无节律冲突时，才尝试 CNN-F。仅将 100 Hz 副本的局部校正量映回原采样点。对照分支逐段采用首个通过档位。仅眼电分支估计完整事件边界，试算 25%、50%、75%、100%，选择符合检查且剩余眼电投影最低的一档。投影仅为筛选指标。眼电检查低频波动，肌电检查高频包络，并检查参考相关、TCN 噪信比、频带功率、新谱峰、节律形态、局部斜率及相邻修改。未通过时只撤回当前试算。功率汇总比较实际输出与输入，在通过检查的上下文内先加总再转 dB，重叠窗会重复计入。阈值未经过独立验证。展开高级设置可使用带通、专项滤波、ICA、EOG 回归和 ECG 回归。每次运行都从工作台输入重新开始。",
   ],
   [
     "多通道与共同事件",
@@ -1525,6 +1537,7 @@ function showLab(example, focus, route) {
     example ? 0 : channel,
     example ? 0 : focus ? focus.peak - 4 : offset,
     { html, dialog, download, focus, shared: example ? null : syncReview,
+      icaOutput: !example && applied?.mode === "ica" ? clean : null,
       onConfirm: example ? null : applyReview },
   );
 }

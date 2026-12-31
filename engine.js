@@ -1,3 +1,4 @@
+import { fitEOG } from "./eog-regression.js";
 import { autoClean } from "./auto-clean.js";
 import { laggedECG } from "./cardiac.js";
 import { deepDenoise } from "./preservation.js";
@@ -17,7 +18,9 @@ export async function processRecord(
   const started = performance.now();
   const clean = [];
   const lags = [];
-  const process =
+  const eog = config.mode === "eog" ? fitEOG(record) : null;
+  if (eog && !eog.indices.length) throw Error("没有可用的同步 EOG。请检查参考通道类型、平直或缺失数据。");
+  const process = eog ? eog.correct :
     config.mode === "targeted"
       ? config.lagged && config.strength > 0
         ? laggedECG(record, config, lags)
@@ -36,6 +39,10 @@ export async function processRecord(
     onProgress((i + 1) / record.channels.length);
   }
   const metrics = calculateMetrics(record, clean);
+  if (eog) metrics.eogRegression = {
+    references: eog.indices.map(i => record.names[i]), rank: eog.indices.length,
+    method: "centered multivariate OLS", samples: record.channels[0].length,
+  };
   if (lags.length) metrics.lags = lags;
   metrics.seconds = (performance.now() - started) / 1000;
   return { clean, metrics };

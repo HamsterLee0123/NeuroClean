@@ -1,3 +1,4 @@
+import { blinkEvents } from "./blink-event.js";
 import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
 import { musclePairR, jointEvidence, correlation, trace, referenceLead } from "./joint.js";
@@ -124,6 +125,15 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     )
       failed.push("reference");
   }
+  let projection;
+  if (e.eyeEvent) {
+    const source = trace(peer(e.eyeEvent.source), fs, "blink");
+    const r = correlation(x, source, a, b);
+    const s = correlation(y, source, a, b);
+    if (r != null && s != null) projection = [Math.abs(r)*before, Math.abs(s)*after];
+    if (!projection || Math.abs(r) < policy.spatialR || projection[1] >= projection[0])
+      failed.push("projection");
+  }
   // Residual and reference failures concern efficacy, not signal preservation.
   const efficacyFailures = failed.length;
   let maxPeerShift = 0;
@@ -154,7 +164,7 @@ function effect(raw, trial, fs, a, b, e, channels, base) {
     highChange = Math.sqrt(delta / Math.max(1e-12, energy));
     if (!(highChange <= policy.maxHighChange)) failed.push("highChange");
   }
-  return { before, after, reduction, reference, maxPeerShift, highChange, failed,
+  return { before, after, reduction, reference, projection, maxPeerShift, highChange, failed,
     fidelityRisk: failed.length > efficacyFailures };
 }
 
@@ -212,8 +222,8 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
     n = Math.round(8 * fs);
   const slice = raw.subarray(base, base + n);
   const rows = jointEvidence(record, byLead, ch, base / fs, (base + n) / fs)
-    .filter((e) => overlap(e, { start: from, end: to }))
-    .map((e) => ({
+    .filter((e) => e.eyeEvent ? e.start >= from && e.start < to : overlap(e, { start: from, end: to }))
+    .map((e) => e.eyeEvent ? e : ({
       ...e,
       start: Math.max(from, e.start),
       end: Math.min(to, e.end),
@@ -234,8 +244,10 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
       Math.abs(e.reference?.r) >= policy.spatialR ||
       (e.ocular.paired && e.ocular.regional && e.ocular.fdi > 0)
     ))) e.reason = "mixEvidence";
+    else if (eyeOnly && (!e.eyeEvent || e.eyeEvent.ambiguous)) e.reason = "mixBoundary";
     else {
-      const cross = rows.filter(b => b.type !== e.type && overlap(b, e));
+      // Recovered blinks may extend past the current four-second core.
+      const cross = (eyeOnly ? byLead[ch] : rows).filter(b => b.type !== e.type && overlap(b, e));
       if (cross.length) {
         if (!eyeOnly && strongEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
         else e.reason = "mixed";
@@ -254,12 +266,11 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
       split.push(e);
       continue;
     }
-    for (let j = Math.floor(e.start); j < e.end; j++) {
-      const part = {
-        ...e,
-        start: Math.max(j, e.start),
-        end: Math.min(j + 1, e.end),
-      };
+    // Keep a recovered blink intact even across a second boundary.
+    for (let start = e.start; start < e.end;) {
+      const end = eyeOnly ? e.end : Math.min(Math.floor(start)+1, e.end);
+      const part = { ...e, start, end };
+      start = end;
       split.push(part);
       const conflicts = candidates.filter((r) =>
         overlap(part, {
@@ -331,6 +342,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
     const initial = nsr(view, fs, w.pos)?.[head];
     e.attempts = [];
     e.reason = "rollback";
+    let best;
     for (const strength of policy.strengths) {
       // Only the new interval is speculative. Previous edits remain in view.
       for (let t = a; t < b; t++) {
@@ -401,14 +413,17 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
           }
         }
       }
-      if (!attempt.failed.length) {
-        e.strength = strength;
-        e.reason = "apply";
-        context.accepted.push(e);
-        for (const [c, guard] of updates) c.group.guard = guard;
-        break;
+      if (!attempt.failed.length && (!best || attempt.projection[1] < best.score)) {
+        best = { strength, score: attempt.projection?.[1], samples: view.slice(a,b), updates };
+        if (!eyeOnly) break;
       }
-      view.set(slice.subarray(a, b), a);
+    }
+    view.set(best ? best.samples : slice.subarray(a,b), a);
+    if (best) {
+      e.strength = best.strength;
+      e.reason = "apply";
+      context.accepted.push(e);
+      for (const [c, guard] of best.updates) c.group.guard = guard;
     }
   }
 }
@@ -483,6 +498,10 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
     return [];
   });
   reviewSpatial(record,byLead,[]);
+  if (weights === mix) {
+    log.policy.selection = "minimum-ocular-projection";
+    for (const [ch,list] of byLead.entries()) byLead[ch] = blinkEvents(record,list,ch);
+  }
   const eligible = types.flatMap((t, ch) =>
     t === "EEG" && !log.skipped.some((e) => e.ch === ch) ? [ch] : [],
   );

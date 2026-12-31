@@ -171,9 +171,10 @@ export function reviewSpatial(record, byLead, events) {
         return h && h.start <= t && usable(record, i, a, b) ? [i] : [];
       });
       const fp = hits.filter((i) => frontal.test(layout[i]?.id));
-      const paired = fp.some((i, k) =>
-        fp.slice(k + 1).some((j) => corr(get(i), get(j)) >= 0.65),
+      const frontalPeers = fp.filter(i =>
+        fp.some(j => i !== j && corr(get(i), get(j)) >= 0.65),
       );
+      const paired = frontalPeers.length > 0;
       const targets = ch < 0 ? hits : [ch];
       const ref = referenceLead(record, "EOG", a/fs, b/fs);
       const refs =
@@ -209,7 +210,7 @@ export function reviewSpatial(record, byLead, events) {
         front,
         back,
         fdi,
-        frontalHits: fp.length,
+        frontalHits: fp.length, frontalPeers,
         paired,
         regional,
         refR,

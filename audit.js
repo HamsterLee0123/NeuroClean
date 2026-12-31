@@ -8,6 +8,7 @@ export const labels = {
   unsupported: "缺少同区或独立参考支持",
   mixed: "眼电与肌电或高频线索重叠",
   mixEyeOnly: "NC-auto-Mix 仅处理眼电，保留高频候选",
+  mixBoundary: "无法可靠估计完整眼电事件，保留输入",
   mixEvidence: "Mix-F 缺少强 EOG 相关或充分的额前空间证据",
   weak: "TCN 未达阈值或无法估计",
   rhythm: "节律冲突，保留",
@@ -25,6 +26,7 @@ const reason = {
   localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 增强",
   highChange: "高频包络变化超限",
   reference: "强参考相关未下降",
+  projection: "眼电投影未下降或支持不足",
   residual: "局部信号指标降幅不足",
   newPeak: "出现新谱峰",
   morphology: "节律形态或时长变化",
@@ -36,23 +38,28 @@ const reason = {
   emg: "肌电估计未下降",
 };
 const $ = (id) => document.getElementById(id);
-const fmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "—");
+const fmt = (n, digits = 2) => (Number.isFinite(n) ? n.toFixed(digits) : "—");
 
-function explain(group, e) {
+function explain(group, e, record) {
   const w = group.windows.find((w) => w.start === e.window);
   const type = labelOf(e);
   const lines = [
     type +
       "候选 · " +
-      fmt(e.start) +
+      fmt(e.start, 3) +
       "–" +
-      fmt(e.end) +
+      fmt(e.end, 3) +
       " s · " +
       (e.outcome ? outcomes[e.outcome] + " · " : "") + labels[e.reason],
   ];
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，筛选参考相关 " + fmt(e.reference?.r),
   );
+  if (e.eyeEvent) {
+    const { seed, source, leads } = e.eyeEvent;
+    lines.push("检测 " + seed.map(t=>fmt(t,3)).join("–") + " s，边界参考 " +
+      leads.map(i=>record.names[i]).join("、") + "，残留按 " + record.names[source] + " 的低频投影估计");
+  }
   if (e.modification) {
     const { weights, epoch, samples, rmsUv, peakUv } = e.modification;
     lines.push(`实际采用 ${weights} 第 ${epoch} 轮，修改 ${samples} 点，子段差值 RMS ${rmsUv.toPrecision(3)} μV，最大绝对差 ${peakUv.toPrecision(3)} μV`);
@@ -90,14 +97,15 @@ function explain(group, e) {
     for (const a of e.attempts) {
       const outcome = a.failed.length
         ? [...new Set(a.failed)].map((k) => reason[k] || k).join("、")
-        : "采用此档";
+        : a.strength === e.strength ? "采用此档" : "通过，未选用";
       lines.push(
         a.strength +
           "% · " +
           metric +
           "降幅 " +
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
-          (a.reference ? " · 筛选参考 r " + a.reference.map(fmt).join(" → ") : "") +
+          (a.projection ? " · 眼电投影 RMS " + a.projection.map(v => fmt(v,3)).join(" → ") + " μV" : "") +
+          (a.reference ? " · 筛选参考 r " + a.reference.map(v => fmt(v)).join(" → ") : "") +
           (a.local ? " · 1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
             (k === "lowGamma" ? "30–45 Hz" : k) + " " + fmt(Math.abs(v.min)>v.max ? v.min : v.max) + " dB"
           ).join("、") : "") +
@@ -126,7 +134,7 @@ function explain(group, e) {
           " dB",
       );
     if (e.eogRawR)
-      lines.push("眼电原波形相关 " + e.eogRawR.map(fmt).join(" → "));
+      lines.push("眼电原波形相关 " + e.eogRawR.map(v => fmt(v)).join(" → "));
     if (e.maxPeerShift != null)
       lines.push("同区最大相关变化 " + fmt(e.maxPeerShift));
     if (failed.length)
@@ -150,7 +158,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     <div id="audit-answer" role="status"></div>
     <label>决策片段 <select id="audit-filter"><option value="">全部</option></select></label>
     <div id="audit-list"></div><button id="audit-more" class="text-btn">继续查看</button>
-    <p>点击片段定位波形。相邻子段可能属于同一事件。按强度从低到高试算，首个通过即停止。1% 降幅等阈值均为探索性设置。局部指标也包含神经活动。独立参考只看干净真值误差或未参与决策的 EOG／EMG 相关性，筛选参考不计入。即使参考指标改善，仍可能残留污染或损失脑信号。完整记录见 JSON 报告。</p>
+    <p>点击片段定位波形。相邻子段可能属于同一事件。${log.policy.selection ? "比较四档，在通过检查的档位中选择剩余眼电投影最低者。投影是筛选指标。" : "按强度从低到高试算，首个通过即停止。"}1% 降幅等阈值均为探索性设置。局部指标也包含神经活动。独立参考只看干净真值误差或未参与决策的 EOG／EMG 相关性，筛选参考不计入。即使参考指标改善，仍可能残留污染或损失脑信号。完整记录见 JSON 报告。</p>
     </div>`,
   );
   if (log.funnel) {
@@ -183,7 +191,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
       .flatMap((g) =>
         g.rows
           .filter((e) => e.start <= t && t < e.end)
-          .map((e) => explain(g, e)),
+          .map((e) => explain(g, e, record)),
       );
     const frame = log.tcn[ch]
       .filter(
@@ -265,9 +273,9 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
       b.textContent =
         record.names[g.ch] +
         " · " +
-        fmt(e.start) +
+        fmt(e.start, 3) +
         "–" +
-        fmt(e.end) +
+        fmt(e.end, 3) +
         " s · " +
         labelOf(e) +
         " · " +

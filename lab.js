@@ -1,9 +1,10 @@
+import { fitEOG } from "./eog-regression.js";
 import { eye2Preview } from "./eye2-view.js";
 import { eyePreview } from "./eye-view.js";
 import { mix } from "./model/mix.js";
 import { curves } from "./model/mix-curves.js";
 import { reviewSpatial, showEvidence, ocularText, muscleText } from "./spatial.js";
-import { jointEvidence } from "./joint.js";
+import { jointEvidence, correlation, referenceLead, trace } from "./joint.js";
 import { setupSelective } from "./selective-view.js";
 import { references, referenceList } from "./references.js";
 import { showMontage } from "./montage.js";
@@ -218,8 +219,9 @@ export function openLab(
   record,
   channel,
   offset,
-  { html, dialog, download, shared, onConfirm, focus: initialFocus },
+  { html, dialog, download, shared, onConfirm, icaOutput, focus: initialFocus },
 ) {
+  let regression;
   const key = (session = {}),
     fs = record.fs,
     n = Math.round(fs * 8);
@@ -381,11 +383,37 @@ export function openLab(
         ...["mlp", "cnn", "unet"].map(k => cnn(waves[0], k))];
       const names = [...benchNames, "MLP", "1D-CNN", "U-Net"];
       const keys = Object.keys(bands);
-      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>差值 RMS (µV)</th><th>RRMSE</th><th>" +
-        keys.join("</th><th>") + "</th></tr></thead><tbody>" + outputs.map((y, i) => {
+      let eog, regressed, confirmed;
+      if (!inject) {
+        regression ??= fitEOG(record);
+        const window100 = x => resample(x.subarray(first, first+n),fs);
+        const refIndex = referenceLead(record, "EOG", start, start+8);
+        if (refIndex >= 0) eog = trace(window100(record.channels[refIndex]),100,"blink");
+        outputs.unshift(waves[0]);
+        names.unshift("输入");
+        if (regression.indices.length) {
+          regressed = window100(regression.correct(record.channels[ch]));
+          outputs.push(regressed);
+          names.push("多通道 EOG 回归");
+        }
+        if (icaOutput) {
+          confirmed = window100(icaOutput[ch]);
+          outputs.push(confirmed);
+          names.push("ICA · 人工确认");
+        }
+        el("eog-note").textContent = [
+          regression.indices.length ? "回归使用全段同步参考 " + regression.indices.map(i=>record.names[i]).join("、") + "。" : "没有可用的同步 EOG，未做回归。",
+          eog ? "低频相关取 " + record.names[refIndex] + " 与本窗 EEG 的 5 Hz 低通波形。拟合参考相关下降不能证明神经保真。" : "",
+          icaOutput ? "ICA 使用工作台已确认的结果。" : "在工作台确认 ICA 成分并移除后，可在此对照。",
+        ].join("");
+      } else el("eog-note").textContent = "注入只改变当前 EEG，未同步修改参考，跳过回归与 ICA 比较。";
+      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>差值 RMS (µV)</th><th>RRMSE</th>" +
+        (eog ? "<th>EOG |r|</th>" : "") + "<th>" + keys.join("</th><th>") + "</th></tr></thead><tbody>" + outputs.map((y, i) => {
           const power = powers(y);
           const err = truth && rms(truth) > 1e-9 ? rms(y,truth)/rms(truth) : null;
-          return `<tr><th>${names[i]}</th><td>${fmt(rms(y,waves[0]),3)}</td><td>${fmt(err,3)}</td>` + keys.map(k => {
+          const r = eog && correlation(trace(y,100,"blink"),eog,0,y.length);
+          const eogCell = eog ? "<td>" + fmt(r == null ? null : Math.abs(r),3) + "</td>" : "";
+          return `<tr><th>${names[i]}</th><td>${fmt(rms(y,waves[0]),3)}</td><td>${fmt(err,3)}</td>` + eogCell + keys.map(k => {
             const base = stats[0].power[k];
             return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
           }).join("") + "</tr>";
@@ -634,7 +662,7 @@ export function openLab(
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
 
         const applied = reviewed.some((v,j)=>v!==input[j]);
-        const guidance = useMix() ? "此处仅预览。工作台可选 NC-auto-Mix 试算眼电，实验室审核和保真分析仍用 NC-Real-1。" :
+        const guidance = useMix() ? "此处仅预览。工作台可选「仅眼电」 试算眼电，实验室审核和保真分析仍用 NC-Real-1。" :
           inject ? "注入对照只读。" : applied ? "审核结果仅预览已选段，未写入工作台。" : "审核结果尚无改动。";
         el("preview-note").textContent = "CNN-T / CNN-F 显示整窗推理，差值小图共用 ±" + deltaScale + " μV。" + guidance;
         el("deltas").innerHTML = [2,3].map(i => {
@@ -943,6 +971,8 @@ export function openLab(
           refPower,
           peakNote,
           selective: selective.report,
+          eogRegressionRefs: regressed && regression.indices.map(i => record.names[i]),
+          confirmedICA: !!confirmed,
           experimentalEye: eyeReport,
           experimentalEye2: eye2Report,
           channelQuality: record.qc?.[ch] ?? null,
@@ -973,7 +1003,8 @@ export function openLab(
           [
             "time_s,input_uV,bandpass_uV,CNN_T_uV,CNN_F_uV" +
               (inject ? ",before_injection_uV" : ",reviewed_uV") + ",selective_uV,gate_active" + (selective.paper ? ",paper_uV,paper_active" : "") +
-              (selective.guard ? ",protected_uV,protected_active,rhythm_candidate,conflict,review_required" : "") + ",mix_CNN_T_uV,mix_CNN_F_uV",
+              (selective.guard ? ",protected_uV,protected_active,rhythm_candidate,conflict,review_required" : "") + ",mix_CNN_T_uV,mix_CNN_F_uV" +
+              (regressed ? ",EOG_regression_uV" : "") + (confirmed ? ",ICA_confirmed_uV" : ""),
             ...Array.from(x, (v, i) =>
               [
                 start + i / 100,
@@ -983,6 +1014,7 @@ export function openLab(
                 ...(selective.paper ? [selective.paper.output[i], selective.paper.active[i]] : []),
                 ...(selective.guard ? [selective.guard.output[i],selective.guard.active[i],selective.guard.rhythm[i],selective.guard.conflict[i],selective.guard.review[i]] : []),
                 mixed[0][i], mixed[1][i],
+                ...(regressed ? [regressed[i]] : []), ...(confirmed ? [confirmed[i]] : []),
               ].join(","),
             ),
           ].join("\n"),

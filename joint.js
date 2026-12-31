@@ -83,7 +83,7 @@ export function jointEvidence(record, byLead, ch, start, end) {
       const left = Math.max(e.start, start),
         right = Math.min(e.end, end);
       const hits = peers.filter((p) => p.start < right && p.end > left);
-      const cuts = [
+      const cuts = e.eyeEvent ? [left, right] : [
         ...new Set([
           left,
           right,
@@ -140,6 +140,7 @@ export function jointEvidence(record, byLead, ch, start, end) {
           spatial,
           reference,
           ocular: e.ocular,
+          eyeEvent: e.eyeEvent,
           emg: e.emg,
           needsReference, pairedMuscle,
           strongEye: !!strongEye,
