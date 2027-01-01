@@ -1171,6 +1171,7 @@ function openAssistantModal(focusEntry = null) {
     pipeline: applied ? [...steps,{record,config:applied,metrics,log:auditLog}] : steps,
     output: clean ?? record.channels, locate:locateDecision, evidence:showEvidenceLog,
     openSettings: () => apiSettings(dialog),
+    propose: draft => editPlan(draft),
     focusEntry,
   });
 }
@@ -1244,6 +1245,25 @@ function metricText(x) {
 function showResearchAudit() {
   const box=$("research-audit");
   const step=applied ? {config:applied,metrics} : steps.at(-1);
+  const sync=step?.config.profile?.eyeSync;
+  $("eye-jump").hidden=!sync?.ok;
+  const markers=$("eye-marker");
+  markers.replaceChildren();
+  $("eye-locate").onclick=null;
+  if (sync?.ok) {
+    const matches=new Map(step.metrics.profileAudit.eye.blinkMatches.map(b=>[b.index,b.coincident]));
+    const list=document.createDocumentFragment();
+    sync.events.forEach((e,i)=>{
+      const tag=matches.get(i)?localized(" · 同时有 EEG 眼电标记"):"";
+      list.append(new Option(e.onset.toFixed(3)+" s · "+e.type+(e.label!==e.type?" · "+e.label:"")+tag,i));
+    });
+    markers.append(list);
+    $("eye-locate").onclick=()=>{
+      document.querySelector('[data-view="wave"]').click();
+      centerOnEvent({peak:sync.events[markers.value].onset});
+      $("viewer").scrollIntoView({block:"nearest"});
+    };
+  }
   box.hidden=!step?.metrics?.profileAudit;
   box.textContent=box.hidden ? "" : profileResult(step.config,step.metrics.profileAudit);
 }
@@ -1398,7 +1418,7 @@ function setProcessing(value) {
   redrawConfig();
 }
 function createWorker() {
-  return new Worker(new URL("./worker.js?v=8", import.meta.url), {
+  return new Worker(new URL("./worker.js?v=9", import.meta.url), {
     type: "module",
     credentials: "same-origin",
   });
@@ -1447,6 +1467,11 @@ async function run(config = settings()) {
         record: { ...source, events: config.profile ? source.events.map(({onset,label,source})=>({onset,label,source})) : undefined, beforeECG: undefined, beforeDrift: undefined },
         config,
       };
+      if (config.profile?.eyeSync?.ok) {
+        const initial=steps[0]?.record ?? source;
+        const raw=initial.beforeECG ?? initial.beforeDrift?.channels ?? initial.channels;
+        payload.eyeInput={byLead:syncReview.byLead,original:raw===source.channels?null:raw};
+      }
       if (config.mode === "auto") {
         const {byLead, events, warnings} = syncReview;
         payload.scan = {byLead, events, warnings};
@@ -2073,15 +2098,16 @@ $("cancel-run").onclick = () => {
   setProcessing(false);
   notify(clean ? "已取消，保留上次处理结果。" : "已取消，原始信号未改变。");
 };
-$("research-plan").onclick = () => {
+function editPlan(draft) {
   pause();
   const source = record;
-  openProfile(record, studyConfig?.profile, dialog, config => {
+  openProfile(record, draft ? null : studyConfig?.profile, dialog, config => {
     if (source !== record || busy) return;
     studyConfig = config;
     redrawConfig();
-  });
-};
+  }, !!clean, draft);
+}
+$("research-plan").onclick = () => editPlan();
 $("run").onclick = () => run(studyConfig ?? settings("auto"));
 $("regression-run").onclick=()=>run(settings(regressionMode));
 $("ica-run").onclick=()=>run(settings("ica"));

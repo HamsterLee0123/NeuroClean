@@ -18,7 +18,7 @@ async function* lines(file) {
     await reader.cancel();
   }
 }
-function split(row, sep) {
+export function split(row, sep) {
   if (!row.includes('"')) return row.split(sep).map((v) => v.trim());
   const out = [];
   let cell = "",

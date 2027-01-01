@@ -1,3 +1,4 @@
+import {eyeEvents,eyeEvidence} from "./eye-sync.js";
 import {bandPeak, resample, spectrum} from "./preservation.js";
 import {rhythms} from "./rhythm.js";
 
@@ -16,7 +17,7 @@ export function plan(record,p) {
   const targets=[p.study,p.target];
   const selected=new Set(p.conditions);
   const timed=targets.some(k=>["erp","tf","eye"].includes(k)) || p.conditions.length>0;
-  const events=timed?record.events.filter(e=>e.source!=="New Segment" && (!selected.size || selected.has(e.label))):[];
+  const events=targets.includes("eye") ? eyeEvents(p).filter(e=>e.covered) : timed?record.events.filter(e=>e.source!=="New Segment" && (!selected.size || selected.has(e.label))):[];
   const method=p.method;
   if (method==="mix") {
     if (fs<125 || channels[0].length<8*fs) reasons.push("rate");
@@ -108,7 +109,7 @@ function epochs(record,clean,p,events) {
 }
 
 // Bounded, evenly spaced 8 s audit windows. Never use them as whole-night counts.
-export function profileAudit(record,clean,p,events) {
+export function profileAudit(record,clean,p,events,eyeInput) {
   const {fs,channels,types}=record;
   const n=Math.round(fs*8),count=fs>=100?Math.min(8,Math.floor(clean[0].length/n)):0;
   const starts=Array.from({length:count},(_,i)=>Math.round(i*(clean[0].length-n)/Math.max(1,count-1)));
@@ -132,6 +133,19 @@ export function profileAudit(record,clean,p,events) {
   const conditions=epochs(record,clean,p,events);
   const nonEEGIntact=types.every((t,i)=>t==="EEG" || channels[i].every((v,j)=>v===clean[i][j]));
   if (!nonEEGIntact || conditions.some(c=>c.waveformChangeRmsUv>0)) throw Error("Protected signals changed");
-  return {starts,spatial,conditions,nonEEGIntact,
+  let eye;
+  if(p.eyeSync?.ok) {
+    const reference={...record,channels:eyeInput?.original ?? channels};
+    const isolated=events.filter(e=>!e.overlap);
+    eye={
+      blinkMatches:eyeEvidence(p.eyeSync,eyeInput?.byLead??[]),
+      incomplete:eyeEvents(p).filter(e=>!e.covered).length,
+      overlapping:events.length-isolated.length,
+      comparison:eyeInput?.original?"imported-vs-current":"same-input",
+      all:epochs(reference,clean,p,events),
+      isolated:epochs(reference,clean,p,isolated)
+    };
+  }
+  return {starts,spatial,conditions,nonEEGIntact,eye,
     unassessed:sleep?["K-complex","stage agreement"]:[]};
 }

@@ -7050,3 +7050,9 @@ details[name="processing"][open]>summary:after,#review-rail details.rail-section
 #experiment-tabs button {padding:6px 12px;border-radius:6px;color:var(--secondary);background:transparent;font-size:13px}
 #experiment-tabs button[aria-selected="true"] {color:var(--primary);background:var(--accent-bg);font-weight:600}
 @media(max-width:700px){#lab-page .lab-record {flex-basis:100%;gap:6px}}
+#rp-eye input[type=file] {display:block;max-width:100%;margin-top:6px}
+#rp-sync {white-space:pre-line;font-weight:600;margin-top:8px}
+#eye-jump {padding:8px 16px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
+#eye-marker {max-width:min(360px,70vw);padding:6px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+#rp-anchors { max-height: 10rem; overflow: auto; font-size: 12px; }
+#cp-plan, #rp-draft, #cp-objective {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--accent-bg);border-radius:9px;padding:12px;margin:8px 0 12px;font-size:13px;line-height:1.7}

@@ -15,10 +15,12 @@ export async function processRecord(payload,onProgress,beforeChannel) {
   const p=config.profile;
   if (!p) return runMethod(payload,onProgress,beforeChannel);
   const {mode,events}=plan(record,p);
+  if (p.eyeSync && (!p.eyeSync.ok || !p.eyeVerified || mode!=="observe" ||
+      ![p.study,p.target].includes("eye"))) throw Error("Invalid eye synchronization");
   if (!p.confirmed || mode!==config.mode || (mode==="filter" && (config.notchHz!==p.notchHz || config.highpassHz || config.lowpassHz))) throw Error("Invalid research plan");
   const profile={...p,fs:record.fs,times:events.map(e=>e.onset).sort((a,b)=>a-b)};
   const result=await runMethod({...payload,profile},v=>onProgress(v*.9),beforeChannel);
-  result.metrics.profileAudit=profileAudit(record,result.clean,p,events);
+  result.metrics.profileAudit=profileAudit(record,result.clean,p,events,payload.eyeInput);
   onProgress(1);
   return result;
 }

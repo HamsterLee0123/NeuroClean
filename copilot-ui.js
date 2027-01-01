@@ -1,4 +1,5 @@
 import {humanRowSummary} from "./workbench-review.js";
+import {localGoal,draft,describe} from "./research-draft.js";
 import {chatPanel,bindChat} from "./chat-ui.js";
 import {currentAPI} from "./api-settings.js";
 import {checkEOG} from "./eog-regression.js";
@@ -8,7 +9,7 @@ import {intent,qcSummary,eventSummary,stepSummary,safePacket,explanations,report
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
 
-export function openCopilot({record, pipeline, output, channel, time, offset, windowSeconds, dialog, locate, evidence, download, openSettings, focusEntry}) {
+export function openCopilot({record, pipeline, output, channel, time, offset, windowSeconds, dialog, locate, evidence, download, openSettings, focusEntry, propose}) {
   const $=id=>document.getElementById("cp-"+id);
   const en=document.documentElement.lang==="en";
   const t=(zh,eng)=>en?eng:zh;
@@ -74,14 +75,26 @@ export function openCopilot({record, pipeline, output, channel, time, offset, wi
         </select>
         <button type="button" class="primary-btn cp-dl-btn" id="cp-download">${t("下载英文草稿 (.txt)","Download (.txt)")}</button>
       </div>
+    <button class="text-btn" id="cp-methods" hidden>${t("预览英文 Methods 起草请求","Preview Methods drafting request")}</button>
       <div id="cp-local"></div>
       <div id="cp-answer" role="status"></div>
       <details class="cp-legacy-tools">
-        <summary>${t("离线关键词匹配与重点筛选","Offline keyword match & priority picker")}</summary>
+        <summary>${t("研究配置与复核重点","Offline keyword match & priority picker")}</summary>
         <form id="cp-form" class="cp-match-form">
           <input id="cp-question" maxlength="300" aria-label="${t("关键词","Keywords")}" placeholder="${t("输入关键词，如：睡眠慢波、参考","Keywords, e.g. slow waves, reference")}">
           <button class="outline-btn">${t("匹配","Match")}</button>
         </form>
+    <div class="cp-row">
+      <button class="outline-btn" id="cp-draft">${t("生成研究配置","Draft research profile")}</button>
+      <button class="text-btn" id="cp-use" hidden>${t("带入研究配置并核对","Review in research profile")} ↗</button>
+    </div>
+    <div id="cp-plan" role="status" hidden></div>
+    <details id="cp-cloud" hidden><summary>${t("用模型识别研究目的","Optional · classify with LLM")}</summary>
+      <small>${t("仅发送下方文字，不附 EEG、文件或处理记录。请移除标识信息。可能计费。","Only the text below is sent. No EEG, files or processing history. Remove identifiers. Charges may apply.")}</small>
+      <pre id="cp-objective"></pre>
+      <button class="outline-btn" id="cp-classify">${t("确认发送研究目的","Confirm and send objective")}</button>
+      <div role="status" id="cp-result"></div>
+    </details>
         <pre id="cp-preview"></pre>
         <p id="cp-note"></p>
         <button type="button" class="outline-btn" id="cp-send">${t("让模型挑出 3 条复核重点","Pick top 3 review points")}</button>
@@ -114,6 +127,61 @@ export function openCopilot({record, pipeline, output, channel, time, offset, wi
     if ($("setup-api")) $("setup-api").onclick = goSettings;
   }
 
+  let proposed,classification,previewObjective;
+  function clearPlan(){
+    classification?.abort();
+    previewObjective=proposed=classification=null;
+    $("classify").disabled=false;
+    $("cloud").open=false;
+    $("cloud").hidden=$("plan").hidden=$("use").hidden=true;
+    $("result").textContent=$("objective").textContent="";
+  }
+  modal.addEventListener("close",clearPlan,{once:true});
+  function showPlan(goal,source){
+    proposed=draft(goal,source);
+    $("plan").hidden=$("use").hidden=false;
+    $("plan").textContent=(source==="local"?t("本地草稿","Local draft"):"LLM")+" · "+record.fs+" Hz · "+
+      qc.eeg+" EEG · "+qc.fullRecordEOG+" EOG "+t("通过全段质检","passed full-record QC")+"\n"+describe(proposed,t)+
+      "\n"+t("请核实采样率、导联和标注。此建议未改变处理参数。","Verify sampling rate, leads and annotations. No settings changed.");
+  }
+  $("draft").onclick=()=>{
+    clearPlan();
+    const objective=$("question").value.trim();
+    if(!objective) { $("question").focus(); return; }
+    showPlan(localGoal(objective),"local");
+    $("cloud").hidden=!enabled;
+    previewObjective=objective;
+    if(enabled) $("objective").textContent=api.base+" · "+api.model+"\n"+JSON.stringify({objective});
+  };
+  $("classify").onclick=async()=>{
+    if(!enabled || classification || $("cloud").hidden) return;
+    const objective=$("question").value.trim();
+    if(objective!==previewObjective) return clearPlan();
+    const job=classification=new AbortController();
+    const timer=setTimeout(()=>job.abort(),30000);
+    $("classify").disabled=true;
+    $("result").textContent=t("正在识别…","Classifying…");
+    try {
+      const res=await fetch("/api/profile",{method:"POST",headers:{"Content-Type":"application/json","X-NC-Version":api.version},
+        credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",body:JSON.stringify({objective}),signal:job.signal});
+      if(!res.ok) throw Error();
+      const {goal}=await res.json();
+      if(classification!==job || job.signal.aborted) return;
+      showPlan(goal,"LLM");
+      $("result").textContent=t("请复核上方建议。","Review the suggestion above.");
+    } catch {
+      if(classification===job) $("result").textContent=t("未收到有效分类，草稿不变。","Invalid or missing response. Draft unchanged.");
+    } finally {
+      clearTimeout(timer);
+      if(classification===job){classification=null;$("classify").disabled=false;}
+    }
+  };
+  $("use").onclick=()=>{
+    if(!proposed) return;
+    const selected=proposed;
+    modal.addEventListener("close",()=>propose(selected),{once:true});
+    modal.close();
+  };
   const study=pipeline.at(-1)?.config.profile?.study;
   if (study) $("goal").value=({sleep:"sleep",erp:"ERP",eye:"ocular"})[study] ?? "general";
   $("task").value=events.length?"event":"report";
@@ -145,6 +213,7 @@ export function openCopilot({record, pipeline, output, channel, time, offset, wi
     const event=selected();
     $("picker").hidden=!events.length;
     $("download").hidden=task!=="report";
+    $("methods").hidden=task!=="report" || !enabled;
     $("answer").textContent=review="";
     $("local").scrollTop=0;
     const goalLabel=$("goal").selectedOptions[0]?.textContent || "";
@@ -193,11 +262,21 @@ export function openCopilot({record, pipeline, output, channel, time, offset, wi
     render();
   };
   $("question").oninput=()=>{
+    clearPlan();
     cancel();
     $("answer").textContent=review="";
     $("send").disabled=true;
   };
   $("goal").onchange=$("task").onchange=$("event").onchange=render;
+  $("methods").onclick=()=>{
+    switchTab("chat");
+    resetChat();
+    const preset=pipeline.at(-1)?.config.profile;
+    const study=preset && ["rest","eye","sleep","tf","erp","custom"].includes(preset.study)?preset.study:null;
+    $("query").value="Draft concise English Methods using only recorded processing steps and QC. Distinguish audit from correction, and state missing parameters. Never infer preservation or efficacy."+
+      (study?" Last recorded profile: "+study+". Band of interest (Hz): "+preset.band.join("–")+".":"");
+    $("ask").click();
+  };
   $("download").onclick=()=>download(new Blob([$("local").textContent,review?"\n\nReview priorities\n\n"+review:""],{type:"text/plain;charset=utf-8"}),"NeuroClean-methods.txt");
   $("send").onclick=async()=>{
     if (!enabled || $("send").disabled || $("send").hidden) return;
