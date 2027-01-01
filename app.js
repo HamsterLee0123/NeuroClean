@@ -853,7 +853,7 @@ const showEvidenceLog = (log,source,ch,time) => inspectAudit(log,source,ch,time,
 $("audit").onclick = () => showEvidenceLog(auditLog,record,channel,offset);
 $("api-settings").onclick = () => apiSettings(dialog);
 $("assistant").onclick = () => openCopilot({
-  record, channel, time:offset+windowSeconds/2, dialog, download,
+  record, channel, time:offset+windowSeconds/2, offset, windowSeconds, dialog, download,
   pipeline: applied ? [...steps,{record,config:applied,metrics,log:auditLog}] : steps,
   output: clean ?? record.channels, locate:locateDecision, evidence:showEvidenceLog,
 });

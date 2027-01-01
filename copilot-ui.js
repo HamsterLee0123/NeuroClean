@@ -1,10 +1,11 @@
+import {chatPanel,bindChat} from "./chat-ui.js";
 import {currentAPI} from "./api-settings.js";
 import {checkEOG} from "./eog-regression.js";
 import {explain,labels} from "./audit.js";
 import {translate} from "./i18n.js";
 import {intent,qcSummary,eventSummary,stepSummary,safePacket,explanations,reportText,selectReview} from "./copilot.js";
 
-export function openCopilot({record, pipeline, output, channel, time, dialog, locate, evidence, download}) {
+export function openCopilot({record, pipeline, output, channel, time, offset, windowSeconds, dialog, locate, evidence, download}) {
   const $=id=>document.getElementById("cp-"+id);
   const en=document.documentElement.lang==="en";
   const t=(zh,eng)=>en?eng:zh;
@@ -29,6 +30,7 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
     <div id="cp-picker"><label>${t("本步决策片段","Current step decisions")} <select id="cp-event"></select></label>
       <div class="cp-row"><button class="text-btn" id="cp-locate">${t("定位波形","Locate waveform")} ↗</button>
       <button class="text-btn" id="cp-evidence">${t("查看证据","View evidence")} ↗</button></div></div>
+    ${chatPanel(t)}
     <strong>${t("本地证据与建议","Local evidence and guidance")}</strong>
     <div id="cp-local"></div>
     <div id="cp-answer" role="status"></div>
@@ -41,6 +43,7 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
     </details></div>`);
   const modal=document.getElementById("modal");
   let request,packet,lines,report,review="";
+  const resetChat=bindChat({$,t,modal,api,summary:()=>[packet,record,pipeline,output,channel,offset,windowSeconds]});
   const cancel=()=>{request?.abort();request=null;};
   modal.addEventListener("close",cancel,{once:true});
   const study=pipeline.at(-1)?.config.profile?.study;
@@ -61,9 +64,11 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
   $("evidence").onclick=()=>{
     const {group,row}=selected();
     cancel();
+    resetChat();
     evidence(log,source,group.ch,(row.start+row.end)/2);
   };
   function render() {
+    resetChat();
     cancel();
     const task=$("task").value, goal=$("goal").value;
     const event=task==="event" && selected();

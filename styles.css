@@ -3924,7 +3924,9 @@ dialog:has(#copilot) { width:min(690px,calc(100vw - 28px)) }
 #cp-question { flex:1 1 210px }
 #cp-event { width:100% }
 #copilot small { display:block; margin-bottom:16px }
-#cp-local, #cp-answer, #cp-preview { white-space:pre-wrap; overflow:auto; max-height:32vh; margin:8px 0 12px; padding:14px; background:var(--accent-bg); border-radius:9px }
+#cp-query { flex:1 1 220px }
+#cp-thread:empty { display:none }
+#cp-payload, #cp-thread, #cp-local, #cp-answer, #cp-preview { white-space:pre-wrap; overflow:auto; max-height:32vh; margin:8px 0 12px; padding:14px; background:var(--accent-bg); border-radius:9px }
 #cp-answer:empty { display:none }
 #cp-answer { background:#edf8f4; color:#205749 }
 #cp-preview { background:#f6f6fa; font:12px/1.5 monospace }

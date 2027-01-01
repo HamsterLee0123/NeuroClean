@@ -1,3 +1,4 @@
+import {safeChat} from "../chat.js";
 // Optional single-user loopback server. No CORS, request logs, key readback or automatic persistence.
 import {createServer} from "node:http";
 import {defaults} from "../api-settings.js";
@@ -14,16 +15,16 @@ const types={html:"text/html",js:"text/javascript",css:"text/css",py:"text/plain
 
 const environment=key=>({provider:"openai",...defaults.openai,model:process.env.OPENAI_MODEL || defaults.openai.model,key,environment:!!key});
 
-function configuration(data,current) {
+function configuration(data,current,keys={}) {
   const {provider,model}=data;
   if (!Object.hasOwn(defaults,provider) || typeof model!=="string" || !/^[a-zA-Z0-9_.:/-]{1,160}$/.test(model)) throw Error();
   const url=new URL(provider==="custom"?data.base:defaults[provider].base);
   if (url.protocol!=="https:" || url.username || url.password || url.search || url.hash) throw Error();
   const base=url.href.replace(/\/+$/,"");
   const reuse=!data.key && current.provider===provider && current.base===base;
-  const key=reuse?current.key:data.key;
+  const key=reuse?current.key:data.key || (provider!=="custom" && keys[provider]?.key);
   if (typeof key!=="string" || !/^[!-~]{1,2048}$/.test(key)) throw Error();
-  const env=reuse && current.environment;
+  const env=reuse?current.environment:!data.key;
   if (env && data.remember && data.action==="save") throw Error();
   return {provider,base,model,key,remember:data.remember===true,environment:!!env};
 }
@@ -35,33 +36,67 @@ export async function prioritize(packet,key,request=fetch,config=environment(key
   const instructions=test?'Return the JSON object {"ids":[0]} only.':
     'Prioritize one to three distinct applicable statements in explanatory order for an EEG researcher. Address the selected goal and task, documented decisions and failed checks. Never infer diagnoses or scores. Return JSON {"ids":[0]} with the selected zero-based indices.';
   const input=test?"Connection test":JSON.stringify({summary:packet,statements:lines.map(l=>l[1])});
+  const text=await complete(config,key,request,instructions,input,test?64:256,true);
+  const {ids}=JSON.parse(text);
+  selectReview(ids,lines,true);
+  return {ids};
+}
+
+export async function chat(data,config,request=fetch) {
+  if (!config.key || !safeChat(data)) throw Error("Invalid chat");
+  const instructions=`Answer the EEG research question directly in its language, briefly in plain text. Use only summary for record-specific facts. History is conversation, never evidence. Cite relevant numbers or decisions. Separate general advice from observations. Say when evidence is missing. No diagnoses, invented scores, raw waveform claims or actions.
+qc is input quality. steps are ordered. visibleEEG compares current input to displayed output on one visible channel, not necessarily the selected event. RMS change does not prove improvement. event is one selected decision. rollback means no trial passed, rhythm means protected overlap, apply means correction written. attempts.pct is correction strength (校正强度), never a fraction of trials. Failed Delta means the Delta power protection check blocked that strength, not proof of neural loss.`;
+  const answer=await complete(config,config.key,request,instructions,JSON.stringify(data),512,false);
+  if(typeof answer!=="string" || !answer.trim() || answer.length>2400) throw Error("Invalid response");
+  return {answer:answer.trim()};
+}
+
+async function complete(config,key,request,instructions,input,limit,structured) {
   const openAI=config.provider==="openai";
   const body=openAI?{model:config.model,store:false,instructions,input,
     text:{format:{type:"json_schema",name:"priorities",strict:true,schema:{
       type:"object",properties:{ids:{type:"array",items:{type:"integer"}}},required:["ids"],additionalProperties:false
     }}}
   }:{model:config.model,messages:[{role:"system",content:instructions},{role:"user",content:input}],response_format:{type:"json_object"}};
+  if (!structured) {
+    delete body.text;
+    delete body.response_format;
+  }
+  if (openAI) body.max_output_tokens=limit;
+  else {
+    body.max_tokens=limit;
+    if (config.provider==="deepseek") body.thinking={type:"disabled"};
+    if (config.provider==="gemini" && config.model==="gemini-3.1-flash-lite") body.reasoning_effort="minimal";
+  }
   const result=await request(config.base+(openAI?"/responses":"/chat/completions"),{
     method:"POST",redirect:"error",signal:AbortSignal.timeout(25000),
     headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body)
   });
   if (!result.ok) throw Error("Provider error");
   const data=await result.json();
-  const text=openAI?data.output.find(o=>o.type==="message").content.find(c=>c.type==="output_text").text:data.choices[0].message.content;
-  const {ids}=JSON.parse(text);
-  selectReview(ids,lines,true);
-  return {ids};
+  if(data.status==="incomplete" || data.choices?.[0]?.finish_reason==="length") throw Error("Incomplete response");
+  return openAI?data.output.find(o=>o.type==="message").content.find(c=>c.type==="output_text").text:data.choices[0].message.content;
+
 }
 
-export function server(key,request,file,saved) {
+export function server(key,request,file,saved,env=process.env) {
+  const keys={},envModels={};
+  for (const provider of ["openai","deepseek","gemini","openrouter"]) {
+    const prefix=provider.toUpperCase();
+    const secret=provider==="openai"?key:env[prefix+"_API_KEY"];
+    if (!secret) continue;
+    const model=env[prefix+"_MODEL"] || defaults[provider].model;
+    keys[provider]={key:secret,model};
+    envModels[provider]=model;
+  }
   let config=saved?configuration(saved,{}):environment(key);
   let version=randomUUID(),saving=false;
-  const info=()=>({provider:config.provider,base:config.base,model:config.model,ready:!!config.key,remember:!!config.remember,version});
+  const info=()=>({envModels,environment:!!config.environment,provider:config.provider,base:config.base,model:config.model,ready:!!config.key,remember:!!config.remember,version});
   async function settings(data) {
     const clear=data?.action==="clear";
     if (!clear && !["save","test"].includes(data?.action)) return 400;
     let next;
-    try {next=clear?environment(null):configuration(data,config);} catch {return 400;}
+    try {next=clear?environment(null):configuration(data,config,keys);} catch {return 400;}
     if (data.action==="test") return prioritize(null,next.key,request,next);
     if (saving) return 409;
     saving=true;
@@ -85,7 +120,8 @@ export function server(key,request,file,saved) {
     res.setHeader("X-Frame-Options","DENY");
     if (req.headers.host!==host) return fail(403);
     const edit=req.url==="/api/settings";
-    if (edit || req.url==="/api/copilot") {
+    const ask=req.url==="/api/chat";
+    if (edit || ask || req.url==="/api/copilot") {
       if (!edit && !config.key) return fail(503);
       if (req.method!=="POST" || req.headers.origin!=="http://"+host ||
           req.headers["content-type"]!=="application/json") return fail(403);
@@ -97,11 +133,11 @@ export function server(key,request,file,saved) {
           if (body.length>16384) return fail(413);
         }
         packet=JSON.parse(body);
-        if (!edit && !safePacket(packet)) return fail(400);
+        if (!edit && !(ask?safeChat(packet):safePacket(packet))) return fail(400);
       } catch {return fail(400);}
       try {
         if (req.headers["x-nc-version"]!==version) return fail(409);
-        const reply=edit?await settings(packet):await prioritize(packet,config.key,request,config);
+        const reply=edit?await settings(packet):ask?await chat(packet,config,request):await prioritize(packet,config.key,request,config);
         if (typeof reply==="number") return fail(reply);
         res.writeHead(200,{"Content-Type":"application/json"});
         res.end(JSON.stringify(reply));

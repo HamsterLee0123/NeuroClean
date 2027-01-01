@@ -1,6 +1,8 @@
 export const defaults={
   openai:{base:"https://api.openai.com/v1",model:"gpt-4.1-mini"},
-  deepseek:{base:"https://api.deepseek.com",model:"deepseek-v4-flash"},
+  deepseek:{base:"https://api.deepseek.com",model:"deepseek-flash"},
+  gemini:{base:"https://generativelanguage.googleapis.com/v1beta/openai",model:"gemini-3.1-flash-lite"},
+  openrouter:{base:"https://openrouter.ai/api/v1",model:"openai/gpt-4.1-nano"},
   custom:{base:"",model:""}
 };
 
@@ -26,7 +28,7 @@ export function apiSettings(dialog) {
   }
   dialog(title,`<div id="api-panel" translate="no">
     <fieldset id="api-fields">
-    <label>${t("服务商","Provider")}<select id="api-provider"><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="custom">${t("自定义 · 兼容 Chat Completions","Custom · Chat Completions")}</option></select></label>
+    <label>${t("服务商","Provider")}<select id="api-provider"><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="gemini">Gemini</option><option value="openrouter">OpenRouter</option><option value="custom">${t("自定义 · 兼容 Chat Completions","Custom · Chat Completions")}</option></select></label>
     <label>API Base URL<input id="api-base" type="url" placeholder="https://…/v1" autocomplete="off"></label>
     <label>${t("模型名称","Model")}<input id="api-model" autocomplete="off"></label>
     <label>API Key<input id="api-key" type="password" autocomplete="new-password" spellcheck="false"></label>
@@ -43,11 +45,14 @@ export function apiSettings(dialog) {
     provider.value=c.provider;
     base.readOnly=c.provider!=="custom";
     base.value=c.base;
-    model.value=c.model;
+    const envModel=current.envModels?.[c.provider];
+    model.value=c.ready?c.model:envModel || c.model;
     key.value="";
-    key.placeholder=c.ready?t("已配置，留空沿用","Configured, leave blank to reuse"):"";
+    key.placeholder=c.ready?t("已配置，留空沿用","Configured, leave blank to reuse"):envModel?t("留空使用环境变量","Leave blank to use environment key"):"";
+    remember.disabled=!!envModel && (!c.ready || c.environment);
+    key.oninput=()=>{remember.disabled=!key.value.trim() && !!envModel && (!c.ready || c.environment);if(remember.disabled) remember.checked=false;};
     remember.checked=!!c.remember;
-    message(c.ready?t("已配置","Configured")+" · "+c.base+" · "+c.model:t("尚未配置","Not configured"));
+    message(c.ready?t("已配置","Configured")+" · "+c.base+" · "+c.model:envModel?t("已检测到本机密钥，保存后生效","Environment key available. Save to apply.") :t("尚未配置","Not configured"));
   }
   fill(current);
   provider.onchange=()=>fill(provider.value===current.provider?current:{provider:provider.value,...defaults[provider.value]});

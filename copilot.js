@@ -1,5 +1,4 @@
-// Only numeric aggregates and fixed codes cross the assistant boundary.
-// Free text is used locally to choose a task and a research goal.
+// Summary validation is separate from optional free-text chat.
 export function intent(text) {
   const task = /报告|methods|report|limitations/i.test(text) ? "report" :
     /参考|reference/i.test(text) ? "advice" :
@@ -60,7 +59,7 @@ const keys = new Set((`task goal qc event steps baseline importECG fsHz eeg bad 
 kind decision outcome rhythms screeningR spatialR nsrDb nsrLimitDb limitDb appliedPct changeRmsUv attempts pct
 failed deltaDb adjustedDeltaDb projectionBeforeUv projectionAfterUv method branch model epoch guard maxChangeDb
 trials skipped changedSamples affectedEEG rollbacks highpassHz lowpassHz notchHz rank components excludedCount
-targets strengthPct lagged byEvent references`).split(/\s+/));
+targets strengthPct lagged byEvent references visibleEEG seconds inputRmsUv outputRmsUv differenceRmsUv`).split(/\s+/));
 const codes = new Set((`event advice report sleep ERP ocular general large extreme clipped flat rail duplicate redundant other
 observe profileBand profileEOG profileWindow blink muscle slow spindle alpha localQC persistent protectedPeak unresolvedHigh unsupported mixed mixEyeOnly mixBoundary
 mixEvidence weak rhythm rollback apply unchanged modifiedUncertain referenceImproved riskRollback Delta Theta Alpha Sigma Beta
