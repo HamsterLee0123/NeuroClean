@@ -4,7 +4,7 @@
 
 本研究问的是 **在眼电残留相近时，选择性去噪能否比传统处理更少扭曲神经信号**。所有区间均为探索性，未做多重检验校正。没有重新训练或修改模型、工作台、阈值文件及既有实验。
 
-![消融设计](ablation/results/design.png)
+![消融设计](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/design.png)
 
 ## 主要结果
 
@@ -19,9 +19,9 @@ PURSUE 新增测试组 10 人，每人 3 个注入块及 1 个无注入块，共
 | G6 实际写入 | 3 / 14 / 27 | 17.6% | 10.0% | 12.8% |
 | G7 实际写入 | 0 / 2 / 30 | 0% | 0% | 0% |
 
-定界后的逐人平均召回 16.7% [3.3%, 30.0%]，掩码 IoU 8.2% [0.5%, 19.1%]，区外样本误报率 4.92% [1.78%, 8.73%]。只有 4 人存在匹配，逐人平均起止绝对误差分别为 93 [16, 197] ms 和 88 [29, 152] ms。G6 和 G7 的前端完全相同，**没有降低漏检**。表中按事件汇总的 Precision/F1 和 [逐人表](ablation/results/detection.csv)的平均值口径不同。
+定界后的逐人平均召回 16.7% [3.3%, 30.0%]，掩码 IoU 8.2% [0.5%, 19.1%]，区外样本误报率 4.92% [1.78%, 8.73%]。只有 4 人存在匹配，逐人平均起止绝对误差分别为 93 [16, 197] ms 和 88 [29, 152] ms。G6 和 G7 的前端完全相同，**没有降低漏检**。表中按事件汇总的 Precision/F1 和 [逐人表](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/detection.csv)的平均值口径不同。
 
-![检测效果](ablation/results/detection.png)
+![检测效果](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/detection.png)
 
 ### 2. 固定同一 Mix-F 候选，改变掩码和审核决定
 
@@ -34,9 +34,9 @@ PURSUE 新增测试组 10 人，每人 3 个注入块及 1 个无注入块，共
 | C 预测掩码 + 基线检查 | 97.94% | 26.41 | 0.66 | 0.65 | +8.73 [0, 18.84] | 0.54 |
 | D 预测掩码 + 实验检查 | 100% | 26.94 | 0 | 0 | +2.06 [0, 6.17] | 0.32 |
 
-A 仍残留 40.8% [32.5%, 49.3%]。这说明即使给出真实范围，冻结重建器与边缘渐变也有局限。A→B 换掩码造成更大的损失。B→C 的正交误差减少 6.11 μV [1.59, 12.20]，代价是更高残留。D 在满档全部保留原样，零改动没有证明去噪有效。[所有 21 档](ablation/results/chain.csv) · [逐剂量区间](ablation/results/intervals.csv)
+A 仍残留 40.8% [32.5%, 49.3%]。这说明即使给出真实范围，冻结重建器与边缘渐变也有局限。A→B 换掩码造成更大的损失。B→C 的正交误差减少 6.11 μV [1.59, 12.20]，代价是更高残留。D 在满档全部保留原样，零改动没有证明去噪有效。[所有 21 档](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/chain.csv) · [逐剂量区间](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/intervals.csv)
 
-![固定注入起点的组平均误差波形](ablation/results/waves.png)
+![固定注入起点的组平均误差波形](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/waves.png)
 
 ### 3. 自动策略与失败案例
 
@@ -46,7 +46,7 @@ G6 四档自适应输出的 R 为 96.20% [91.55%, 100%]，G7 自适应为 100% [
 - 相同事件和剂量比较，旧检查未放行、新检查放行且有真值收益的候选为 **0**。反方向有 32 个剂量，集中于 3 人的 4 个事件，平均每人 3.2 [0, 6.9]。这里的收益要求事件内投影小于 1 且 RMSE 下降。多个剂量不代表多个眨眼。
 - 1020 的第 0 块样本 [3573,3720) 和 1022 的第 1 块 [1102,1243) 是 G7 仅有的两次修改。都在真实注入区外，局部误差分别从 0 增至 12.01、9.43 μV。两处 G6 也做了修改。G7 未新增正确恢复，也不能据此否定背景存在真实眨眼。
 
-![护栏拦截原因](ablation/results/rejections.png)
+![护栏拦截原因](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/rejections.png)
 
 ### 4. 等残留是比较的前提
 
@@ -65,8 +65,8 @@ G6 四档自适应输出的 R 为 96.20% [91.55%, 100%]，G7 自适应为 100% [
 
 **G6 与 G7 没有可比较的目标水平。** 图中每个面板采用所有所示方法均有完整输出的人。逐人匹配另取该对方法都能达到目标的人，人数随方法变化。接近零修改的曲线端点不是有效清洗。
 
-![共同可用组的 Pareto 曲线](ablation/results/pareto.png)
-![完整 10 人的选择性方法曲线](ablation/results/selective.png)
+![共同可用组的 Pareto 曲线](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/pareto.png)
+![完整 10 人的选择性方法曲线](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/selective.png)
 
 在 75% 残留下，逐人配对差为左减右，单位 μV，方括号为 bootstrap 95% 区间。
 
@@ -77,19 +77,19 @@ G6 四档自适应输出的 R 为 96.20% [91.55%, 100%]，G7 自适应为 100% [
 | 回归 − 已知掩码 F | 4 | +0.723 [0.242, 1.269] | +4.601 [2.304, 7.019] | +4.034 [2.059, 6.082] | 1.59 |
 | ICA − 已知掩码 F | 5 | +9.744 [4.087, 15.886] | +25.173 [13.560, 37.099] | +23.621 [12.559, 34.684] | 1.59 |
 
-50% 时同样能达到的 7 人中，F 比 T 的正交误差高 0.288 μV [0.082, 0.533]。未见 F 一致优于 T。传统方法受可达子集限制，已知掩码有额外信息优势，不能推广为自动策略优于传统方法。[逐人可达表](ablation/results/matched.csv) · [配对差异及效应量](ablation/results/paired-effects.csv)
+50% 时同样能达到的 7 人中，F 比 T 的正交误差高 0.288 μV [0.082, 0.533]。未见 F 一致优于 T。传统方法受可达子集限制，已知掩码有额外信息优势，不能推广为自动策略优于传统方法。[逐人可达表](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/matched.csv) · [配对差异及效应量](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/paired-effects.csv)
 
 ### 5. 真实记录与人工标注
 
-- PURSUE 实录的 40 个独立 8 秒块中，26 块有 69 个 HEOG R 代理峰，分布在 9 人。1017 没有合格峰，保留其输出与失败记录。相对原始 73.86 μV，G6 锁时峰平均下降 6.54 [1.78, 12.06] μV，G7 下降 2.10 [0, 6.31] μV。平均绝对相关由 0.835 降至 0.822、0.832。G7 的 3 次修改全来自 1022。方向不同的眼电参考不等价，HEOG 峰可能来自水平眼动。此处没有真值残留百分比。[代理扫描](ablation/results/real-proxy.csv)
-- [Georgia Tech BLINK](https://gnan.ece.gatech.edu/eeg-eyeblinks/) EEG-IO 由人工看视频标注。S16–S19 按完整有效区间运行原双额复核，±250 ms 内 TP/FP/FN 为 93/1/13，Precision 98.9%、Recall 87.7%、F1 93.5%。这项任务的中心容差与注入 IoU 不同。另对 45 个无坏段的完整 8 秒块中 55 个中心使用 ±300 ms 的人工中心窗，锁时峰均值从 260.43 降至 77.93 μV。中心窗不是真实边界。没有独立 EOG，该结果只支持代理幅度变化。两路额极无法提供完整空间支持，智能策略未写入。[全有效区间复核](ablation/blink.csv)
+- PURSUE 实录的 40 个独立 8 秒块中，26 块有 69 个 HEOG R 代理峰，分布在 9 人。1017 没有合格峰，保留其输出与失败记录。相对原始 73.86 μV，G6 锁时峰平均下降 6.54 [1.78, 12.06] μV，G7 下降 2.10 [0, 6.31] μV。平均绝对相关由 0.835 降至 0.822、0.832。G7 的 3 次修改全来自 1022。方向不同的眼电参考不等价，HEOG 峰可能来自水平眼动。此处没有真值残留百分比。[代理扫描](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/real-proxy.csv)
+- [Georgia Tech BLINK](https://gnan.ece.gatech.edu/eeg-eyeblinks/) EEG-IO 由人工看视频标注。S16–S19 按完整有效区间运行原双额复核，±250 ms 内 TP/FP/FN 为 93/1/13，Precision 98.9%、Recall 87.7%、F1 93.5%。这项任务的中心容差与注入 IoU 不同。另对 45 个无坏段的完整 8 秒块中 55 个中心使用 ±300 ms 的人工中心窗，锁时峰均值从 260.43 降至 77.93 μV。中心窗不是真实边界。没有独立 EOG，该结果只支持代理幅度变化。两路额极无法提供完整空间支持，智能策略未写入。[全有效区间复核](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/blink.csv)
 - 没有同一记录上同时满足独立 EOG 和人工起止标签的数据。未把 PURSUE 任务码、模型命中或 ICA 输出当作真值，也没有把两套记录拼成同步证据。
 
 ### 6. 睡眠和下游任务
 
 原生 Sleep-EDF 100 Hz，G6/G7 不适用。10 人每人每阶段两段，共 100 个八秒窗，含 20 个 N2、20 个 N3。各做一次无注入和一次注入。
 
-![睡眠候选保留](ablation/results/sleep.png)
+![睡眠候选保留](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/sleep.png)
 
 - 逐人匹配 50% 后，T、F、已知掩码 F 的慢波匹配分别为 1/39、1/39、35/39。仅计与注入重叠者为 1/10、1/10、7/10。纺锤波为 22/23、21/23、22/23。已知掩码 F 相对全窗 F 的逐人慢波匹配率差 +80.3 个百分点 [59.2, 96.4]，纺锤波 +3.1 [−3.1, 9.4]，后者仅 8 人有候选。
 - 同一强度匹配条件下，N3 Delta 绝对误差 T/F/已知掩码 F 为 2.565/2.584/0.877 dB。F − T 为 +0.019 [−0.043, 0.086] dB。已知掩码 F − 全窗 F 为 −1.707 [−2.599, −0.857] dB。
@@ -103,7 +103,7 @@ G6 四档自适应输出的 R 为 96.20% [91.55%, 100%]，G7 自适应为 100% [
 | 无注入 | .382 / .300 | .382 / .300 | .270 / .188 | .244 / .163 | .382 / .300 |
 | 注入 | .297 / .250 | .304 / .250 | .308 / .225 | .284 / .213 | .351 / .263 |
 
-注入时已知掩码 F 相对输入的 Macro-F1 差 +0.054 [−0.051, 0.166]。回归在两条件分别只有 7、5 人完整，单列于[各阶段召回和逐人评分](ablation/results/staging.csv)。分期器本身较弱，分数下降也可能包含分布偏移，无法据此做临床推断。
+注入时已知掩码 F 相对输入的 Macro-F1 差 +0.054 [−0.051, 0.166]。回归在两条件分别只有 7、5 人完整，单列于[各阶段召回和逐人评分](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/staging.csv)。分期器本身较弱，分数下降也可能包含分布偏移，无法据此做临床推断。
 
 ## 下一步
 
@@ -116,7 +116,7 @@ G6 四档自适应输出的 R 为 96.20% [91.55%, 100%]，G7 自适应为 100% [
 - 基线 [fba27a6](https://github.com/HamsterLee0123/NeuroClean/tree/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd)。研究脚本在单独目录，不在浏览器依赖链。核对 [README](../README.md)、[训练](mix.md)、[前次冻结复核](mix-validation.md)、[基线哈希](ablation/baseline.sha256) 及 [输入哈希](ablation/data.sha256)。本地冻结未做公开预注册。
 - NC-Mix-1 权重文件 SHA256 为 `5cbf3c7b9ca0fa3bfa2d47dc47563e74620eced9e3184c8b1ac82993b95c08d7`。原训练 PyTorch 2.6.0+cpu，种子 4821，五层 1/12/12/12/12/1，核长 9，膨胀 1/2/4/8/1，前四层 ReLU。Adam 0.002、批 64、20 轮，T 用 MSE，F 加 0.05 倍五带对数功率 L1，按验证误差选 T 第 19 轮、F 第 16 轮。历史抽样为眼电/肌电/无添加 40/40/20%，[完整配置与探针](mix-training.json)。没有训练新去噪器。
 - 原有 PURSUE 1008、1009、1010、1011、1013 为开发组。新取公开名单后续连续 1014–1023 为测试组，未按结果选人。用开发组的注入数据选参数，比较真实记录时沿用同一冻结策略。无跨人拟合的情况不另做嵌套交叉验证。Sleep-EDF 按人 5 折，BLINK 按历史留出组。既往已研究过这些外部数据，只有新增 PURSUE 作为本次新增检验。离线样本内回归和 ICA 允许利用整段无标签信号，不等价于跨人监督训练。
-- [EEGdenoiseNet](https://doi.org/10.1088/1741-2552/ac2bf8) 沿用原训练的去完全重复、去常量、按 4821/4822/4823 洗牌后切分。EEG 4514、EOG 3400 行，无整行重复；EMG 5598 行去重后 5597。双向搜索测试行与前 90% 行间连续 64 点非恒定首尾片段的精确重叠，均为 0。[核对结果](ablation/duplicates.json)。没有原始时间戳与供体 ID，无法排除短重叠、变换后的近重复或同人来源。先切分再构窗，所有复用仅在同一集合内。此组不作按人推断。
+- [EEGdenoiseNet](https://doi.org/10.1088/1741-2552/ac2bf8) 沿用原训练的去完全重复、去常量、按 4821/4822/4823 洗牌后切分。EEG 4514、EOG 3400 行，无整行重复；EMG 5598 行去重后 5597。双向搜索测试行与前 90% 行间连续 64 点非恒定首尾片段的精确重叠，均为 0。[核对结果](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/duplicates.json)。没有原始时间戳与供体 ID，无法排除短重叠、变换后的近重复或同人来源。先切分再构窗，所有复用仅在同一集合内。此组不作按人推断。
 - [配置](ablation/protocol.json)与[开发结果](ablation/lock.json)保留所有 9 个格点和文件散列。测试运行期间修正了 BLINK 读取器把通道数当样本数的问题，更新读入脚本散列后复跑开发选择，九个损失和规则均不变。没有按测试结果修改护栏。
 
 ### 输入与共同处理
@@ -168,6 +168,8 @@ G7 决策分为三步。
 
 ### 运行
 
+[原始结果目录](https://github.com/HamsterLee0123/NeuroClean/tree/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results)保留了本报告使用的冻结表格和图。以下命令会在本地重新生成结果。只核验已发表的表格时，请在该归档版本中运行 `verify.py`。
+
 在仓库根目录，Linux、Python 3.12、Node 24.22.3。按 [research/requirements.txt](requirements.txt) 的科学计算版本安装 NumPy、SciPy、MNE、pyEDFlib 和 scikit-learn，另用 pandas 2.2.3、matplotlib 3.10.8。浏览器验证用 Playwright 和 /usr/bin/chromium。DATA 下需备 EEGdenoiseNet 的三份 NPY 与 sleep-cassette/ 的 10 人第一夜文件，名单见 [散列清单](ablation/data.sha256)。fetch.py 仅补充公开 PURSUE 和 BLINK。使用者须遵守数据源许可。原始波形和逐块输出 NPZ 仅写入仓库外的新工作目录。
 
 ```sh
@@ -188,10 +190,10 @@ python "$A/verify.py"
 node --test tests/*.mjs "$A/verify.mjs"
 ```
 
-运行耗时依机器而变。PURSUE 注入块中位耗时，全部通道扫描 24.2 ms，G1 1.21 ms，单路 G3/G4 为 7.76/6.65 ms，G5 额外 0.10 ms，全导联 G6 615.8 ms，额外单路试算 14.2 ms，G7 选择 0.028 ms。ICA 每人四块合计中位 108.6 ms。G7 复用了 G6 的前端与日志，不能把增量耗时当成端到端性能。Chromium 与 Node 在四种采样率、两种权重上的最大偏差小于 0.000002 μV。[推理对照](ablation/results/browser.json)
+运行耗时依机器而变。PURSUE 注入块中位耗时，全部通道扫描 24.2 ms，G1 1.21 ms，单路 G3/G4 为 7.76/6.65 ms，G5 额外 0.10 ms，全导联 G6 615.8 ms，额外单路试算 14.2 ms，G7 选择 0.028 ms。ICA 每人四块合计中位 108.6 ms。G7 复用了 G6 的前端与日志，不能把增量耗时当成端到端性能。Chromium 与 Node 在四种采样率、两种权重上的最大偏差小于 0.000002 μV。[推理对照](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/browser.json)
 
 ### 结果文件
 
-- [每块](ablation/results/blocks.csv)、[每人](ablation/results/subjects.csv)、[采样率、时延和筛查](ablation/results/timing.csv)、[失败和不适用](ablation/results/failures.csv)。net 的 subject 列为采样条件，无受试者含义。
-- [定位](ablation/results/location.csv)、[事件决策](ablation/results/events.csv)、[逐档原因](ablation/results/trials.csv)、[候选真值复核](ablation/results/trial-comparison.csv)、[逐人机制统计](ablation/results/funnel.csv)。funnel 中 validProxies 和 passingDoses 属于实验审核，共享计数不可跨方法相加。
-- [强度扫描](ablation/results/sweep.csv)、[N2/N3 等残留](ablation/results/matched-sleep.csv)、[补充配对统计](ablation/results/secondary-effects.csv)。表内空值表示无适用分母、无匹配或该项不适用。
+- [每块](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/blocks.csv)、[每人](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/subjects.csv)、[采样率、时延和筛查](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/timing.csv)、[失败和不适用](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/failures.csv)。net 的 subject 列为采样条件，无受试者含义。
+- [定位](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/location.csv)、[事件决策](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/events.csv)、[逐档原因](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/trials.csv)、[候选真值复核](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/trial-comparison.csv)、[逐人机制统计](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/funnel.csv)。funnel 中 validProxies 和 passingDoses 属于实验审核，共享计数不可跨方法相加。
+- [强度扫描](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/sweep.csv)、[N2/N3 等残留](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/matched-sleep.csv)、[补充配对统计](https://github.com/HamsterLee0123/NeuroClean/blob/36265bf0d02f98c73b8107f15d0f34026d79af21/research/ablation/results/secondary-effects.csv)。表内空值表示无适用分母、无匹配或该项不适用。

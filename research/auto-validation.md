@@ -142,7 +142,7 @@ NC-auto-2.1 增加了眼电空间复核，详见 README。旧版结果不能直�
 
 ### 历史对照
 
-旧版为 Git 提交 ffbfccb。执行 `python research/compare_auto.py REPO BLINK_DATA BREAD_ROOT val`，将 val 改为 test 跑留出组。历史结果不代表 NC-auto-2.3。见[按记录汇总的数值](auto-comparison.csv)。没有训练新模型。
+旧版为 Git 提交 ffbfccb。执行 `python research/compare_auto.py REPO BLINK_DATA BREAD_ROOT val`，将 val 改为 test 跑留出组。历史结果不代表 NC-auto-2.3。见[按记录汇总的数值](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/auto-comparison.csv)。没有训练新模型。
 
 BLINK 取 Fp1、Fp2，剔除标注损坏段后切连续不重叠 8 秒窗，舍弃尾部不足 8 秒的部分。人工标记前后 250 ms 计为眨眼附近，其余位置不保证干净。BREAD 取 T7、F7、F8、T8，每份至少 8 秒的任务记录取中央 8 秒。所有输入逐窗逐路去均值。咬牙和睁眼静息为任务弱标签。分母包含质检跳过的采样点。独立评价使用 SciPy 四阶双向 Butterworth 1–4 Hz 或 25–45 Hz，报告 100 × (1 − 输出频带 RMS / 输入频带 RMS)。这些代理量也包含脑活动，数值越大不一定越好。
 

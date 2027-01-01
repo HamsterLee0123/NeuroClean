@@ -64,7 +64,7 @@
 
 [PURSUE Face Perception，ds007096](https://doi.org/10.18112/openneuro.ds007096.v1.0.0) 按元数据顺序接着取 1005、1006、1007，与旧试点人员不重叠。未用于本次训练或选轮。没有独立干净参考。各人等权，仅作描述，3 人不足以外推。
 
-**同步多导联**　同[旧协议](auto-validation.md#同步外部数据与七组对照)，从首个刺激前 1 秒取 64 秒，500 Hz，29 EEG 和 3 EOG。眼电代理为 Fp1/Fp2 与 VEOG L 在 1–10 Hz 的平均绝对相关。ERP 改动为 PO7/8 各导联混合编码平均波形与输入的 RMS 差，再平均。MNE FastICA 三人分别在 43、69、40 次收敛，去除 1、2、1 个成分。ICA 使用独立参考与空间信息，CNN 逐路运行。[逐人结果](mix-external.jsonl)
+**同步多导联**　同[旧协议](auto-validation.md#同步外部数据与七组对照)，从首个刺激前 1 秒取 64 秒，500 Hz，29 EEG 和 3 EOG。眼电代理为 Fp1/Fp2 与 VEOG L 在 1–10 Hz 的平均绝对相关。ERP 改动为 PO7/8 各导联混合编码平均波形与输入的 RMS 差，再平均。MNE FastICA 三人分别在 43、69、40 次收敛，去除 1、2、1 个成分。ICA 使用独立参考与空间信息，CNN 逐路运行。[逐人结果](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-external.jsonl)
 
 | 方法 | 眼电相关 | ERP 改动 µV | Beta 绝对变化 dB |
 |---|---:|---:|---:|
