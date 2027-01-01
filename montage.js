@@ -200,7 +200,7 @@ export function showMontage(
     });
   });
   const dense = leads.length > 12 || leads.some((l) => l.xy && !l.compact);
-  root.hidden = !event && !dense;
+  root.hidden = !event && !dense && root.id !== "sync-map";
   if (root.hidden) return;
   root.dataset.type = event ? laneOf(event) : "";
   root.classList.toggle("dense", dense);

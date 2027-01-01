@@ -9,7 +9,7 @@ export function closestIndex(events, t) {
 }
 
 export function drawOverview(root, events, duration, select) {
-  root.hidden = !events.length;
+  root.hidden = !duration;
   for (const lane of root.querySelectorAll("[data-lane]")) {
     const hits = events.filter((e) => laneOf(e) === lane.dataset.lane);
     lane.querySelector("b").textContent = hits.length;

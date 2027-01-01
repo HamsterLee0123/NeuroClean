@@ -17,6 +17,7 @@ export function drawCharts({
   offset,
   span,
   hover,
+  manual = [],
   shared = [],
   events = [],
   eventIndex = -1,
@@ -100,6 +101,7 @@ export function drawCharts({
     // Align both plots to the same raw-signal intervals. Separate colored
     // rails keep overlapping blink and muscle predictions distinguishable.
     if (!spectral) shade(ctx, shared, offset, span, left, w, top, h, false);
+    if (!spectral) manualBands(ctx,manual,channel,offset,span,left,w,top,h);
     events.forEach((event, i) => {
       if (event.end <= offset || event.start >= offset + span) return;
       const x1 = left + w * Math.max(0, (event.start - offset) / span);
@@ -233,6 +235,18 @@ export function drawCharts({
   });
 }
 
+function manualBands(ctx, marks, channel, offset, span, left, width, top, height) {
+  for (const m of marks) {
+    if (m.channel !== channel || m.end <= offset || m.start >= offset + span) continue;
+    const x = left + width * Math.max(0, (m.start - offset) / span);
+    const end = left + width * Math.min(1, (m.end - offset) / span);
+    ctx.fillStyle = "#be367422";
+    ctx.fillRect(x, top, end - x, height);
+    ctx.fillStyle = "#be3674";
+    ctx.fillRect(x, top, end - x, 3);
+  }
+}
+
 function shade(ctx, events, offset, span, left, w, top, height, local) {
   for (const e of events) {
     if (e.start >= offset + span) break;
@@ -262,6 +276,7 @@ export function drawLeads({
   hover,
   review,
   detection,
+  manual = [],
   markArtifacts = false,
   focusLeads = null,
   displayMode = "both",
@@ -354,9 +369,8 @@ export function drawLeads({
   }
   const from = Math.floor(offset * record.fs),
     to = from + Math.round(span * record.fs);
-  const detailed = detection || focused;
-  const showShading = detailed || markArtifacts;
-  if (detailed && review)
+  const showShading = detection || focused || markArtifacts;
+  if (showShading && review)
     shade(ctx, review.events, offset, span, left, w, 4, rows * pitch, false);
   let edited = 0, changed = 0;
   for (const [idx, i] of leads.entries()) {
@@ -364,7 +378,7 @@ export function drawLeads({
     if (showShading && review)
       shade(
         ctx,
-        detailed ? review.byLead[i] : review.waveMarks[i],
+        review.byLead[i],
         offset,
         span,
         left,
@@ -373,6 +387,7 @@ export function drawLeads({
         pitch,
         true,
       );
+    manualBands(ctx,manual,i,offset,span,left,w,y-pitch/2,pitch);
     let series = [
       record.channels[i].subarray(from, to),
       clean?.[i].subarray(from, to),

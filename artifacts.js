@@ -41,6 +41,11 @@ export const artifactTypes = [
 
 export function targetProblem(config, record) {
   const { targets, mainsHz, ecgChannel } = config;
+  const scope = config.scope;
+  if (scope && (record.types?.[scope.channel] !== "EEG" ||
+      !(scope.start >= 0 && scope.end > scope.start && scope.end <= record.channels[0].length / record.fs) ||
+      Math.ceil(scope.end * record.fs) - Math.ceil(scope.start * record.fs) < 3))
+    return "请选择有效的 EEG 标注片段（至少 3 个采样点）。";
   if (!targets?.length) return "请至少选择一种伪迹。";
   if (targets.some((id) => !artifactTypes.some((type) => type.id === id)))
     return "伪迹类型无效，请重新选择。";
@@ -225,6 +230,7 @@ export function makeArtifactProcessor(record, config) {
     if (
       (record.types && record.types[index] !== "EEG") ||
       config.strength === 0 ||
+      (config.scope && config.scope.channel !== index) ||
       index === refIndex
     )
       return raw.slice();
@@ -241,6 +247,19 @@ export function makeArtifactProcessor(record, config) {
     }
     if (selected.has("blink")) x = removeBlinks(x, fs);
     if (selected.has("muscle")) x = removeMuscleBursts(x, fs);
+    // Estimate with full context. Write only the selected half-open interval.
+    if (config.scope) {
+      const out = raw.slice();
+      const first = Math.ceil(config.scope.start * fs);
+      const last = Math.min(raw.length, Math.ceil(config.scope.end * fs)) - 1;
+      const ramp = Math.min(Math.max(1, Math.round(fs * 0.02)), Math.floor((last - first) / 2));
+      for (let i = first + 1; i < last; i++) {
+        const t = Math.min(i - first, last - i, ramp) / ramp;
+        const weight = 0.5 - 0.5 * Math.cos(Math.PI * t);
+        out[i] += (x[i] - raw[i]) * weight * config.strength / 100;
+      }
+      return out;
+    }
     return Float32Array.from(
       raw,
       (v, i) => v + ((x[i] - v) * config.strength) / 100,

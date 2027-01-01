@@ -4740,33 +4740,6 @@ body[data-route="workspace"] .shell {
   text-align: right;
 }
 
-/* Raw Scan Accordion inside Right Rail */
-.raw-scan-details {
-  margin-top: 11px;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
-}
-.raw-scan-details > summary {
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--primary-hover);
-}
-.raw-scan-details #sync-review {
-  margin: 8px 0 0;
-  padding: 9px;
-  border-radius: 8px;
-}
-.raw-scan-details .sync-context {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.raw-scan-details #event-strip {
-  padding-left: 0;
-  border-left: 0;
-  border-top: 1px solid var(--accent-line);
-  padding-top: 8px;
-}
 .sync-nav-btns {
   display: flex;
   gap: 8px;
@@ -5196,36 +5169,6 @@ dialog:has(#copilot) {
   background: #e7e0fb;
   box-shadow: none;
 }
-.raw-scan-card {
-  padding: 12px 14px;
-}
-.raw-scan-card > summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--secondary);
-}
-.raw-scan-card[open] > summary {
-  color: var(--primary-hover);
-  margin-bottom: 8px;
-}
-.raw-scan-card #sync-review {
-  margin: 0;
-  padding: 9px;
-  border-radius: 8px;
-}
-.raw-scan-card .sync-context {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.raw-scan-card #event-strip {
-  padding-left: 0;
-  border-left: 0;
-  border-top: 1px solid var(--accent-line);
-  padding-top: 8px;
-}
-
-
 /* === Full-Site Overhaul Polish === */
 .nav-icon-btn {
   display: inline-flex;
@@ -6462,17 +6405,6 @@ body[data-route="workspace"]:has(#workbench-stage:not([hidden])) footer {
   font-size: 13px;
   color: var(--muted);
 }
-.raw-scan-card > summary {
-  cursor: pointer;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--secondary);
-}
-.raw-scan-card[open] > summary {
-  color: var(--navy);
-  margin-bottom: 10px;
-}
-
 /* Copilot Slide-over Drawer */
 #modal:has(#copilot) {
   position: fixed;
@@ -6831,17 +6763,15 @@ body:not([data-route="workspace"]) #assistant {display:none}
 #process-panel #research-plan,#process-panel details[name="processing"]>summary {border-top:1px solid var(--line)}
 #process-panel #research-plan span,#expert-tools>summary span,#event-total {margin-left:auto;font:400 12px system-ui;color:var(--muted)}
 #process-panel #research-plan:after,details[name="processing"]>summary:after,#review-rail details.rail-section>summary:after {content:"";width:7px;height:7px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:4px}
-#review-rail #raw-scan-summary:after {margin-left:auto}
 details[name="processing"][open]>summary:after,#review-rail details.rail-section[open]>summary:after {transform:rotate(135deg)}
 .run-area {margin-top:auto;padding-top:16px}
-#review-note:empty,#drift-note:empty,#undo:disabled {display:none}
+#review-note:empty,#drift-note:empty {display:none}
 #workspace-page .view-tools {padding:0 16px;justify-content:space-between;align-items:center}
 #viewer .view-tools>.segmented {background:none;border:none;padding:0;gap:18px}
 #viewer .view-tools button[data-view] {padding:0 2px;height:49px;border:0;border-bottom:2px solid transparent;background:none;border-radius:0;font-size:14px;color:var(--muted)}
 #viewer .view-tools button[data-view].selected {border-color:var(--primary);color:var(--primary);font-weight:650}
 .plot-tools {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 14px;min-height:46px}
 #viewer .plot-tools button {height:30px;font-size:13px;padding:0 9px}
-#lead-panel:not(.overlay) .lead-legend-row {display:none}
 #viewer .playback #wave-changes {margin:0;white-space:nowrap}
 #review-rail details.rail-section {padding:0 18px}
 #review-rail details.rail-section[open] {padding-bottom:14px}
@@ -6854,12 +6784,6 @@ details[name="processing"][open]>summary:after,#review-rail details.rail-section
 #step-list {margin:0 0 10px}
 #review-rail #processing-history #audit {margin:0 0 12px}
 #review-rail #continue-step {width:100%;height:36px}
-#review-rail #sync-review {background:white;border:none;padding:0;margin:0}
-#review-rail #sync-review .sync-context {display:block}
-#overview-panel {width:min(640px,90vw);border:1px solid var(--line);padding:16px;border-radius:12px;box-shadow:0 8px 40px #25244b22;inset:auto 0 80px;margin:auto}
-#overview-panel #event-strip {padding:0;border:0}
-#overview-panel [data-lane]:has(button:disabled) {display:none}
-#viewer #overview-btn {font-size:12px;white-space:nowrap}
 #viewer .playback #wave-changes {display:flex;flex-flow:row nowrap;gap:6px;min-width:0;width:auto;flex:0 0 auto;background:none;padding:0;border:0}
 
 #process-panel #drift-panel {border:none;padding:0;background:none}
@@ -6947,7 +6871,7 @@ details[name="processing"][open]>summary:after,#review-rail details.rail-section
 #process-panel :is(summary,#research-plan)::after {flex:none;margin-left:auto;color:var(--muted)}
 #process-panel #research-plan::after {margin-left:0}
 #process-panel #research-plan span {font-size:14px;color:var(--primary)}
-#process-panel .run-area {margin:0;padding:0}
+#process-panel .run-area {margin:0 0 10px;padding:0}
 #process-panel #run {margin:0;min-height:40px;height:auto;font-size:14px;padding:9px;gap:7px;box-shadow:0 2px 5px #47339028}
 #process-panel .custom-title {color:var(--muted);font:500 13px/1.6 system-ui;letter-spacing:.03em;margin:24px 0 6px}
 #process-panel details[name="processing"] {margin:0;padding:0;border:0;background:transparent}
@@ -7049,7 +6973,8 @@ details[name="processing"][open]>summary:after,#review-rail details.rail-section
   .record-actions button {font-size:12px;padding-inline:8px}
   #record-bar #inspect {font-size:12px;padding-inline:4px}
   #record-bar .record-actions {gap:6px}
-  #record-bar #save-toggle {margin-left:auto}
+  #record-bar #undo, #record-bar #save-toggle {padding-inline:6px;gap:3px}
+  #record-bar #undo i {display:none}
   #viewer .playback {padding:9px 10px}
   #workspace-page .view-tools {padding-inline:10px;gap:6px}
   #viewer .view-tools button[data-view] {height:42px}
@@ -7062,4 +6987,76 @@ details[name="processing"][open]>summary:after,#review-rail details.rail-section
 @media(max-width:410px) {
   .topbar:has(#assistant:not([hidden])) .brand b {display:none}
   .topbar #assistant i {display:none}
+}
+
+/* Shared event navigation stays next to the waveform. */
+#workspace-page #viewer {overflow-y:auto;container-type:inline-size}
+#viewer #sync-review {margin:0 14px 8px;padding:8px 12px;background:#f8f7fd;border-color:var(--line)}
+#sync-review .lab-title {display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 4px}
+#sync-review .sync-nav-btns {flex:none}
+#sync-review .lab-title > div:first-child {flex:1;gap:4px 10px}
+#sync-review .lab-title strong {font-size:13px;color:var(--navy)}
+#sync-review #sync-info {color:var(--secondary);font-variant-numeric:tabular-nums}
+#viewer .detections {gap:6px 12px;margin:0 14px 6px;padding:5px 10px}
+#workspace-page #lead-panel {margin:0 0 6px}
+#workspace-page #lead-panel .lead-legend-row {margin:0 0 5px;padding:0}
+#viewer #mark-caption {margin-left:auto;font-size:11px;color:var(--muted)}
+#sync-review .sync-context {grid-template-columns:minmax(0,1fr) minmax(0,48%);gap:12px}
+#sync-review #event-strip {--label-width:94px;border-left:1px solid var(--line);padding:0 0 0 12px}
+#sync-review #event-strip:lang(en) {--label-width:117px}
+#sync-review .strip-key {display:flex}
+#sync-review [data-lane] {height:18px}
+#sync-review [data-lane] svg {height:12px}
+#sync-review [data-lane] button:disabled {opacity:1}
+#sync-review [data-lane] span {display:flex;justify-content:space-between;align-items:center;padding-right:9px;font-size:11px}
+#sync-review .sensor-info small {display:block}
+#sync-map .sensor-names button {font-size:12px}
+#sync-map .browse-electrodes {margin-top:4px}
+#sync-info {font-weight:550}
+#sync-review .lanes {margin-block:2px}
+#viewer .lead-legend-row {font-size:12px;padding:2px 0 6px}
+#viewer .lead-legend-row .trace-label {display:inline-flex}
+#review-rail .evidence-section {padding:16px 18px;font-size:13px}
+.evidence-section h3 {font:600 15px/1.5 var(--sans);margin:0 0 10px}
+.evidence-section .sync-footer {margin-top:12px}
+.evidence-section .text-btn {font-size:12px}
+#tcn-result {white-space:pre-line;line-height:1.8;background:var(--accent-bg);padding:10px;border-radius:8px}
+#process-panel .custom-title {display:flex;align-items:center;gap:8px;color:var(--navy);font-weight:650}
+#process-panel .custom-title b {font:600 12px var(--mono);color:var(--primary);background:#ebe7ff;padding:3px 5px;border-radius:5px}
+#process-panel h5 {font:600 12px var(--sans);margin:14px 0 6px;color:var(--muted)}
+#manual-list > div, .mark-times {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+#manual-list > div {grid-template-columns:1fr auto;border-left:3px solid #be3674;background:#fff5fa;margin-top:6px}
+#manual-list button {text-align:left;overflow-wrap:anywhere;padding:6px;font-size:12px}
+#mark-window {margin-top:6px}
+#target-range small {line-height:1.5;color:var(--muted)}
+#record-bar #undo {margin-left:auto}
+@container (max-width:640px) {
+  #viewer #sync-review {margin-inline:8px;padding:6px 8px}
+  #sync-review .sync-context {gap:6px;grid-template-columns:minmax(0,1fr) minmax(0,49%)}
+  #sync-review #event-strip {padding-left:8px;--label-width:88px}
+  #sync-map {gap:6px}
+  #sync-map .sensor-head {flex-basis:86px}
+  #sync-map .sensor-names {gap:3px}
+  #sync-map .sensor-info small {display:none}
+  #sync-review .strip-key small {display:none}
+}
+@container (max-width:495px) {
+  #sync-review .sync-context {grid-template-columns:1fr}
+  #sync-review #event-strip {padding:6px 0 0;border:0;border-top:1px solid var(--line)}
+  #sync-review .lab-title {flex-wrap:wrap}
+  #sync-review .lab-title > div:first-child {flex-basis:100%}
+  #sync-map {gap:16px}
+  #sync-map .sensor-info small {display:block}
+  #sync-review .strip-key small {display:inline}
+  #sync-review [data-lane] {height:22px}
+  #sync-review .sync-nav-btns {margin-left:auto}
+}
+@media (max-height:820px) and (min-width:1024px) {
+  #process-panel .custom-title {margin-top:13px}
+  #process-panel #research-plan {margin:12px 0 6px}
+  #process-panel details[name="processing"]>summary {min-height:40px}
+  #process-panel h5 {margin-top:8px}
+  #viewer .view-tools button[data-view] {height:40px}
+  #viewer .plot-tools {padding-block:4px;min-height:38px}
+  #viewer .playback {padding-block:7px}
 }
