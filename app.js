@@ -854,6 +854,7 @@ $("audit").onclick = () => showEvidenceLog(auditLog,record,channel,offset);
 $("api-settings").onclick = () => apiSettings(dialog);
 $("assistant").onclick = () => openCopilot({
   record, channel, time:offset+windowSeconds/2, offset, windowSeconds, dialog, download,
+  propose:draft=>editPlan(draft),
   pipeline: applied ? [...steps,{record,config:applied,metrics,log:auditLog}] : steps,
   output: clean ?? record.channels, locate:locateDecision, evidence:showEvidenceLog,
 });
@@ -1515,7 +1516,7 @@ function importFile(files = [], current = null, initial = {}) {
     read: readFiles,
     load(d, selected, unit) {
       loadRecord(d);
-      $("modal").addEventListener("close",editPlan,{once:true});
+      $("modal").addEventListener("close",()=>editPlan(),{once:true});
       if (d.segment) {
         // Keep the source files out of processing history and the denoising worker.
         const { number, count } = d.segment;
@@ -1744,10 +1745,10 @@ function currentProfile() {
 function usePlan() {
   return !!currentProfile() && mode==="auto";
 }
-function editPlan() {
+function editPlan(draft) {
   const source=record;
   pause();
-  openProfile(record,currentProfile(),dialog,async config=>{
+  openProfile(record,draft?null:currentProfile(),dialog,async config=>{
     const scan=syncReview;
     if (scan?.index<0) {
       setStatus("正在扫描各路 EEG…");
@@ -1757,9 +1758,9 @@ function editPlan() {
     mode="auto";
     $("expert-tools").open=false;
     run(config);
-  },!!clean);
+  },!!clean,draft);
 }
-$("research-plan").onclick=editPlan;
+$("research-plan").onclick=()=>editPlan();
 $("run").onclick=()=>usePlan()?editPlan():run();
 $("export").onclick = exportSignals;
 $("lead-toggle").onclick = () => {

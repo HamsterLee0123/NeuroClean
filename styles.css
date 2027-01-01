@@ -3968,3 +3968,4 @@ dialog:has(#research-profile) {width:min(690px,calc(100vw - 28px))}
 #eye-jump {padding:8px 16px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
 #eye-marker {max-width:min(360px,70vw);padding:6px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
 #rp-anchors { max-height: 10rem; overflow: auto; font-size: 12px; }
+#cp-plan, #rp-draft, #cp-objective {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--accent-bg);border-radius:9px;padding:12px;margin:8px 0 12px;font-size:13px;line-height:1.7}

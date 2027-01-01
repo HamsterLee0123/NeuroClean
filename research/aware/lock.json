@@ -1,0 +1,13 @@
+{
+  "version": "NC-Aware-1",
+  "baseline": "da317d9",
+  "mixSHA256": "5cbf3c7b9ca0fa3bfa2d47dc47563e74620eced9e3184c8b1ac82993b95c08d7",
+  "erp": {"validation":[1,2],"test":[3,4,5,6,7,8],"window":[0.3,0.6],"seconds":80},
+  "sleep": {"validation":[44,50],"test":[51,53,60,61,62,63],"epochsPerStage":8,"maxDeltaDb":1,"minShapeR":0.95},
+  "seed":4821,
+  "targets":[0.5,0.75,0.9],
+  "steps":20,
+  "primary":"Per-person injection projection, mean absolute per site on FP1 or Fpz-Cz. Real: absolute low-pass association relative to unmodified (reserved HEOG difference / non-independent horizontal EOG).",
+  "outcomes":"Pz target-minus-standard mean amplitude change, target SME change, N3 slow and N2 spindle retention, Delta and outside RMS. First crossing on 0..1 attenuation path, no extrapolation.",
+  "methods":"A production Mix, B confirmed ERP profile, C OLS on B masks, CA OLS on A masks. Sleep native A/B/C unavailable. Supplementary shared EOG masks, frozen 100Hz Mix vs post-event audit vs OLS."
+}

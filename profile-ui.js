@@ -1,3 +1,4 @@
+import {describe} from "./research-draft.js";
 import {parseEye,alignEye} from "./eye-sync.js";
 import {presets,plan} from "./profile.js";
 import {checkEOG} from "./eog-regression.js";
@@ -7,7 +8,7 @@ const $=id=>document.getElementById("rp-"+id);
 const name=id=>presets[id][document.documentElement.lang==="en"?1:0];
 const fmt=v=>Number.isFinite(v)?+v.toFixed(3):"—";
 
-export function openProfile(record,previous,dialog,execute,replacing) {
+export function openProfile(record,previous,dialog,execute,replacing,draft=previous?.draft) {
   const leads=record.types.flatMap((type,i)=>type==="EEG"?[i]:[]);
   const mains=[...new Set(leads.flatMap(i=>record.qc[i].lines))];
   const validEOG=checkEOG(record).valid;
@@ -16,6 +17,7 @@ export function openProfile(record,previous,dialog,execute,replacing) {
   const large=leads.filter(i=>record.qc[i].localQC?.some(q=>q.level===1 || q.level===2)).length;
   const options=Object.keys(presets).map(k=>`<option value="${k}">${name(k)}</option>`).join("");
   dialog("研究配置",`<form id="research-profile" translate="no">
+    <div id="rp-draft" hidden></div>
     <div class="rp-grid">
     <label>1 · ${t("你在研究什么？","Study")}<select id="rp-study" required><option value="" disabled>${t("请选择","Choose study")}</option>${options}</select></label>
     <label>2 · ${t("优先保护什么？","Preservation target")}<select id="rp-target"></select></label>
@@ -133,7 +135,8 @@ export function openProfile(record,previous,dialog,execute,replacing) {
   $("study").value=previous?.study ?? "rest";
   if (!previous) {
     study();
-    $("study").value="";
+    $("study").value=draft?.study??"";
+    if(draft) study();
   }
   else {
     $("target").value=previous.target;
@@ -148,6 +151,9 @@ export function openProfile(record,previous,dialog,execute,replacing) {
     const study=$("study").value,how=$("method").value;
     $("target").disabled=!study;
     $("eye").hidden=!eyeMode();
+    const proposed=draft && study===draft.study && $("target").value===draft.study;
+    $("draft").hidden=!proposed;
+    $("draft").textContent=proposed?describe(draft,t):"";
     if (!study) {
       $("run").disabled=true;
       $("preview").textContent=t("选择研究类型后显示建议和限制。","Choose a study to see the proposed steps and limits.");
@@ -157,6 +163,7 @@ export function openProfile(record,previous,dialog,execute,replacing) {
       window:[+$("start").value/1000,+$("end").value/1000],conditions:selected("conditions"),
       leads:selected("leads").length?selected("leads").map(Number):leads,
       method:Number(how)?"notch":how,notchHz:Number(how)||null,mains,validEOG};
+    if (proposed) p.draft=draft;
     if (eyeMode() && sync?.ok) {
       p.eyeSync=sync;
       p.eyeVerified=$("verified").checked;

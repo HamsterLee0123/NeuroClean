@@ -157,6 +157,7 @@ export function reportText(record, pipeline, output, q) {
     const y=pipeline[i+1]?.record.channels ?? output;
     if (step.config.profile) {
       const profile=step.config.profile;
+      if (profile.draft?.goal==="nrem") methods.push("The intended analysis concerned NREM slow waves and associated spindles. The profile did not verify stages or measure slow-wave density.");
       methods.push(`Research profile ${profile.version} (${profile.study}) targeted ${profile.band.join("–")} Hz. Event windows were set to ${profile.window.join(" to ")} s. Profile rules are exploratory.`);
     }
     methods.push(method(step)+" "+changes(step.record.channels,y,types,fs)+
