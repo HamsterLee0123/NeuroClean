@@ -1,5 +1,6 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "⚙ API 设置": "⚙ API settings",
   "科研助手": "Research assistant",
   "数据质量检查": "Data quality",
   "可选滤波与连续处理": "Optional filters and sequential processing",

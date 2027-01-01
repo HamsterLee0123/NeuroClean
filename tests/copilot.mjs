@@ -67,15 +67,30 @@ test("only grounded reply indices can appear in the interface",async()=>{
   await assert.rejects(prioritize(packet,null,mock));
 });
 
+async function settingsInfo(app) {
+  const html=await new Promise((resolve,reject)=>{
+    const req=request({host:"127.0.0.1",port:app.address().port,headers:{host:"127.0.0.1:8787"}},res=>{
+      let body="";
+      res.on("data",chunk=>body+=chunk);
+      res.on("end",()=>resolve(body));
+    });
+    req.on("error",reject);
+    req.end();
+  });
+  return JSON.parse(decodeURIComponent(html.match(/name="nc-copilot" content="([^"]+)"/)[1]));
+}
+
 test("proxy rejects cross-origin posts and malformed summaries without calling the provider",async t=>{
   let calls=0;
   const app=server("MOCK",async()=>{calls++;return Response.json({error:"MOCK"},{status:500});});
   await new Promise(resolve=>app.listen(0,"127.0.0.1",resolve));
   t.after(()=>app.close());
-  function post(data,origin="http://127.0.0.1:8787") {
+  let info=await settingsInfo(app);
+  assert.ok(!JSON.stringify(info).includes("MOCK"));
+  function post(data,origin="http://127.0.0.1:8787",path="/api/copilot") {
     return new Promise((resolve,reject)=>{
-      const req=request({host:"127.0.0.1",port:app.address().port,path:"/api/copilot",method:"POST",
-        headers:{host:"127.0.0.1:8787",origin,"content-type":"application/json"}}, res=>{
+      const req=request({host:"127.0.0.1",port:app.address().port,path,method:"POST",
+        headers:{host:"127.0.0.1:8787",origin,"content-type":"application/json","x-nc-version":info.version}}, res=>{
         res.resume();resolve(res.statusCode);
       });
       req.on("error",reject);
@@ -87,5 +102,17 @@ test("proxy rejects cross-origin posts and malformed summaries without calling t
   assert.equal(await post({...packet,question:"a".repeat(17000)}),413);
   assert.equal(calls,0);
   assert.equal(await post(packet),502);
+  assert.equal(calls,1);
+  const edit=data=>post(data,undefined,"/api/settings");
+  const next={action:"save",provider:"custom",model:"model",base:"https://example.org/v1"};
+  assert.equal(await edit(next),400);
+  assert.equal(await edit({...next,base:"http://example.org",key:"NEWSECRET"}),400);
+  assert.equal(await edit({...next,key:"NEWSECRET"}),200);
+  assert.equal(await post(packet),409);
+  info=await settingsInfo(app);
+  assert.equal(info.base,next.base);
+  assert.ok(!JSON.stringify(info).includes("NEWSECRET"));
+  assert.equal(await edit({action:"clear"}),200);
+  assert.equal((await settingsInfo(app)).ready,false);
   assert.equal(calls,1);
 });

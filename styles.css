@@ -3931,3 +3931,16 @@ dialog:has(#copilot) { width:min(690px,calc(100vw - 28px)) }
 #copilot summary { cursor:pointer; color:var(--primary); font-weight:600; margin-top:16px }
 #copilot details { border-top:1px solid var(--line); margin-top:14px }
 #copilot button:disabled { opacity:.55 }
+
+#api-panel {font:14px/1.6 var(--sans); color:var(--secondary); overflow-wrap:anywhere}
+#api-panel pre {background:var(--accent-bg); padding:10px; white-space:pre-wrap}
+#api-fields {display:grid; gap:12px; border:0; padding:0; margin:0; min-width:0}
+#api-fields label {display:block; font-weight:600}
+#api-fields input:not([type=checkbox]), #api-fields select {
+  display:block; width:100%; padding:9px; border-radius:7px; margin-top:4px;
+  border:1px solid var(--line); background:white; color:var(--ink); font:14px var(--sans)
+}
+#api-fields input:read-only:not([type=checkbox]) {background:#f6f6fa}
+#api-fields button {width:auto; margin:0; font-size:13px; min-height:36px; padding:6px 10px}
+#api-status {color:var(--primary); background:var(--accent-bg); border-radius:8px; padding:8px}
+#api-status:empty {display:none}

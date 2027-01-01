@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .env
+.neuroclean-api.json*
 .venv/
 *.npy
 

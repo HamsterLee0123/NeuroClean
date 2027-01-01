@@ -1,3 +1,4 @@
+import { apiSettings } from "./api-settings.js";
 import { openCopilot } from "./copilot-ui.js";
 import { setupLanguage, localized } from "./i18n.js";
 import { filterProblem, nextInput } from "./preprocess.js";
@@ -847,6 +848,7 @@ function locateDecision(i,e) {
 }
 const showEvidenceLog = (log,source,ch,time) => inspectAudit(log,source,ch,time,dialog,locateDecision);
 $("audit").onclick = () => showEvidenceLog(auditLog,record,channel,offset);
+$("api-settings").onclick = () => apiSettings(dialog);
 $("assistant").onclick = () => openCopilot({
   record, channel, time:offset+windowSeconds/2, dialog, download,
   pipeline: applied ? [...steps,{record,config:applied,metrics,log:auditLog}] : steps,
@@ -1354,7 +1356,7 @@ function navigate(route, focus = null) {
 function dialog(title, body) {
   $("modal").classList.toggle(
     "pixel-dialog",
-    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录", "科研助手"].includes(title),
+    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录", "科研助手", "API 设置","API settings"].includes(title),
   );
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;

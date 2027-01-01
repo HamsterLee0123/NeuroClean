@@ -1,3 +1,4 @@
+import {currentAPI} from "./api-settings.js";
 import {checkEOG} from "./eog-regression.js";
 import {explain,labels} from "./audit.js";
 import {translate} from "./i18n.js";
@@ -12,7 +13,7 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
   const eog=checkEOG(record);
   const qc=qcSummary(record,eog);
   const events=(log?.groups ?? []).flatMap(group=>group.rows.map(row=>({row,group,policy:log.policy})));
-  const enabled=!!document.querySelector('meta[name="nc-copilot"]') && location.origin==="http://127.0.0.1:8787";
+  const api=currentAPI(), enabled=api?.ready;
   dialog("科研助手",`<div id="copilot" translate="no">
     <form id="cp-form"><input id="cp-question" maxlength="300" aria-label="${t("研究问题","Research question")}" placeholder="${t("例如，我正在研究睡眠慢波","Example: I study sleep slow waves")}">
       <button class="outline-btn">${t("本地识别","Match locally")}</button></form>
@@ -36,7 +37,7 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
       <p>${t("只发送下方摘要，由模型从本地核实的解释中选择复核重点。不会上传波形、姓名、文件名、标签或提问，不能更改参数。","Only this summary is sent. The model prioritizes verified review statements. No waveforms, names, filenames, labels or question text are included. It cannot change settings.")}</p>
       <pre id="cp-preview"></pre>
       <p id="cp-note"></p>
-      <button class="outline-btn" id="cp-send">${t("确认将本次摘要发给 OpenAI","Send this summary to OpenAI")}</button>
+      <button class="outline-btn" id="cp-send">${t("确认发送本次摘要","Send this summary")}</button>
     </details></div>`);
   const modal=document.getElementById("modal");
   let request,packet,lines,report,review="";
@@ -77,8 +78,8 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
     $("preview").textContent=ok?JSON.stringify(packet,null,2):t("当前记录无可发送摘要。","No eligible summary.");
     $("send").hidden=!enabled || !ok;
     $("send").disabled=false;
-    $("note").textContent=enabled?t("每次发送需单独确认，API 可能计费。","Each request requires confirmation and may incur API charges."):
-      t("仅本地模式。可按 README 启动可选后端，密钥仅在服务器设置。","Local only. See README for the optional backend. Configure keys only on the server.");
+    $("note").textContent=enabled?api.base+" · "+api.model+" · "+t("每次发送需单独确认，API 可能计费。","Each request requires confirmation and may incur API charges."):
+      t("仅本地模式。请打开工作台的「⚙ API 设置」。","Local only. Open ⚙ API settings in the workspace.");
     const header=t("当前输入 · EEG 质检提示 ","Input · flagged EEG ")+qc.flaggedEEG+"/"+qc.eeg+
       t(" · 全段可用 EOG "," · whole-record EOG ")+qc.fullRecordEOG+
       (qc.eogExcluded.length?t(" · 排除 "," · excluded ")+(en?qc.eogExcluded:eog.excluded.map(e=>e.reason)).join(", "):"");
@@ -126,7 +127,7 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
     $("answer").textContent=t("正在请求复核重点…","Requesting review priorities…");
     const timer=setTimeout(()=>job.abort(),30000);
     try {
-      const res=await fetch("/api/copilot",{method:"POST",headers:{"Content-Type":"application/json"},
+      const res=await fetch("/api/copilot",{method:"POST",headers:{"Content-Type":"application/json","X-NC-Version":api.version},
         credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",body:JSON.stringify(packet),signal:job.signal});
       if (!res.ok) throw Error();
       const {ids}=await res.json();
