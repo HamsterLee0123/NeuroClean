@@ -697,3 +697,6 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
   metrics.seconds = (performance.now() - started) / 1000;
   return { clean, metrics, log };
 }
+
+// Read-only scoring primitives shared with the offline research policy.
+export { centered, nsr, effect, contextCheck, ocularAxis, background };
