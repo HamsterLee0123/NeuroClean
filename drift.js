@@ -3,11 +3,11 @@ import { eegQuality } from "./quality.js";
 import { changes } from "./scale.js";
 
 export const driftModes = {
-  off: "保留输入",
-  dc: "仅去 DC · 减均值",
-  linear: "去 DC + 线性趋势",
-  hp01: "去 DC + 0.1 Hz 高通",
-  hp05: "去 DC + 0.5 Hz 高通",
+  off: "保留原始输入（推荐）",
+  dc: "去除直流偏移（减均值）",
+  linear: "去除线性趋势",
+  hp01: "0.1 Hz 高通",
+  hp05: "0.5 Hz 高通",
 };
 const cutoff = { hp01: 0.1, hp05: 0.5 };
 const minimumSeconds = (mode) =>

@@ -1,5 +1,14 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "保留原始输入（推荐）": "Keep original input (recommended)",
+  "去除直流偏移（减均值）": "Remove DC offset (subtract mean)",
+  "去除线性趋势": "Remove linear trend",
+  "0.1 Hz 高通": "0.1 Hz high-pass",
+  "0.5 Hz 高通": "0.5 Hz high-pass",
+  "基线校正（可选）": "Baseline correction (optional)",
+  "仅显示去均值": "Subtract mean for display only",
+  "逐路减去当前窗的 EEG 输入均值。输入与输出共用基准，不影响处理或导出。": "Both traces use the input EEG mean for each channel in this window. Processing and exports are unchanged.",
+  "校正可能改变真实低频活动。": "Correction may alter low-frequency brain activity.",
   "在浏览器中完成 EEG 信号去噪、波形对比与频谱分析。": "Analyze EEG signals, compare waveforms and inspect spectra in your browser.",
   "NeuroClean AI · EEG 智能去噪工作台": "NeuroClean AI · EEG Denoising Workspace",
   "NeuroClean AI 工作台": "NeuroClean AI workspace",
@@ -670,7 +679,7 @@ export default {
   "准备 EEG 数据": "Prepare EEG data",
   "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用": "Drag the recording and companion files into the workspace. BrainVision, EDF, BDF, CSV and EEGLAB are supported. For CSV timestamps use",
   "或": "or",
-  "标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。可在导入时或「智能清洗 → 基线校正」逐路去均值、去线性趋势或高通。校正以当前导入段为单位，重新质检后才检测。避免对慢波或 ERP 盲目高通。保真检查只比较基线校正之后的输入与去噪输出。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。同步呼吸信号请标为 RESP，心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。": ". Confirm montage, units and channel types before import. Baseline correction runs before detection. Avoid aggressive high-pass filtering for slow waves or ERPs. Mark ECG voltage as ECG, breathing as RESP and pulse or heart rate as AUX. Use 32–2048 Hz, up to 256 channels and 32 million values per segment.",
+  "标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。可在导入时或「高级设置 → 基线校正」逐路去均值、去线性趋势或高通。校正以当前导入段为单位，重新质检后才检测。避免对慢波或 ERP 盲目高通。保真检查只比较基线校正之后的输入与去噪输出。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。同步呼吸信号请标为 RESP，心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。": ". Confirm montage, units and channel types before import. Baseline correction runs before detection. Avoid aggressive high-pass filtering for slow waves or ERPs. Mark ECG voltage as ECG, breathing as RESP and pulse or heart rate as AUX. Use 32–2048 Hz, up to 256 channels and 32 million values per segment.",
   "工作台使用 Mix-F 试算疑似眼电。需强同步 EOG 支持（|r| ≥ 0.65），或同区支持、额前成对同步且占优。根据相对基线的绝对偏差估计双相事件范围。肌电只标注。与肌电或稳定谱峰重叠时保留原样。若仅有高频待查警报，需同步 EOG 支持，并额外检查高频包络变化（≤5%）。质检、TCN、节律和频带检查仍有效。比较 25%、50%、75%、100% 四档，在通过保护检查的候选中选择剩余眼电投影最小者。每次运行从工作台输入开始。阈值均属探索性设置。点击「查看决策依据」可按导联和时间复核。": "Mix-F requires strong synchronized EOG support (absolute r ≥0.65) or regional agreement with synchronous, dominant frontal activity. It estimates both phases of a blink from baseline deviations and compares four strengths. Only candidates that pass signal safeguards are eligible. Muscle activity is flagged only. Thresholds are exploratory.",
   "多通道与共同事件": "Channels and shared events",
   "时域默认叠放 8 路。选择「全部」可上下滚动浏览所有通道，点击波形放大单路。切换显示数量不影响导入、处理或导出。约每 125 ms 按电极名称分组，同组至少两路 EEG 同时命中同类伪迹才产生共同事件。点击眼电或肌电色条可定位相应事件，圆点标出所选事件的最大支持时刻，框线表示当前时间窗。按组内命中比例标出支持最强的传感器区域。全体 EEG 以 Cz 为共同参考时按原电极分组。未知或重复电极仅保留单路标记。密集电极图显示高分导联，点击「全部电极」可按名称、区域或命中状态查找。位置按常见电极名示意，无定位导联保留在列表。颜色表示事件分数，不能用于脑源定位。EOG、ECG 不计票。该规则尚未通过临床标注验证。全局色带提示复核时间，不代表每路都需要修复。": "The waveform view shows eight channels by default. Select all channels to scroll or click a trace to enlarge it. Display settings do not change processing or export. Regional screening uses electrode names and synchronized flags. Verify individual traces before editing.",

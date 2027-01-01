@@ -296,17 +296,6 @@
                   <i data-icon="reset"></i>
                 </button>
               </div>
-              <details id="drift-panel">
-                <summary>基线校正 <span id="drift-mode"></span></summary>
-                <p id="drift-stats"></p>
-                <label for="drift-select">检测前预处理 · Drift Correction</label>
-                <select id="drift-select"></select>
-                <p id="drift-note"></p>
-                <div class="drift-actions">
-                  <button class="outline-btn" id="drift-apply">应用并复检</button>
-                  <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
-                </div>
-              </details>
               <div id="review-card">
                 <strong>推荐 · Mix 眼电清洗（实验性）</strong>
                 <div id="review-note" role="status"></div>
@@ -316,6 +305,18 @@
               </div>
               <details id="expert-tools">
                 <summary>高级设置</summary>
+                <details id="drift-panel">
+                  <summary>基线校正（可选） <span id="drift-mode"></span></summary>
+                  <p id="drift-stats"></p>
+                  <label for="drift-select">检测前预处理 · Drift Correction</label>
+                  <select id="drift-select"></select>
+                  <p>校正可能改变真实低频活动。</p>
+                  <p id="drift-note"></p>
+                  <div class="drift-actions">
+                    <button class="outline-btn" id="drift-apply">应用并复检</button>
+                    <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
+                  </div>
+                </details>
                 <div class="mode-families">
                   <button data-method="auto">智能清洗</button>
                   <button data-method="bandpass" id="basic">基础预处理</button>
@@ -551,6 +552,10 @@
                   </button>
                 </div>
               </div>
+              <label id="display-mean-control">
+                <input type="checkbox" id="display-mean" /> 仅显示去均值
+                <small>逐路减去当前窗的 EEG 输入均值。输入与输出共用基准，不影响处理或导出。</small>
+              </label>
               <div id="lead-tools" hidden>
                 <button id="lead-toggle" class="text-btn">单通道放大</button>
                 <span id="lead-count" aria-live="polite"></span>

@@ -213,6 +213,8 @@ function draw() {
         : $("compare-drift").checked
         ? { record: { ...record, channels: record.beforeDrift.channels }, clean: record.channels, baselineComparison:true }
         : { record, clean };
+      $("display-mean-control").hidden = view === "spectrum" || (!multi && record.types[channel] !== "EEG");
+      signals.demean = !$("display-mean-control").hidden && $("display-mean").checked;
       compareWindow(signals);
       if (multi) {
         $("axis-hint").hidden = true;
@@ -874,7 +876,7 @@ function loadRecord(next, result = null, baselineChange = false) {
   $("lead-all").textContent = "全部 " + record.names.length + " 路";
   $("lead-scroll").scrollTop = 0;
   delete $("lead-plot").dataset.selected;
-  if (!baselineChange) stacked = true;
+  if (!baselineChange) { stacked = true; $("display-mean").checked = false; }
   $("compare-ecg").checked = false;
   $("compare-drift").checked = !!record.drift && !result;
   driftOptions($("drift-select"), duration());
@@ -932,7 +934,7 @@ function loadRecord(next, result = null, baselineChange = false) {
   }
   mode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
     : ["bandpass", "targeted", "ica", "eog"].includes(applied?.mode) ? applied.mode : "auto";
-  $("expert-tools").open = mode !== "auto";
+  $("expert-tools").open = mode !== "auto" || $("drift-panel").open;
   $("strength").value = applied && mode !== "auto" ? applied.strength : 85;
   $("channel").innerHTML = record.names
     .map((n, i) => `<option value="${i}">${html(n)}</option>`)
@@ -1425,7 +1427,7 @@ function expand(on) {
 $("guides").innerHTML = [
   [
     "准备 EEG 数据",
-    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。可在导入时或「智能清洗 → 基线校正」逐路去均值、去线性趋势或高通。校正以当前导入段为单位，重新质检后才检测。避免对慢波或 ERP 盲目高通。保真检查只比较基线校正之后的输入与去噪输出。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。同步呼吸信号请标为 RESP，心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
+    "将连续记录和配套文件一起拖入工作台。支持 CSV、EDF、BDF、BrainVision、EEGLAB 等格式。CSV 可用 <code>time_s</code> 或 <code>time_ms</code> 标明时间。可选国际 10–20、10–10、10–5（仅匹配 10–10 子集）或其他布局。核对分区数、单位和通道类型后再导入。可在导入时或「高级设置 → 基线校正」逐路去均值、去线性趋势或高通。校正以当前导入段为单位，重新质检后才检测。避免对慢波或 ERP 盲目高通。保真检查只比较基线校正之后的输入与去噪输出。同步心电电压请标为 ECG，通过心搏筛查后可在首次显示前校正。同步呼吸信号请标为 RESP，心率数值和光电脉搏波请标为 AUX。支持 32–2048 Hz，最多 256 路、单次处理 3200 万个采样值。BrainVision 超大记录可分段导入，点击「切换片段」继续处理。",
   ],
   [
     "智能清洗 · 实验性",
@@ -1574,7 +1576,8 @@ all("[data-method]").forEach(button => {
   };
 });
 $("expert-tools").ontoggle = () => {
-  if (!$("expert-tools").open && mode !== "auto") {
+  if (!$("expert-tools").open) {
+    $("drift-select").value = record.drift?.mode ?? "off";
     mode = "auto";
     redrawConfig();
   }
@@ -1588,6 +1591,7 @@ $("reset").onclick = () => {
   $("ica-size").value = "quick";
   $("ecg-method").value = "sync";
   mode = "auto";
+  $("drift-select").value = record.drift?.mode ?? "off";
   $("expert-tools").open = false;
   setTargets(["blink"]);
   $("mains-hz").value = "50";
@@ -1695,7 +1699,7 @@ $("play").onclick = () => {
     timeline();
   }, 70);
 };
-$("wave-axis").onchange = draw;
+$("display-mean").onchange = $("wave-axis").onchange = draw;
 for (const canvas of all("canvas")) {
   canvas.onpointermove = (e) => {
     const rect = canvas.getBoundingClientRect();

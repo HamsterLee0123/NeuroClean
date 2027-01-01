@@ -3,7 +3,7 @@ import {laneOf} from "./spatial.js";
 const colorsByLane = {blink:"#d76226",uncertain:"#426792",muscle:"#8250c9",high:"#d69a0b",protect:"#15825e"};
 const eventColor = e => colorsByLane[laneOf(e)];
 
-import { waveScale, sharedScale, changes } from "./scale.js";
+import { waveScale, sharedScale, changes, displayTraces } from "./scale.js";
 import { spectrum } from "./signal.js";
 const gridColor = "#e9e6f1",
   mono = '11px "Liberation Mono", Consolas, monospace';
@@ -20,13 +20,13 @@ export function drawCharts({
   shared = [],
   events = [],
   eventIndex = -1,
-  baselineComparison = false, difference = false, summarize,
+  baselineComparison = false, difference = false, demean = false, summarize,
 }) {
   const series = [record.channels[channel], clean?.[channel]];
   const first = Math.min(series[0].length - 1, Math.floor(offset * record.fs));
   const end = Math.min(series[0].length, first + Math.round(span * record.fs));
   const spectral = view === "spectrum";
-  const values = series.map(
+  let values = series.map(
     (v) =>
       v &&
       (spectral
@@ -42,9 +42,10 @@ export function drawCharts({
     if (difference) values[1] = Float64Array.from(input, (v,i)=>v-output[i]);
   }
   const control = document.getElementById("wave-axis");
-  control.hidden = spectral;
+  if (!spectral) values = displayTraces(values, demean, difference);
+  control.hidden = spectral || demean;
   const voltage = record.units?.[channel] === "μV";
-  const auto = !spectral && voltage && control.value === "auto";
+  const auto = !demean && !spectral && voltage && control.value === "auto";
   const { centers, radius } = difference ? waveScale([values[0]], auto) : baselineComparison ? waveScale(values,auto) : sharedScale(values,auto);
   if (difference) centers.push(0);
   const scales = [radius, difference ? waveScale([values[1]],false).radius : radius];
@@ -255,7 +256,7 @@ export function drawLeads({
   hover,
   review,
   detection,
-  difference = false, summarize,
+  difference = false, demean = false, summarize,
 }) {
   const el = (id) => document.getElementById("lead-" + id);
   const total = record.names.length;
@@ -361,7 +362,7 @@ export function drawLeads({
         pitch,
         true,
       );
-    const series = [
+    let series = [
       record.channels[i].subarray(from, to),
       clean?.[i].subarray(from, to),
     ];
@@ -371,9 +372,11 @@ export function drawLeads({
       series[1] = Float64Array.from(series[0],(v,j)=>v-series[1][j]);
       series[0] = null;
     }
+    const centered = demean && record.types[i] === "EEG";
+    if (!difference) series = displayTraces(series, centered, false);
     const { centers, radius } = difference ? waveScale(series, false) :
-      source === "both" ? sharedScale(series,true) :
-      waveScale(source === "raw" ? [series[0],null] : [null,series[1]],true);
+      source === "both" ? sharedScale(series,!centered) :
+      waveScale(source === "raw" ? [series[0],null] : [null,series[1]],!centered);
     ctx.textAlign = "left";
     ctx.fillStyle = i === channel ? "#ebe7fa" : "#f8f7fb";
     ctx.fillRect(0, y - pitch / 2, left - 4, pitch - 2);

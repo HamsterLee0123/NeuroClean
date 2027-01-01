@@ -23,6 +23,15 @@ export function waveScale(series, auto = true) {
   };
 }
 
+// Use the input mean for both traces so a real DC change remains visible.
+export function displayTraces(series, demean, difference) {
+  if (!demean || !series[0].length) return series;
+  const mean = series[0].reduce((sum, v) => sum + v, 0) / series[0].length;
+  return series.map((row, i) =>
+    !row || (difference && i === 1) ? row : Float64Array.from(row, v => v - mean)
+  );
+}
+
 // Compare native samples before any visual centering or pixel decimation.
 export function changes(input, output, from = 0, to = input.length) {
   let count = 0,

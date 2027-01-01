@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { correctDrift, trend } from "../drift.js";
+import { correctDrift, driftModes, trend } from "../drift.js";
+import { displayTraces } from "../scale.js";
+import { translate } from "../i18n.js";
 import { inspect, qualityAt } from "../quality.js";
 import { reportData } from "../inspector.js";
 import { autoClean } from "../auto-clean.js";
@@ -126,4 +128,26 @@ test("automatic candidates and rollback are relative to the corrected input", as
       if (!ranges.some((r) => r.first <= k && k < r.end))
         assert.equal(clean[i][k], y.channels[i][k]);
   }
+});
+
+
+test("baseline menu starts with unchanged input and translates every mode", async () => {
+  const raw = recording(200, 8, t => 500 + t);
+  assert.equal(Object.keys(driftModes)[0], "off");
+  assert.equal(await correctDrift(raw, "off"), raw);
+  for (const label of Object.values(driftModes)) assert.doesNotMatch(translate(label), /\p{Script=Han}/u);
+});
+
+test("display mean preserves native samples, output offset and difference trace", () => {
+  const input = Float32Array.of(100, 101, 105);
+  const output = Float32Array.of(90, 91, 95);
+  const pair = [input, output];
+  assert.equal(displayTraces(pair, false), pair);
+  const [a,b] = displayTraces(pair, true);
+  assert.deepEqual([...a], [-2,-1,3]);
+  assert.deepEqual([...b], [-12,-11,-7]);
+  assert.equal(displayTraces(pair, true, true)[1], output);
+  assert.deepEqual([...input], [100,101,105]);
+  assert.deepEqual([...output], [90,91,95]);
+  assert.equal(displayTraces([input,null], true)[1], null);
 });
