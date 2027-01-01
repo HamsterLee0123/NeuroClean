@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PURSUE · 眨眼盲审</title>
+  <style>
+    body {
+      max-width: 1320px;
+      margin: auto;
+      padding: 1rem;
+      background: #f3f6f8;
+      color: #162f45;
+      font: 16px/1.6 system-ui;
+    }
+    header,
+    nav {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    button,
+    input,
+    select {
+      padding: 8px 12px;
+      border: 1px solid #b6c8d0;
+      border-radius: 6px;
+      background: white;
+      color: inherit;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      outline: 2px solid #58abac;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    .primary {
+      background: #13696a;
+      color: white;
+    }
+    canvas {
+      background: white;
+      width: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    small {
+      color: #50687b;
+    }
+    #msg {
+      color: #a04419;
+    }
+    h2,
+    p {
+      margin: 0.3em 0;
+    }
+    section {
+      padding: 10px 0;
+    }
+  </style>
+  <header>
+    <h2>眨眼盲审 · PURSUE</h2>
+    <nav>
+      评审代号 <input id="who" placeholder="如 R01" size="7" maxlength="16" /><button id="start">
+        载入进度</button
+      ><button class="primary" id="save">导出 CSV</button>
+    </nav>
+  </header>
+  <p>
+    在波形上横向拖动，标出从偏离基线到稳定回归的完整区间。先看
+    VEOG，再核对双侧额极同步变化。水平扫视、漂移或眨眼重叠难分时请标不确定。
+  </p>
+  <small
+    >显示滤波 0.5–15 Hz · 原记录采样 500 Hz · 横轴为片段内秒数 ·
+    各行独立纵轴，左侧为每行半幅量程。灰区仅供参考，按起点所在白区标一次。无事件也请确认已审。</small
+  >
+  <section>
+    <nav>
+      <button id="prev">上页</button><button id="next">下页</button><strong id="status"></strong>
+      <select id="kind">
+        <option value="blink">眨眼</option>
+        <option value="uncertain">不确定</option>
+        <option value="other">其他伪迹</option>
+      </select>
+      <button class="primary" id="done">确认已审并继续</button><span id="msg"></span>
+    </nav>
+  </section>
+  <canvas width="1350" height="566" id="plot"></canvas>
+  <div id="labels"></div>
+  <small
+    >代号只用英文字母开头，后接字母或数字。进度保存在本浏览器，请定期导出。记录首尾被截断的事件请标不确定。导出将揭示记录编号。</small
+  >
+  <script>
+    const records = "RECORDS_JSON";
+    const $ = (id) => document.getElementById(id);
+    const cv = $("plot"),
+      ctx = cv.getContext("2d"),
+      names = ["VEOG L", "HEOG R", "HEOG L", "Fp1", "Fp2", "F3", "F4"];
+    let user = "",
+      page = 0,
+      state = { marks: [], reviewed: [] },
+      drag = null;
+    const key = () => "PURSUE-blind-v1-" + user;
+    const first = () => (page % 8) * 4000,
+      rec = () => records[Math.floor(page / 8)];
+    const px = (i) => 110 + (i - first() + 1000) * 0.2;
+    const sample = (e) =>
+      Math.max(
+        0,
+        Math.min(
+          32000,
+          Math.round(
+            (((e.clientX - cv.getBoundingClientRect().left) * 1350) / cv.clientWidth - 110) * 5 +
+              first() -
+              1000,
+          ),
+        ),
+      );
+    function store() {
+      try {
+        localStorage.setItem(key(), JSON.stringify(state));
+      } catch {
+        $("msg").textContent = "无法本地保存，请导出 CSV";
+      }
+    }
+    function ready() {
+      if (user && user === $("who").value) return true;
+      $("msg").textContent = "请先载入评审代号";
+      return false;
+    }
+    function draw(end) {
+      $("prev").disabled = !page;
+      $("next").disabled = page === 39;
+      $("status").textContent =
+        "记录 " +
+        "ABCDE"[Math.floor(page / 8)] +
+        " · " +
+        (1 + (page % 8)) +
+        "/8  " +
+        (state.reviewed.includes(page) ? "已审" : "待审") +
+        " · 共 " +
+        state.reviewed.length +
+        "/40";
+      const r = rec(),
+        a = first();
+      r.x ??= new Float32Array(Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)).buffer);
+      ctx.clearRect(0, 0, 1350, 566);
+      ctx.fillStyle = "#e9eef2";
+      ctx.fillRect(110, 0, 200, 532);
+      ctx.fillRect(1110, 0, 200, 532);
+      ctx.font = "15px system-ui";
+      ctx.fillStyle = "#385870";
+      ctx.strokeStyle = "#dae4e9";
+      for (let i = a - 1000; i <= a + 5000; i += 250) {
+        if (i < 0 || i > 32000) continue;
+        ctx.fillRect(px(i), 530, 1, 6);
+        ctx.fillText(i / 500, px(i) - 8, 555);
+        ctx.beginPath();
+        ctx.moveTo(px(i), 0);
+        ctx.lineTo(px(i), 532);
+        ctx.stroke();
+      }
+      const list = $("labels");
+      list.replaceChildren();
+      function shade(l, h, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.max(110, px(l)), 0, Math.min(1310, px(h)) - Math.max(110, px(l)), 532);
+      }
+      state.marks.forEach((m, i) => {
+        if (Math.floor(m.page / 8) !== Math.floor(page / 8) || m.a >= a + 5000 || m.b <= a - 1000) return;
+        shade(m.a, m.b, m.kind === "blink" ? "#47b89b44" : "#efab544a");
+        if (m.page !== page) return;
+        const btn = document.createElement("button");
+        btn.textContent = m.kind + " " + m.a / 500 + "–" + m.b / 500 + " s × 删除";
+        btn.onclick = () => {
+          if (ready()) {
+            state.marks.splice(i, 1);
+            invalidate();
+          }
+        };
+        list.append(btn);
+      });
+      if (drag !== null) shade(Math.min(drag, end), Math.max(drag, end), "#608cd552");
+      names.forEach((name, j) => {
+        const lo = Math.max(a - 1000, 0),
+          hi = Math.min(a + 5000, 32000),
+          x = r.x.subarray(j * 32000 + lo, j * 32000 + hi);
+        const scale = Math.max(20, Math.ceil(Math.max(...x, -Math.min(...x)) / 10) * 10),
+          mid = j * 76 + 38;
+        ctx.fillStyle = j < 3 ? "#913f19" : "#174d71";
+        ctx.fillText(name, 10, mid - 4);
+        ctx.fillText("±" + scale + " μV", 10, mid + 16);
+        ctx.fillRect(110, mid, 1200, 0.3);
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.beginPath();
+        x.forEach((v, i) => ctx.lineTo(px(lo + i), mid - (35 * v) / scale));
+        ctx.stroke();
+      });
+    }
+    function invalidate() {
+      state.reviewed = state.reviewed.filter((p) => p !== page);
+      store();
+      draw();
+    }
+    $("start").onclick = () => {
+      const id = $("who").value;
+      if (!/^[A-Za-z][a-zA-Z0-9]{0,15}$/.test(id)) return ($("msg").textContent = "请输入评审代号");
+      if (id === user) return;
+      user = id;
+      state = { marks: [], reviewed: [] };
+      $("msg").textContent = "";
+      try {
+        state = JSON.parse(localStorage.getItem(key())) || state;
+      } catch {
+        $("msg").textContent = "请及时导出";
+      }
+      page = 0;
+      while (state.reviewed.includes(page) && page < 39) page++;
+      draw();
+    };
+    $("prev").onclick = () => {
+      page--;
+      draw();
+    };
+    $("next").onclick = () => {
+      page++;
+      draw();
+    };
+    $("done").onclick = () => {
+      if (!ready()) return;
+      if (!state.reviewed.includes(page)) state.reviewed.push(page);
+      store();
+      if (page < 39) page++;
+      draw();
+    };
+    cv.onpointerdown = (e) => {
+      if (ready()) {
+        drag = sample(e);
+        cv.setPointerCapture(e.pointerId);
+      }
+    };
+    cv.onpointermove = (e) => {
+      if (drag !== null) draw(sample(e));
+    };
+    cv.onpointercancel = () => {
+      drag = null;
+      draw();
+    };
+    cv.onpointerup = (e) => {
+      if (drag === null) return;
+      const a = Math.min(drag, sample(e)),
+        b = Math.max(drag, sample(e));
+      drag = null;
+      if (a < first() || a >= first() + 4000 || b === a || b > first() + 5000) {
+        $("msg").textContent = "起点须在白区，终点须在绘图区";
+        draw();
+        return;
+      }
+      $("msg").textContent = "";
+      state.marks.push({ page, a, b, kind: $("kind").value });
+      invalidate();
+    };
+    $("save").onclick = () => {
+      if (!ready()) return;
+      const rows = [
+        "reviewer,subject,clip_origin_sample,kind,clip_start_s,clip_end_s,start_sample,end_exclusive,start_s,end_s",
+      ];
+      function row({ page, a, b, kind }) {
+        const { sid, origin } = records[Math.floor(page / 8)];
+        rows.push(
+          [
+            user,
+            sid,
+            origin,
+            kind,
+            a / 500,
+            b / 500,
+            origin + a,
+            origin + b,
+            (origin + a) / 500,
+            (origin + b) / 500,
+          ].join(","),
+        );
+      }
+      for (const p of state.reviewed)
+        row({ page: p, a: (p % 8) * 4000, b: (p % 8) * 4000 + 4000, kind: "reviewed" });
+      state.marks.forEach(row);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }));
+      link.download = user + "-pursue.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+    draw();
+  </script>
+</html>
