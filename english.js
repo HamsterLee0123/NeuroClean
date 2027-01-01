@@ -1,5 +1,6 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "科研助手": "Research assistant",
   "数据质量检查": "Data quality",
   "可选滤波与连续处理": "Optional filters and sequential processing",
   "在「基础预处理」设置高通、低通或工频陷波，点击「运行滤波」。滤波独立于去噪强度。复核波形后点击「用此结果继续」，重新检测后再运行下一步。直接试算其他方法会替换当前结果。点击「撤销处理」逐步返回。导出报告可查看处理顺序。": "Under Preprocessing, set a high-pass, low-pass or mains notch and click Apply filters. Denoising strength has no effect on filters. Review the traces and click Use result as input. After the new scan, run the next step. Trying a different method directly replaces the current result. Undo reverses one step at a time. Export the report to see the processing sequence.",

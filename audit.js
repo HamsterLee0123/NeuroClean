@@ -40,7 +40,7 @@ const reason = {
 const $ = (id) => document.getElementById(id);
 const fmt = (n, digits = 2) => (Number.isFinite(n) ? n.toFixed(digits) : "—");
 
-function explain(group, e, record) {
+export function explain(group, e, record) {
   const w = group.windows.find((w) => w.start === e.window);
   const type = labelOf(e);
   const lines = [

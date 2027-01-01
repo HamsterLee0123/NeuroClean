@@ -3914,3 +3914,20 @@ html:lang(en) .nav-shell nav { justify-content: center; gap: min(1vw,14px) }
 #workflow > div { flex:1 1 260px }
 #workflow strong { color:var(--primary); margin-right:10px }
 #step-hint { margin-top:3px }
+
+#viewer .viewer-head { flex-wrap:wrap; height:auto; gap:6px 12px; padding-block:10px }
+#assistant { margin-left:auto; padding:6px 10px; min-height:32px; font-size:13px; color:var(--primary) }
+dialog:has(#copilot) { width:min(690px,calc(100vw - 28px)) }
+#copilot { font:14px/1.6 var(--sans); color:var(--secondary); overflow-wrap:anywhere }
+#copilot form, .cp-row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0 }
+#copilot input, #copilot select { min-width:0; max-width:100%; font:inherit; color:var(--ink); padding:7px; border:1px solid var(--line); border-radius:7px; background:white }
+#cp-question { flex:1 1 210px }
+#cp-event { width:100% }
+#copilot small { display:block; margin-bottom:16px }
+#cp-local, #cp-answer, #cp-preview { white-space:pre-wrap; overflow:auto; max-height:32vh; margin:8px 0 12px; padding:14px; background:var(--accent-bg); border-radius:9px }
+#cp-answer:empty { display:none }
+#cp-answer { background:#edf8f4; color:#205749 }
+#cp-preview { background:#f6f6fa; font:12px/1.5 monospace }
+#copilot summary { cursor:pointer; color:var(--primary); font-weight:600; margin-top:16px }
+#copilot details { border-top:1px solid var(--line); margin-top:14px }
+#copilot button:disabled { opacity:.55 }

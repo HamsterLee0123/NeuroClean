@@ -1,3 +1,4 @@
+import { openCopilot } from "./copilot-ui.js";
 import { setupLanguage, localized } from "./i18n.js";
 import { filterProblem, nextInput } from "./preprocess.js";
 import { correctDrift, driftOptions, trend } from "./drift.js";
@@ -696,7 +697,7 @@ function redrawConfig() {
     : "");
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !(clean || steps.length || record.drift || record.beforeECG);
-  $("audit").disabled = busy;
+  $("audit").disabled = $("assistant").disabled = busy;
   $("eog-mode").hidden = $("eog-guide").hidden = mode !== "eog";
   if (mode === "eog") {
     const r = metrics?.eogRegression;
@@ -836,13 +837,20 @@ function showSummary() {
   $("clean-notes").textContent =
     `共同标记 · 疑似眼电 ${count("blink")} / 低频待查 ${count("uncertain")} / 疑似肌电 ${count("muscle")} / 高频待查 ${count("high")} / 节律保护 ${count("protect")}${detail ? " · " + detail : ""}`;
 }
-$("audit").onclick = () => inspectAudit(auditLog, record, channel, offset, dialog, (i,e)=>{
+function locateDecision(i,e) {
   stacked = false;
   $("compare-ecg").checked = $("compare-drift").checked = false;
   setComparison();
   document.querySelector('[data-view="wave"]').click();
   chooseLead(i);
   centerOnEvent({peak:(e.start+e.end)/2,type:e.type});
+}
+const showEvidenceLog = (log,source,ch,time) => inspectAudit(log,source,ch,time,dialog,locateDecision);
+$("audit").onclick = () => showEvidenceLog(auditLog,record,channel,offset);
+$("assistant").onclick = () => openCopilot({
+  record, channel, time:offset+windowSeconds/2, dialog, download,
+  pipeline: applied ? [...steps,{record,config:applied,metrics,log:auditLog}] : steps,
+  output: clean ?? record.channels, locate:locateDecision, evidence:showEvidenceLog,
 });
 function showWorkflow() {
   const path = [];
@@ -1346,7 +1354,7 @@ function navigate(route, focus = null) {
 function dialog(title, body) {
   $("modal").classList.toggle(
     "pixel-dialog",
-    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录"].includes(title),
+    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录", "科研助手"].includes(title),
   );
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;
