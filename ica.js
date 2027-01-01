@@ -75,7 +75,7 @@ export async function reviewICA(
   dialog(
     "ICA 成分复核",
     `<div id="ica-review">
-    <p>浏览器 FastICA · 1 Hz 高通拟合 ${config.fit.map((v) => v.toFixed(1)).join("–")} s · 有效秩 ${data.rank} · 拟合 ${unmix.length} 个成分。各成分独立缩放。关闭窗口可放弃本次拟合。</p>
+    <p>浏览器 FastICA  1 Hz 高通拟合 ${config.fit.map((v) => v.toFixed(1)).join("–")} s  有效秩 ${data.rank}  拟合 ${unmix.length} 个成分。各成分独立缩放。关闭窗口可放弃本次拟合。</p>
     <p>图谱与统计基于拟合时段的输入。头皮图按导联名称示意定位。</p>
     ${caution}
     <div class="lab-title"><button class="text-btn" id="ic-prev">← 前 5 秒</button><span id="ic-window"></span><button class="text-btn" id="ic-next">后 5 秒 →</button></div>
@@ -113,7 +113,7 @@ export async function reviewICA(
       raw = record.channels[preview];
     const ids = selected();
     $("ic-window").textContent =
-      record.names[preview] + " · " + (first / record.fs).toFixed(1) + " s 起";
+      record.names[preview] + "  " + (first / record.fs).toFixed(1) + " s 起";
     $("ic-prev").disabled = first === 0;
     $("ic-next").disabled = first + width >= length;
     $("ic-preview").innerHTML =

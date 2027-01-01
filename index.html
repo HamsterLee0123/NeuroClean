@@ -6,62 +6,42 @@
     <meta name="theme-color" content="#231e40" />
     <meta
       name="description"
-      content="在浏览器中完成 EEG 信号去噪、波形对比与频谱分析。"
+      content="在本地浏览器中查看脑电波形、检查坏道、去除眼电并导出信号与报告。"
     />
-    <title>NeuroClean AI · EEG 智能去噪工作台</title>
+    <title>NeuroClean 脑电工作台</title>
     <link rel="icon" href="./assets/brain.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="nav-shell">
-        <a class="brand" href="#workspace" aria-label="NeuroClean AI 工作台">
-          <img src="./assets/brain.png" width="48" height="40" alt="" />
+        <a class="brand" href="#workspace" aria-label="NeuroClean AI 脑电工作台">
+          <img src="./assets/brain.png" width="46" height="38" alt="" />
           <span>NeuroClean</span><b>AI</b>
         </a>
         <nav aria-label="主导航">
           <button class="nav-item active" data-page="workspace">
-            <img src="./assets/pc.png" width="24" height="24" alt="" />工作台
+            <img src="./assets/pc.png" width="22" height="22" alt="" />工作台
           </button>
-          <button class="nav-item" data-page="lab">
-            <img
-              src="./assets/star.png"
-              width="22"
-              height="22"
-              alt=""
-            />保真实验室
+          <button class="nav-item nav-secondary" data-page="lab">
+            <img src="./assets/star.png" width="20" height="20" alt="" />实验室
           </button>
-          <button class="nav-item" data-page="history">
-            <img
-              src="./assets/folder.png"
-              width="24"
-              height="24"
-              alt=""
-            />处理记录
+          <button class="nav-item nav-secondary" data-page="python">
+            <img src="./assets/sprout.png" width="20" height="20" alt="" />Python / MNE
           </button>
-          <button class="nav-item" data-page="guide">
-            <img
-              src="./assets/book.png"
-              width="24"
-              height="24"
-              alt=""
-            />使用指南
+          <button class="nav-item nav-secondary" data-page="guide">
+            <img src="./assets/book.png" width="22" height="22" alt="" />使用指南
           </button>
         </nav>
-        <div class="nav-end">
-          <select id="engine" aria-label="工作台处理引擎">
-            <option value="ai">NeuroClean AI Engine</option>
-            <option value="python">Python Engine</option>
-          </select>
-          <button id="language" translate="no" aria-label="Switch to English">EN</button>
-          <span class="online"><em></em>本地运行</span>
-          <span class="nav-separator"></span>
-          <button class="avatar" id="profile" aria-label="本地工作空间信息">
-            <img src="./assets/sprout.png" alt="" width="35" height="32" />
+        <div class="nav-end"><button hidden class="nav-icon-btn" id="assistant"><i data-icon="book"></i>科研助手</button>
+          <button class="nav-icon-btn" data-page="history" aria-label="处理记录" title="查看本地处理记录">
+            <img src="./assets/folder.png" width="18" height="18" alt="" /><span>记录</span>
           </button>
+          <button id="language" translate="no" aria-label="Switch to English">EN</button>
         </div>
       </div>
     </header>
+
     <section class="hero" aria-labelledby="hero-title">
       <div
         class="hero-art"
@@ -69,1061 +49,1065 @@
         aria-label="城市晚霞下，戴着耳机的小脑袋坐在屋顶的波形显示器旁"
       ></div>
       <div class="hero-content">
-        <h1 id="hero-title"><span>EEG</span> 智能去噪工作台</h1>
+        <h1 id="hero-title"><span>EEG</span> 脑电工作台</h1>
         <p id="hero-description">
-          本地分析多导联脑电，查看哪些片段被修改，哪些被保留。
+          打开脑电记录，检查通道、清洗眼电，核对波形后导出信号与报告。数据仅在本地处理。
         </p>
-        <div id="hero-actions">
-          <button id="hero-import"><i data-icon="upload"></i>导入 EEG 数据</button>
-          <button id="try-blink"><i data-icon="play"></i>试用眨眼示例</button>
-          <a id="hero-study" href="#research">看实验结果 ↗</a>
-          <a
-            href="https://github.com/HamsterLee0123/NeuroClean"
-            target="_blank"
-            rel="noreferrer"
-            >GitHub ↗</a
-          >
+        <div id="hero-actions" hidden>
+          <button id="hero-import" hidden><i data-icon="upload"></i>打开脑电文件</button>
+          <button id="try-blink" hidden><i data-icon="play"></i>眨眼示例</button>
+          <a id="hero-study" href="#research" hidden>查看研究结果 ↗</a>
         </div>
       </div>
     </section>
+
     <main class="shell">
       <section id="python-page" class="page" hidden>
-        <div class="py-mode" role="group" aria-label="MNE 运行方式">
-          <button id="py-native" aria-pressed="true">生成本机脚本</button>
-          <button id="py-browser" aria-pressed="false">在浏览器运行</button>
+        <div class="py-intro card">
+          <div class="py-mode" role="group" aria-label="MNE 运行方式">
+            <button id="py-native" aria-pressed="true">生成本机脚本</button>
+            <button id="py-browser" aria-pressed="false">在浏览器试用</button>
+          </div>
+          <p id="py-mode-desc" class="py-mode-desc">
+            处理大文件或正式实验流程，建议下载 Python 脚本在自己电脑运行 MNE。
+          </p>
         </div>
-              <input id="py-files" type="file" multiple accept=".vhdr,.vmrk,.eeg" hidden>
+
+        <input id="py-files" type="file" multiple accept=".vhdr,.vmrk,.eeg" hidden />
+
         <form id="py-local" class="work-grid">
           <aside class="controls" id="py-options"></aside>
           <div class="analysis">
             <section class="card">
-              <div class="panel-title"><h3>本机 MNE-Python</h3><small>无需 Pyodide</small></div>
-              <p>下载一个独立的 .py 文件。脚本只包含处理参数和代码，运行时再选择本机 BrainVision 三件套中的 .vhdr 或连续记录 .fif。</p>
+              <div class="panel-title">
+                <h3>脚本内容</h3>
+                <small>本机运行</small>
+              </div>
+              <p class="panel-lead">运行脚本后选择 BrainVision <code>.vhdr</code> 或 <code>.fif</code> 文件，结果会保存在原文件旁的 NeuroClean 目录。</p>
               <div class="py-buttons">
                 <button type="button" class="outline-btn" id="py-profile-pick">核对 BrainVision 通道</button>
                 <button type="button" class="text-btn" id="py-profile-ai" hidden>沿用工作台通道</button>
                 <button type="button" class="text-btn" id="py-profile-clear" hidden>清除配置</button>
               </div>
               <p id="py-profile-summary"></p>
-              <label class="py-check"><input type="checkbox" id="py-local-ica">拟合并人工复核 ICA</label>
+
+              <label class="py-check"><input type="checkbox" id="py-local-ica" />拟合并人工复核 ICA</label>
               <div id="py-local-fit" hidden>
-                <label>成分上限<input id="py-local-count" type="number" min="2" step="1" value="12"></label>
-                <p>本机窗口显示头皮投影和功率谱。终端列出相关性与解释方差。选定后查看差值，输入 YES 才会移除。高相关不能单独作为删除依据。</p>
-                <p>可选安装 <code>mne-icalabel onnxruntime</code> 以运行 ICLabel。请设置匹配的电极布局。模型训练使用全脑平均参考、1–100 Hz 和扩展 Infomax，当前 FastICA 结果仅供参考。</p>
+                <label>成分上限<input id="py-local-count" type="number" min="2" step="1" value="12" /></label>
+                <details class="lab-fold">
+                  <summary>复核方式</summary>
+                  <p>脚本会弹出头皮图、功率谱和移除前后差值，在终端输入 YES 后才会移除所选成分。如需自动分类参考，可额外安装 <code>mne-icalabel onnxruntime</code>。</p>
+                </details>
               </div>
-              <label class="py-check"><input type="checkbox" id="py-local-analysis">分段平均与 Morlet 时频分析</label>
+
+              <label class="py-check"><input type="checkbox" id="py-local-analysis" />分段平均与 Morlet 时频分析</label>
               <div id="py-local-epochs" hidden>
                 <div class="py-row">
-                  <label>EEG 导联<input id="py-local-lead" placeholder="默认第一路好导联"></label>
-                  <label>事件名<input id="py-local-event" placeholder="留空使用等长 1 秒段"></label>
+                  <label>EEG 通道<input id="py-local-lead" placeholder="默认第一路正常通道" /></label>
+                  <label>刺激标记名<input id="py-local-event" placeholder="留空则按 1 秒等长分段" /></label>
                 </div>
-                <p>按 MNE 中的完整事件名匹配，如 Stimulus/S  1。指定事件时计算 −0.2 至 0.8 秒 ERP，留空时只计算等长段平均。按条件统计有效试次并写入 processing.json，Morlet 用 6 周期小波，每侧另取约 1.2 秒真实信号。上下文不足时只导出平均波形。</p>
+                <p>填写完整 MNE 标记名（如 <code>Stimulus/S  1</code>），计算 -0.2 到 0.8 s 的 ERP 与 6 周期 Morlet 时频功率。</p>
               </div>
+
               <div class="py-buttons">
                 <button type="submit" class="primary-btn" id="py-download"><i data-icon="download"></i>下载 Python 脚本</button>
-                <button type="button" class="text-btn" id="py-reuse" hidden>带入浏览器表单参数</button>
+                <button type="button" class="text-btn" id="py-reuse" hidden>带入浏览器参数</button>
               </div>
               <p id="py-local-status" role="status"></p>
             </section>
-            <section class="card">
-              <h3>怎样运行？</h3>
-              <p>在脚本目录打开终端。先安装依赖，同一 Python 环境只需安装一次。</p>
+
+            <details class="card py-instructions">
+              <summary>本机安装与运行命令</summary>
+              <p>首次使用安装依赖：</p>
               <pre>python -m pip install "mne&gt;=1.8,&lt;2" "scikit-learn&gt;=1.4,&lt;2"</pre>
-              <p>运行脚本，在弹窗里选文件。没有图形界面时，可将文件路径作为命令参数传入。</p>
+              <p>在脚本所在目录运行：</p>
               <pre>python neuroclean_mne.py</pre>
-              <p>输出保存在原文件旁新建的 NeuroClean 目录，包括连续脑电 FIF 和处理日志。原文件保持不变。默认不滤波，也不删除任何成分。</p>
-            </section>
+            </details>
           </div>
         </form>
+
         <div id="py-web" hidden>
-        <div class="py-banner">
-          <div><strong id="py-state" role="status">正在启动 Python…</strong>
-            <div><span id="py-origin">首次使用需联网下载运行库（约 61 MB）。</span>脑电在本页处理，切换引擎保留进度，刷新前请导出。</div>
+          <div class="py-banner card">
+            <div>
+              <strong id="py-state" role="status">浏览器版 MNE-Python</strong>
+              <div><span id="py-origin">首次启动需联网下载约 61 MB 运行环境，刷新页面前请先导出结果。</span></div>
+            </div>
+            <div class="py-banner-actions">
+              <button id="py-start" class="primary-btn">启动浏览器 Python</button>
+              <button id="py-retry" class="outline-btn" hidden>重新加载</button>
+              <button id="py-fallback" class="outline-btn" hidden>改用本机脚本</button>
+            </div>
           </div>
-          <button id="py-retry" class="outline-btn" hidden>重新加载</button>
-          <button id="py-fallback" class="outline-btn" hidden>改用本机脚本</button>
-        </div>
-        <fieldset id="py-tools" class="work-grid" disabled>
-          <aside class="controls">
-            <section class="card">
-              <h3><span class="step-no">01</span>输入数据</h3>
-              <button id="py-import" class="primary-btn"><i data-icon="upload"></i>导入 BrainVision</button>
-              <p>同时选择 .vhdr、.vmrk 和 .eeg。请确保三份文件来自同一次记录。</p>
-              <button id="py-copy" class="outline-btn">复制 AI 工作台输入</button>
-              <p id="py-source"></p>
-            </section>
-            <fieldset class="card" id="py-settings" disabled>
-              <h3><span class="step-no">02</span>预处理</h3>
-              <label>电极布局 · Montage<select id="py-montage">
-                <option value="">保留原布局</option><option>standard_1020</option><option>standard_1005</option>
-              </select></label>
-              <label>追加坏道 · 逗号分隔<input id="py-bads" placeholder="如 Fp1, Fp2"></label>
-              <label>重参考<select id="py-ref"><option value="">保留原参考</option><option value="avg">平均参考 · 仅已选好导联</option></select></label>
-              <div class="py-row">
-                <label>高通 Hz<input id="py-lo" type="number" min="0" step="any" placeholder="关闭"></label>
-                <label>低通 Hz<input id="py-hi" type="number" min="0" step="any" placeholder="关闭"></label>
-              </div>
-              <p>双向四阶 Butterworth。每次从输入重新计算，替换之前的处理和 ICA。</p>
-              <button id="py-process" class="primary-btn">应用预处理</button>
-            </fieldset>
-          </aside>
-          <div class="analysis">
-            <section class="card">
-              <div class="panel-title">
-                <h3>信号对照</h3><button id="py-save" class="outline-btn" disabled>导出 FIF</button>
-              </div>
-              <div id="py-empty">导入 BrainVision，或复制 AI 工作台输入，开始分析。</div>
-              <div id="py-view" hidden>
-                <p id="py-info"></p>
+
+          <fieldset id="py-tools" class="work-grid" disabled>
+            <aside class="controls">
+              <section class="card">
+                <h3><span class="step-no">01</span>载入数据</h3>
+                <button id="py-import" class="primary-btn"><i data-icon="upload"></i>选择 BrainVision 文件</button>
+                <p>同时选中同一份记录的 .vhdr、.vmrk 和 .eeg。</p>
+                <button id="py-copy" class="outline-btn">载入工作台当前数据</button>
+                <p id="py-source"></p>
+              </section>
+              <fieldset class="card" id="py-settings" disabled>
+                <h3><span class="step-no">02</span>预处理</h3>
+                <label>电极布局<select id="py-montage">
+                  <option value="">保持原布局</option><option>standard_1020</option><option>standard_1005</option>
+                </select></label>
+                <label>坏道名称（逗号分隔）<input id="py-bads" placeholder="例如 Fp1, Fp2" /></label>
+                <label>重参考<select id="py-ref"><option value="">保持原参考</option><option value="avg">平均参考（仅正常通道）</option></select></label>
                 <div class="py-row">
-                  <label>EEG 导联<select id="py-lead"></select></label>
-                  <label>起点（秒）<input type="number" min="0" step="any" id="py-start" value="0"></label>
-                  <button id="py-next" class="outline-btn">后 5 秒 →</button>
+                  <label>高通 Hz<input id="py-lo" type="number" min="0" step="any" placeholder="不启用" /></label>
+                  <label>低通 Hz<input id="py-hi" type="number" min="0" step="any" placeholder="不启用" /></label>
                 </div>
-                <p id="py-steps"></p>
-                <b>输入</b><div id="py-before"></div>
-                <b class="py-accent">当前输出</b><div id="py-after"></div>
-                <p id="py-scale"></p>
-              </div>
-            </section>
-            <fieldset class="card" id="py-ica" disabled>
-              <h3><span class="step-no">03</span>ICA 成分复核</h3>
-              <p>在全记录的副本上拟合 FastICA，高通至少 1 Hz。按有效秩限制成分数。查看不同时间段，确认后才从当前输出移除所选成分。</p>
-              <div class="py-row">
-                <label>成分上限<input type="number" min="2" value="12" id="py-count"></label>
-                <button id="py-fit" class="outline-btn">拟合 ICA</button>
-              </div>
-              <div id="py-review" hidden>
-                <p>波形独立缩放，时间与上方同步。图谱与统计使用当前整段输出，跳过 BAD 区间。若无坐标，请先应用匹配的电极布局。</p>
-                <div id="py-caution"></div>
-                <div id="py-ics"></div>
-                <div id="py-removal"></div>
-                <button id="py-exclude" class="primary-btn" disabled>移除勾选的成分</button>
-              </div>
-            </fieldset>
-            <fieldset class="card" id="py-analysis" disabled>
-              <h3><span class="step-no">04</span>Epochs · ERP · Morlet</h3>
-              <div class="py-row">
-                <label>分段依据<select id="py-event"></select></label>
-                <button id="py-epochs" class="outline-btn">分析当前导联</button>
-              </div>
-              <div id="py-trials" hidden>
-                <div class="py-trial-scroll">
-                  <table aria-label="各条件试次统计">
-                    <thead><tr><th>完整条件名</th><th>标记</th><th>重复</th><th>剔除</th><th>有效</th></tr></thead>
-                    <tbody id="py-counts"></tbody>
-                  </table>
+                <p class="inline-warn">重新应用预处理会覆盖当前结果和已拟合的 ICA。</p>
+                <button id="py-process" class="primary-btn">应用预处理</button>
+              </fieldset>
+            </aside>
+
+            <div class="analysis">
+              <section class="card">
+                <div class="panel-title">
+                  <h3>信号对照</h3>
+                  <button id="py-save" class="outline-btn" disabled>导出 FIF</button>
                 </div>
-                <p>同条件同采样点只计一次。剔除包括越界和 MNE BAD 标注重叠。有效指可分段，未做伪迹筛选。</p>
-                <button id="py-trial-log" class="outline-btn"></button>
-              </div>
-              <p id="py-protocol"></p>
-              <div id="py-result" hidden>
-                <div class="panel-title"><b id="py-summary"></b><button id="py-csv" class="outline-btn">导出 CSV</button></div>
-                <div id="py-wave"></div>
-                <b id="py-tf-summary"></b>
-                <div id="py-tf-plot">
-                  <div id="py-hz" aria-hidden="true"></div>
-                  <canvas id="py-map" aria-label="Morlet 时频功率图"></canvas>
+                <div id="py-empty">先在左侧载入一份 BrainVision 文件或工作台数据。</div>
+                <div id="py-view" hidden>
+                  <p id="py-info"></p>
+                  <div class="py-row">
+                    <label>通道<select id="py-lead"></select></label>
+                    <label>片段起点（秒）<input type="number" min="0" step="any" id="py-start" value="0" /></label>
+                    <button id="py-next" class="outline-btn">后 5 秒 →</button>
+                  </div>
+                  <p id="py-steps"></p>
+                  <b>处理前</b><div id="py-before"></div>
+                  <b class="py-accent">当前输出</b><div id="py-after"></div>
+                  <p id="py-scale"></p>
                 </div>
-                <p id="py-range"></p>
-              </div>
-            </fieldset>
-          </div>
-        </fieldset>
+              </section>
+
+              <fieldset class="card" id="py-ica" disabled>
+                <h3><span class="step-no">03</span>ICA 成分复核</h3>
+                <div class="py-row">
+                  <label>成分上限<input type="number" min="2" value="12" id="py-count" /></label>
+                  <button id="py-fit" class="outline-btn">拟合 ICA</button>
+                </div>
+                <details class="lab-fold">
+                  <summary>拟合说明</summary>
+                  <p>在 1 Hz 高通副本上拟合 FastICA，勾选并确认后才会从当前输出移除所选成分。</p>
+                </details>
+                <div id="py-review" hidden>
+                  <div id="py-caution"></div>
+                  <div id="py-ics"></div>
+                  <div id="py-removal"></div>
+                  <button id="py-exclude" class="primary-btn" disabled>移除勾选的成分</button>
+                </div>
+              </fieldset>
+
+              <fieldset class="card" id="py-analysis" disabled>
+                <h3><span class="step-no">04</span>分段平均与时频分析</h3>
+                <div class="py-row">
+                  <label>分段依据<select id="py-event"></select></label>
+                  <button id="py-epochs" class="outline-btn">分析当前通道</button>
+                </div>
+                <div id="py-trials" hidden>
+                  <div class="py-trial-scroll">
+                    <table aria-label="各条件试次统计">
+                      <thead><tr><th>条件名</th><th>标记数</th><th>重复</th><th>剔除</th><th>可用</th></tr></thead>
+                      <tbody id="py-counts"></tbody>
+                    </table>
+                  </div>
+                  <details class="lab-fold">
+                    <summary>分段口径</summary>
+                    <p>同条件同采样点只计一次，剔除越界或与 BAD 标注重叠的段落。</p>
+                  </details>
+                  <button id="py-trial-log" class="outline-btn"></button>
+                </div>
+                <p id="py-protocol"></p>
+                <div id="py-result" hidden>
+                  <div class="panel-title">
+                    <b id="py-summary"></b>
+                    <button id="py-csv" class="outline-btn">导出 CSV</button>
+                  </div>
+                  <div id="py-wave"></div>
+                  <b id="py-tf-summary"></b>
+                  <div id="py-tf-plot">
+                    <div id="py-hz" aria-hidden="true"></div>
+                    <canvas id="py-map" aria-label="Morlet 时频功率图"></canvas>
+                  </div>
+                  <p id="py-range"></p>
+                </div>
+              </fieldset>
+            </div>
+          </fieldset>
         </div>
       </section>
+
       <section id="workspace-page" class="page">
-        <div class="work-grid">
-          <aside class="controls">
-            <section class="card input-card">
-              <div class="panel-title">
-                <span class="title-pack"
-                  ><i data-icon="database"></i>
-                  <h3><span class="step-no">01</span>数据质量检查</h3></span
-                ><button id="examples" class="text-btn" title="选择实录或合成示例">
-                  示例库<i data-icon="arrow-up-right"></i>
-                </button>
-              </div>
-              <button class="dropzone" id="import">
-                <span class="upload-box"><i data-icon="upload"></i></span
-                ><span class="drop-copy"
-                  ><strong>导入 EEG 数据</strong
-                  ><small>BrainVision · EDF · BDF · CSV</small></span
-                ><i class="drop-plus" data-icon="plus"></i>
-              </button>
-              <div class="active-file">
-                <span class="file-tile"><i data-icon="file-wave"></i></span>
+        <div id="welcome-stage" class="welcome-stage">
+          <div class="welcome-grid card">
+            <button type="button" class="welcome-drop" id="welcome-import">
+              <span class="welcome-icon"><i data-icon="upload"></i></span>
+              <strong>拖入脑电文件</strong>
+              <span>EDF　BDF　CSV　BrainVision</span>
+              <span class="primary-btn welcome-cta">选择文件</span>
+            </button>
+            <div class="welcome-demos">
+              <h3>示例数据</h3>
+              <button type="button" class="welcome-sample" id="start-blink">
+                <i class="sample-icon"></i>
                 <div>
-                  <b id="file-name" title="S001R02.edf"
-                    >S001R02.edf</b
-                  ><span id="file-state">PhysioNet 实录 · 闭眼静息</span>
+                  <b>眨眼示例</b>
+                  <small>9 通道　20 秒</small>
                 </div>
-                <i data-icon="check-circle"></i>
-              </div>
-              <div class="metadata">
+                <i data-icon="arrow-right"></i>
+              </button>
+              <button type="button" class="welcome-sample" id="start-resting">
+                <i class="sample-icon"></i>
                 <div>
-                  <span>采样率</span
-                  ><b id="sample-rate">160 <small>Hz</small></b>
+                  <b>静息态脑电</b>
+                  <small>64 通道　61 秒</small>
                 </div>
-                <div>
-                  <span>通道数</span
-                  ><b id="channel-count">64 <small>ch</small></b>
-                </div>
-                <div>
-                  <span>时长</span><b id="duration">61 <small>s</small></b>
-                </div>
-              </div>
-              <button id="switch-segment" class="qc-link" hidden>
-                切换片段<i data-icon="arrow-right"></i>
+                <i data-icon="arrow-right"></i>
               </button>
-              <button id="inspect" class="qc-link">
-                <i data-icon="shield"></i>数据检查<span id="qc-summary"></span
-                ><i data-icon="arrow-right"></i>
-              </button>
-              <small class="qc-tip">先核对单位、参考和坏道，再查看伪迹标记。</small>
-              <button class="outline-btn" id="research-plan">研究配置 · 预览计划</button>
-              <details id="preprocess">
-                <summary><span class="step-no">02</span>基础预处理（可选）</summary>
-                <details id="drift-panel">
-                  <summary>基线校正（可选） <span id="drift-mode"></span></summary>
-                  <p id="drift-stats"></p>
-                  <label for="drift-select">检测前预处理 · Drift Correction</label>
-                  <select id="drift-select"></select>
-                  <p>校正可能改变真实低频活动。</p>
-                  <p id="drift-note"></p>
-                  <div class="drift-actions">
-                    <button class="outline-btn" id="drift-apply">应用并复检</button>
-                    <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
-                  </div>
-                </details>
-                <p id="drift-locked" hidden>基线校正在第一步设置。请先撤销后续处理。</p>
-                <fieldset id="filter-options">
-                  <legend>频率滤波</legend>
-                  <label class="target-parameter">高通 (Hz)
-                    <input type="number" id="filter-high" min="0" step="any" placeholder="关闭" />
-                  </label>
-                  <label class="target-parameter">低通 (Hz)
-                    <input type="number" id="filter-low" min="0" step="any" placeholder="关闭" />
-                  </label>
-                  <label class="target-parameter">工频陷波
-                    <select id="mains-hz">
-                      <option value="">关闭</option>
-                      <option value="50">50 Hz</option>
-                      <option value="60">60 Hz</option>
-                    </select>
-                  </label>
-                  <p>留空即关闭。高通和低通同时设置即为带通。仅处理 EEG，整段双向滤波。</p>
-                  <small>二阶 Butterworth 每向一次，单独截止点约 −6 dB。陷波 Q=35。注意边缘效应与慢波失真。</small>
-                  <p id="filter-note" role="status"></p>
-                  <button class="outline-btn" id="filter-run">运行滤波</button>
-                </fieldset>
-              </details>
-            </section>
-            <section class="card config-card">
-              <div class="panel-title">
-                <span class="title-pack"
-                  ><i data-icon="sliders"></i>
-                  <h3><span class="step-no">03</span>伪迹清除</h3></span
-                ><button
-                  id="reset"
-                  class="icon-btn reset"
-                  aria-label="恢复默认配置"
-                  title="恢复默认配置"
-                >
-                  <i data-icon="reset"></i>
-                </button>
-              </div>
-              <div id="review-card">
-                <strong>推荐 · Mix 眼电清洗（实验性）</strong>
-                <div id="review-note" role="status"></div>
-                <p id="review-warning" hidden></p>
-                <p>Mix-F 根据同步 EOG 或额前波形估计眨眼范围，比较四档强度。肌电只标注，证据不足时保留输入。</p>
-                <small>探索性阈值 · 原始输入保留 · 可撤销</small>
-              </div>
-              <details id="expert-tools">
-                <summary>高级设置</summary>
-                <div class="mode-families">
-                  <button data-method="auto">智能清洗</button>
-                  <button data-method="targeted">专项去噪</button>
+              <div class="welcome-links">
+                <button type="button" class="text-btn" id="welcome-examples">查看全部</button>
                 </div>
-                <div class="mode-families">
-                  <button data-method="ica">ICA 复核</button>
-                  <button data-method="eog">EOG 回归</button>
-                  <button data-method="ecg">ECG 回归</button>
-                </div>
-              <label class="target-parameter" id="eog-mode" hidden>回归拟合
-                <select id="eog-fit">
-                  <option value="all">全段多通道</option>
-                  <option value="events">眨眼事件 · 分开拟合与验证</option>
-                </select>
-              </label>
-              <p id="eog-guide" role="status" hidden></p>
-              <div id="ica-guide" hidden>
-                <strong>浏览器本地计算 · 无需安装</strong>
-                <p>先分离成分，再勾选并预览。确认后才从整段 EEG 扣除所选成分。</p>
-                <label class="target-parameter">成分数量
-                  <select id="ica-size">
-                    <option value="quick">快速 · 最多 12 个</option>
-                    <option value="full">完整 · 按有效秩</option>
-                  </select>
-                </label>
-                <p>完整拟合耗时更长，成分编号可能变化，请重新复核。</p>
-                <p id="ica-limit" role="status"></p>
-              </div>
-              <fieldset id="target-options" hidden>
-                <legend id="target-legend">选择伪迹，可多选</legend>
-                <div id="target-list" class="target-list"></div>
-                <label id="ecg-option" class="target-parameter" hidden
-                  >同步 ECG 参考
-                  <select id="ecg-channel"></select>
-                </label>
-                <div id="ecg-model" hidden>
-                  <label class="target-parameter">回归方式
-                    <select id="ecg-method">
-                      <option value="sync">同步回归</option>
-                      <option value="lag">时延回归 · 0–300 ms</option>
-                    </select>
-                  </label>
-                  <p id="lag-hint">仅处理两半记录中心电关联稳定的 EEG。可能影响真实心搏锁定活动。</p>
-                  <details id="lag-results" hidden>
-                    <summary></summary>
-                    <div></div>
-                  </details>
-                </div>
-                <details id="target-guide">
-                  <summary>所选方法说明</summary>
-                  <ul id="target-hints"></ul>
-                </details>
-                <p id="target-error" role="status" hidden></p>
-              </fieldset>
-              <div class="strength-label">
-                <label class="field-label" for="strength">去噪强度</label
-                ><output id="strength-value" for="strength">85%</output>
-              </div>
-              <input
-                type="range"
-                id="strength"
-                min="0"
-                max="100"
-                value="85"
-                style="--pct: 85%"
-              />
-              <div class="range-ends"><span>轻度</span><span>强力</span></div>
-              </details>
-              <button class="primary-btn" id="run">
-                <i data-icon="sparkles"></i><span>运行 Mix 眼电清洗</span
-                ><i data-icon="arrow-right"></i>
-              </button>
-              <button class="outline-btn" id="cancel-run" hidden>取消处理</button>
-              <details id="study-links">
-                <summary>研究工具</summary>
-              <button id="open-lab" class="qc-link">
-                <i data-icon="sparkles"></i>Research Lab<span>模型对照</span
-                ><i data-icon="arrow-right"></i>
-              </button>
-              <button id="try-conflict" class="qc-link">
-                <i data-icon="pulse"></i>慢波冲突示例<span>节律保护</span><i data-icon="arrow-right"></i>
-              </button>
-                <button class="qc-link" id="open-research">查看模型对照 ↗</button>
-              </details>
-            </section>
-          </aside>
-          <div class="analysis">
-            <section id="viewer" class="card viewer">
-              <div class="panel-title viewer-head">
-                <span class="title-pack"
-                  ><i data-icon="wave"></i>
-                  <h3><span class="step-no">04</span>查看科学证据</h3>
-                  <span class="viewer-status">
-                    <em></em
-                    ><span id="result-status" aria-live="polite">准备中</span>
-                  </span>
-                </span>
-                <button class="outline-btn" id="assistant"><i data-icon="book"></i>科研助手</button>
-                <button class="text-btn" id="api-settings">⚙ API 设置</button>
-                <button id="undo" class="text-btn" disabled>撤销处理</button>
-              </div>
-              <div id="workflow" hidden>
-                <div><strong>处理顺序</strong><span id="step-list"></span>
-                  <small id="step-hint"></small></div>
-                <button id="continue-step" class="outline-btn">用此结果继续</button>
-              </div>
-              <div id="research-audit" hidden translate="no"></div>
-              <div id="clean-summary" hidden>
-                <div><strong id="clean-model"></strong><p id="clean-count"></p><p id="clean-outcomes"></p><p id="clean-stages"></p><p id="clean-reasons"></p><p id="clean-notes"></p><p id="clean-power"></p></div>
-                <button class="text-btn" id="audit">查看决策依据 ↗</button>
-              </div>
-              <div id="progress-line" hidden><div></div></div>
-              <div id="last-run" hidden></div>
-              <div id="drift-state" hidden>
-                <span id="drift-status"></span>
-                <label><input id="compare-drift" type="checkbox" /> 对比基线校正前后</label>
-              </div>
-              <div id="cardiac-state" hidden>
-                <span id="cardiac-status"></span>
-                <label><input id="compare-ecg" type="checkbox" /> 对比心电校正前后</label>
-              </div>
-              <div class="view-tools">
-                <div class="segmented" aria-label="信号视图">
-                  <button class="selected" data-view="wave" aria-pressed="true">
-                    <i data-icon="pulse"></i>时域波形</button
-                  ><button data-view="spectrum" aria-pressed="false">
-                    <i data-icon="spectrum"></i>频谱分析
-                  </button>
-                  <button data-view="detection" aria-pressed="false">
-                    <i data-icon="scan"></i>伪迹检测
-                  </button>
-                </div>
-                <div class="view-actions">
-                  <label class="channel-select"
-                    ><span>通道</span
-                    ><select id="channel" aria-label="选择通道">
-                      <option>Fp1</option></select
-                    ><i data-icon="chevron"></i></label
-                  ><button
-                    class="frame-btn"
-                    id="expand" aria-expanded="false"
-                    aria-label="展开信号视图"
-                    title="展开信号视图"
-                  >
-                    <i data-icon="expand"></i>
-                  </button>
-                </div>
-              </div>
-              <div id="sync-review" hidden>
-                <div class="lab-title">
-                  <strong id="sync-info" role="status"></strong>
-                  <div>
-                    <button id="sync-prev" class="text-btn">← 上一事件</button>
-                    <button id="sync-next" class="text-btn">下一事件 →</button>
-                  </div>
-                </div>
-                <div class="sync-context">
-                  <div id="sync-map" class="montage" hidden></div>
-                  <div id="event-strip" hidden>
-                    <div class="strip-key"><strong>全段共同事件</strong><small>点击色条定位</small></div>
-                    <div class="lanes">
-                      <div data-lane="blink">
-                        <span>疑似眼电 <b></b></span>
-                        <button aria-label="定位眼电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
-                      </div>
-                      <div data-lane="muscle">
-                        <span>疑似肌电 <b></b></span>
-                        <button aria-label="定位肌电共同事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
-                      </div>
-                      <div data-lane="uncertain">
-                        <span>低频待查 <b></b></span>
-                        <button aria-label="定位低频待查事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
-                      </div>
-                      <div data-lane="high">
-                        <span>高频待查 <b></b></span>
-                        <button aria-label="定位高频待查事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
-                      </div>
-                      <div data-lane="protect">
-                        <span>节律保护 <b></b></span>
-                        <button aria-label="定位节律保护事件"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg></button>
-                      </div>
-                      <div id="strip-position"></div>
-                    </div>
-                    <div class="strip-scale"><small>0 s</small><small id="strip-end"></small></div>
-                  </div>
-                </div>
-                <div class="retain-note"><i></i>正常保留 · 无标记处默认不改动，不代表无污染。</div>
-                <div id="hf-warning" hidden></div>
-                <div id="ocular-note" hidden></div>
-                <details class="spatial-panel"><summary>空间与生理证据 · 展开复核</summary><div id="sync-physio"></div></details>
-                <div class="sync-footer">
-                  <small id="sync-names"></small>
-                  <button id="sync-save" class="text-btn">导出标记</button>
-                  <button id="sync-lab" class="text-btn" hidden>复核此事件 ↗</button>
-                </div>
-              </div>
-              <div class="detections" id="detections" hidden>
-                <span>所选导联</span
-                ><span class="event-label blink"
-                  ><em></em><span id="blink-count"></span
-                ></span>
-                <span class="event-label uncertain"><em></em><span id="pending-count"></span></span>
-                <span class="event-label muscle"
-                  ><em></em><span id="muscle-count"></span
-                ></span>
-                <span class="event-label high"><em></em><span id="high-count"></span></span>
-                <span class="event-label protect"><em></em><span id="protect-count"></span></span>
-                <small id="overlay-note" hidden>色带沿用原始信号标记</small>
-                <span id="event-status" aria-live="polite"></span>
-                <div class="event-nav">
-                  <button
-                    id="prev-event"
-                    class="frame-btn"
-                    aria-label="上一处疑似伪迹"
-                    title="上一处疑似伪迹"
-                  >
-                    <i data-icon="arrow-right"></i>
-                  </button>
-                  <button
-                    id="next-event"
-                    class="frame-btn"
-                    aria-label="下一处疑似伪迹"
-                    title="下一处疑似伪迹"
-                  >
-                    <i data-icon="arrow-right"></i>
-                  </button>
-                </div>
-              </div>
-              <label id="display-mean-control">
-                <input type="checkbox" id="display-mean" /> 仅显示去均值
-                <small>逐路减去当前窗的 EEG 输入均值。输入与输出共用基准，不影响处理或导出。</small>
-              </label>
-              <div id="lead-tools" hidden>
-                <button id="lead-toggle" class="text-btn">单通道放大</button>
-                <span id="lead-count" aria-live="polite"></span>
-                <div id="lead-pages">
-                  <button
-                    id="lead-prev"
-                    class="frame-btn"
-                    aria-label="上一组通道"
-                  >
-                    ‹
-                  </button>
-                  <select id="lead-size" aria-label="每组通道数">
-                    <option value="4">4 路</option>
-                    <option value="8" selected>8 路</option>
-                    <option value="16">16 路</option>
-                    <option value="all" id="lead-all">全部通道</option>
-                  </select>
-                  <button
-                    id="lead-next"
-                    class="frame-btn"
-                    aria-label="下一组通道"
-                  >
-                    ›
-                  </button>
-                </div>
-              </div>
-              <div id="wave-changes" hidden>
-                <span id="wave-count"></span>
-                <button id="wave-difference" class="text-btn" aria-pressed="false">查看差值</button>
-                <button id="wave-jump" class="text-btn" hidden>定位实际修改 →</button>
-              </div>
-              <div id="lead-panel" hidden>
-                <div class="lab-title">
-                  <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
-                  <span class="trace-label clean-label" id="lead-clean"
-                    ><em></em><span class="output-title">去噪信号</span></span
-                  >
-                  <select id="lead-source" aria-label="多通道波形内容">
-                    <option value="both">叠加对比</option>
-                    <option value="raw">仅原始</option>
-                    <option value="clean">仅去噪</option>
-                  </select>
-                </div>
-                <div id="lead-scroll" tabindex="-1" role="region" aria-label="多通道波形">
-                  <div id="lead-track">
-                    <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
-                  </div>
-                </div>
-                <small
-                  >色带只表示输入筛查标记。各路独立缩放，点击放大。</small
-                >
-              </div>
-              <div id="axis-hint" hidden></div>
-              <div class="plots">
-                <div class="plot-block">
-                  <div class="plot-caption">
-                    <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
-                    <select
-                      id="wave-axis"
-                      aria-label="波形纵轴"
-                      title="只调整显示，保留原始电压"
-                    >
-                      <option value="auto">自动居中</option>
-                      <option value="zero">零点对齐</option></select
-                    ><span class="unit">μV</span>
-                  </div>
-                  <canvas id="raw-plot" aria-label="原始 EEG 信号图"></canvas>
-                </div>
-                <div class="plot-block">
-                  <div class="plot-caption">
-                    <span class="trace-label clean-label"
-                      ><em></em><span class="output-title">去噪信号</span></span
-                    >
-                    <span class="unit">μV</span>
-                  </div>
-                  <canvas id="clean-plot" aria-label="去噪 EEG 信号图"></canvas>
-                </div>
-              </div>
-              <div class="playback">
-                <button
-                  id="play"
-                  class="play-btn"
-                  aria-label="播放信号"
-                  title="播放信号"
-                >
-                  <i data-icon="play"></i></button
-                ><span id="clock">00:00</span
-                ><input
-                  id="timeline"
-                  type="range"
-                  min="0"
-                  max="25"
-                  value="0"
-                  step="0.01"
-                  style="--pct: 0%"
-                  aria-label="信号时间位置"
-                /><span id="total-clock">00:30</span
-                ><span class="bar-sep"></span>
-                <div class="time-zoom">
-                  <button
-                    id="zoom-out"
-                    class="play-btn"
-                    aria-label="缩小时间轴"
-                    title="缩小，查看更多时间"
-                  >
-                    −
-                  </button>
-                  <select
-                    id="window"
-                    aria-label="显示时间窗"
-                    title="显示时间窗"
-                  ></select>
-                  <button
-                    id="zoom-in"
-                    class="play-btn"
-                    aria-label="放大时间轴"
-                    title="放大，查看波形细节"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </section>
-            <section class="card delivery">
-              <h3>导出</h3>
-              <button id="report" class="text-btn" disabled>导出报告 · JSON</button>
-                <div class="export-tools">
-                  <button id="export" class="outline-btn">
-                    <i data-icon="download"></i>导出数据</button
-                  ><select aria-label="导出格式" id="export-type">
-                    <option>CSV</option>
-                    <option>TSV</option>
-                    <option value="EDF+" title="16 位量化，记录时间为导出时间">
-                      EDF+
-                    </option>
-                  </select>
-                </div>
-            </section>
-            <div class="metrics">
-              <div class="metric">
-                <div class="metric-head">
-                  <span
-                    ><i data-icon="trend"></i
-                    ><span id="metric-name">信噪比提升</span></span
-                  ><span
-                    class="metric-note"
-                    id="snr-info"
-                    tabindex="0"
-                    aria-label="合成示例使用已知的干净信号计算信噪比提升。"
-                    ><i data-icon="info"></i
-                  ></span>
-                </div>
-                <div class="metric-value accent">
-                  <strong id="metric-snr">—</strong
-                  ><small id="metric-unit">dB</small>
-                </div>
-              </div>
-              <div class="metric">
-                <div class="metric-head">
-                  <span><i data-icon="attenuation"></i>RMS 衰减</span>
-                </div>
-                <div class="metric-value">
-                  <strong id="metric-rms">—</strong><small>%</small>
-                </div>
-              </div>
-              <div class="metric">
-                <div class="metric-head">
-                  <span><i data-icon="timer"></i>处理耗时</span>
-                </div>
-                <div class="metric-value">
-                  <strong id="metric-time">—</strong><small>s</small>
-                </div>
-              </div>
             </div>
           </div>
         </div>
-      </section>
-      <section id="lab-page" class="page" hidden>
-        <div class="lab-bar card">
-          <div class="lab-record">
-            <b id="lab-name"></b><small id="lab-meta"></small
-            ><button class="text-btn" id="lab-demo">试用眨眼示例 ↗</button>
-            <button class="text-btn" id="lab-conflict">慢波冲突示例 ↗</button>
+
+        <div id="workbench-stage" hidden>
+          <div id="record-bar" class="record-bar">
+            <div class="record-identity">
+              <span class="file-tile"><i data-icon="file-wave"></i></span>
+              <div class="record-title-wrap">
+                <div class="record-title-line">
+                  <button id="file-menu-btn" popovertarget="file-menu"><b id="file-name" title="S001R02.edf">S001R02.edf</b>
+                  <i data-icon="chevron"></i></button><div id="file-menu" popover><button id="import" class="outline-btn"><i data-icon="upload"></i>更换文件</button>
+              <button id="examples" class="text-btn">示例</button>
+              </div><span id="file-state" class="record-badge">PhysioNet 实录</span>
+                </div>
+                <div class="record-meta-inline">
+                  <span class="meta-chip"><b id="sample-rate">160 <small>Hz</small></b></span>
+                  <span class="meta-chip"><b id="channel-count">64 <small>路</small></b></span>
+                  <span class="meta-chip"><b id="duration">61 <small>s</small></b></span>
+                  <span class="viewer-status record-status-pill">
+                    <em></em><span id="result-status" aria-live="polite">未处理</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <span class="bar-sep"></span>
+              <button id="inspect" class="outline-btn qc-bar-btn">
+                <i data-icon="shield"></i>通道质检 <span id="qc-summary"></span>
+              </button>
+              <div class="record-actions">
+              <button id="process-toggle" class="outline-btn mobile-rail-btn" aria-controls="process-panel" aria-expanded="true">
+                <i data-icon="sliders"></i>处理工具
+              </button>
+              <button id="switch-segment" class="outline-btn" hidden>
+                切换片段<i data-icon="arrow-right"></i>
+              </button>
+              <button id="drawer-toggle" class="outline-btn drawer-toggle-btn" aria-expanded="false">
+                <span>结果与复核</span><span id="drawer-badge" class="pill-badge" hidden>0</span>
+              </button>
+              <button id="save-toggle" class="outline-btn export-trigger-btn" popovertarget="save-panel" disabled>
+                <i data-icon="download"></i>导出
+              </button>
+            </div>
           </div>
-          <label>EEG 导联<select id="lab-channel"></select></label>
-          <label
-            >片段起点（秒）<input
-              type="number"
-              min="0"
-              step="any"
-              id="lab-start"
-          /></label>
-          <label
-            >带通对照<select id="lab-filter">
-              <option value="0.5,35">0.5–35 Hz</option>
-              <option value="1,40">1–40 Hz</option>
-              <option value="0.3,30">0.3–30 Hz</option>
-            </select></label
-          >
-          <label
-            >实验条件<select id="lab-mode">
-              <option value="native">原记录</option>
-              <option value="pulse">眼电注入 · 0 dB</option>
-            </select></label
-          >
-          <label id="lab-engine-wrap" hidden
-            >计算位置<select id="lab-engine">
-              <option value="browser">浏览器</option>
-              <option value="python">本机 MNE + SciPy</option>
-            </select></label
-          >
+
+          <div popover id="save-panel">
+            <section class="delivery" id="export-card">
+              <div class="panel-title">
+                <h3>导出结果</h3>
+                <select aria-label="信号导出格式" id="export-type" class="export-format-select">
+                  <option>CSV</option>
+                  <option>TSV</option>
+                  <option value="EDF+" title="16 位量化，记录时间为导出时间">EDF+</option>
+                </select>
+              </div>
+              <dl id="export-manifest" class="export-manifest" translate="no"></dl>
+              <button id="export-bundle" class="primary-btn export-bundle-btn" disabled>
+                <i data-icon="download"></i><span>保存信号与 JSON 报告</span>
+              </button>
+              <div class="export-sub-actions">
+                <button id="export" class="outline-btn" disabled>仅保存信号</button>
+                <button id="report" class="outline-btn" disabled>仅保存报告</button>
+              </div>
+            </section>
+          </div>
+
+          <div class="work-grid workbench-3col">
+            <aside class="controls" id="process-panel">
+              <section class="config-card">
+                <div class="panel-title">
+                  <h3>数据处理</h3>
+                  <button
+                    id="reset"
+                    class="icon-btn reset"
+                    aria-label="恢复默认配置"
+                    title="恢复默认配置"
+                  >
+                    <i data-icon="reset"></i>
+                  </button>
+                </div>
+
+                <button class="qc-link plan-link" id="research-plan">研究场景<span>通用</span></button>
+                <div class="run-area"><p id="review-note" class="process-lead" role="status"></p>
+                <p id="review-warning" hidden></p>
+
+                <button class="primary-btn" id="run">
+                  <span>自动清洗眼电</span>
+                </button>
+                <button class="outline-btn cancel-btn" id="cancel-run" hidden>取消处理</button>
+
+                </div>
+                <h4 class="custom-title">基础处理</h4>
+                <details name="processing" id="expert-tools">
+                  <summary>基线校正</summary>
+                  <div id="tool-preprocess" class="tool-pane">
+                    <div id="drift-panel" class="tool-block">
+                      <div class="tool-block-head">
+
+                        <span id="drift-mode"></span>
+                      </div>
+                      <details class="trend-detail"><summary>通道统计</summary><p id="drift-stats" class="tool-meta"></p></details>
+                      <label class="target-parameter stack-field" for="drift-select"><span>校正方式</span>
+                        <select id="drift-select"></select>
+                      </label>
+                      <p id="drift-note" class="tool-hint"></p>
+                      <div class="drift-actions">
+                        <button type="button" class="outline-btn" id="drift-apply">应用基线校正</button>
+                        <button type="button" class="text-btn" id="drift-restore" hidden>撤销校正</button>
+                      </div>
+                    </div>
+                    <p id="drift-locked" class="tool-hint" hidden>已有后续处理，撤销后才能调整基线。</p>
+
+                  </div>
+                </details>
+                <details name="processing" id="frequency-tools">
+                  <summary>频率滤波</summary>
+                  <div class="tool-pane">
+                    <fieldset aria-label="频率滤波" id="filter-options" class="tool-block">
+
+                      <label class="target-parameter">高通 (Hz)
+                        <input type="number" id="filter-high" min="0" step="any" placeholder="不启用" />
+                      </label>
+                      <label class="target-parameter">低通 (Hz)
+                        <input type="number" id="filter-low" min="0" step="any" placeholder="不启用" />
+                      </label>
+                      <label class="target-parameter">工频陷波
+                        <select id="mains-hz">
+                          <option value="">不启用</option>
+                          <option value="50">50 Hz</option>
+                          <option value="60">60 Hz</option>
+                        </select>
+                      </label>
+                      <p id="filter-note" class="tool-hint" role="status"></p>
+                      <button type="button" class="outline-btn tool-run-btn" id="filter-run">应用滤波</button>
+                    </fieldset>
+                  </div>
+
+                </details>
+                <h4 class="custom-title">伪迹处理</h4>
+                <details name="processing" id="regression-tools"><summary>回归校正</summary>
+                  <div id="tool-regression" class="tool-pane">
+                    <div class="mode-families">
+                      <button type="button" data-method="eog">EOG 回归</button>
+                      <button type="button" data-method="ecg">ECG 回归</button>
+
+                    </div>
+                    <label class="target-parameter" id="eog-mode" hidden>拟合范围
+                      <select id="eog-fit">
+                        <option value="all">整段同步回归</option>
+                        <option value="events">仅眨眼片段</option>
+                      </select>
+                    </label>
+                    <p id="eog-guide" class="tool-hint" role="status" hidden></p>
+                    <fieldset id="target-options" hidden>
+                      <legend id="target-legend">选择伪迹类型</legend>
+                      <div id="target-list" class="target-list"></div>
+                      <label id="ecg-option" class="target-parameter" hidden>ECG 参考通道
+                        <select id="ecg-channel"></select>
+                      </label>
+                      <div id="ecg-model" hidden>
+                        <label class="target-parameter">校正方式
+                          <select id="ecg-method">
+                            <option value="sync">同步回归</option>
+                            <option value="lag">时延回归（0-300 ms）</option>
+                          </select>
+                        </label>
+                        <p id="lag-hint" class="tool-hint"></p>
+                        <details id="lag-results" hidden>
+                          <summary></summary>
+                          <div></div>
+                        </details>
+                      </div>
+                      <p id="target-error" role="status" hidden></p>
+                    </fieldset>
+                    <div class="strength-label">
+                      <label class="field-label" for="strength">处理强度</label>
+                      <output id="strength-value" for="strength">85%</output>
+                    </div>
+                    <input
+                      type="range"
+                      id="strength"
+                      min="0"
+                      max="100"
+                      value="85"
+                      style="--pct: 85%"
+                    />
+                    <div class="range-ends"><span>轻度</span><span>强力</span></div>
+                    <button type="button" class="outline-btn tool-run-btn" id="regression-run">运行回归校正</button>
+                  </div>
+
+                  </details>
+                <details name="processing" id="ica-tools"><summary>独立成分分析 ICA</summary>
+                  <div id="tool-ica" class="tool-pane">
+                    <div id="ica-guide" class="tool-block">
+
+                      <label class="target-parameter">成分数量
+                        <select id="ica-size">
+                          <option value="quick">快速（最多 12 个）</option>
+                          <option value="full">完整（全部可用维度）</option>
+                        </select>
+                      </label>
+                      <p id="ica-limit" class="tool-hint" role="status"></p>
+                      <button type="button" class="outline-btn tool-run-btn" id="ica-run">分离独立成分</button>
+                    </div>
+                  </div>
+                </details>
+                <details name="processing" id="target-tools"><summary>按伪迹类型处理</summary></details>
+              </section>
+            </aside>
+
+            <div class="analysis">
+              <section id="viewer" class="viewer">
+                <div class="view-tools">
+                  <div class="segmented" aria-label="视图切换">
+                    <button class="selected" data-view="wave" aria-pressed="true">
+                      <i data-icon="pulse"></i>波形</button
+                    ><button data-view="spectrum" aria-pressed="false">
+                      <i data-icon="spectrum"></i>频谱</button
+                    ><button data-view="detection" aria-pressed="false">
+                      <i data-icon="scan"></i>伪迹标记
+                    </button>
+                  </div>
+
+                  <button
+                      class="frame-btn"
+                      id="expand"
+                      aria-expanded="false"
+                      aria-label="放大波形区"
+                      title="放大波形区"
+                    >
+                      <i data-icon="expand"></i>
+                    </button></div><div class="plot-tools"><div class="compare-bar" id="compare-bar" hidden>
+                    <div class="segmented display-mode-group" id="display-mode" role="group" aria-label="处理前后对比">
+                      <button type="button" data-display="raw" aria-pressed="true">原始</button>
+                      <button type="button" data-display="clean" aria-pressed="false" disabled>清洗后</button>
+                      <button type="button" data-display="both" aria-pressed="false" disabled>叠加对比</button>
+                    </div>
+                    <button id="wave-difference" class="outline-btn diff-toggle-btn" aria-pressed="false" hidden>差值</button>
+                  </div>
+
+                  <div class="view-actions">
+                    <label class="channel-select">
+                      <span>通道</span>
+                      <select id="channel" aria-label="选择通道">
+                        <option>Fp1</option>
+                      </select>
+                      <i data-icon="chevron"></i>
+                    </label>
+                    <button id="lead-toggle" class="outline-btn lead-mode-btn" hidden>多通道</button>
+                    <button id="display-settings-btn" class="outline-btn display-settings-btn" aria-expanded="false" title="调整画面显示，不影响导出数据">
+                      显示设置
+                    </button>
+                    </div></div>
+                <div id="display-settings-bar" class="display-settings-bar" hidden>
+                  <label id="artifact-control" class="display-setting-item"><input id="show-artifacts" type="checkbox" checked />伪迹标记</label>
+                  <label id="display-mean-control" class="display-setting-item">
+                    <input type="checkbox" id="display-mean" />
+                    <span>仅显示去均值</span>
+                    <small>不影响导出</small>
+                  </label>
+                  <div class="display-setting-group">
+                    <label id="wave-axis-wrap" class="display-setting-inline">
+                      <span>纵轴</span>
+                      <select id="wave-axis" aria-label="波形纵轴">
+                        <option value="auto">自动居中</option>
+                        <option value="zero">零点对齐</option>
+                      </select>
+                    </label>
+                    <div id="lead-tools" class="display-setting-inline" hidden>
+                      <span id="lead-count" aria-live="polite"></span>
+                      <div id="lead-pages">
+                        <button id="lead-prev" class="frame-btn" aria-label="上一组通道">‹</button>
+                        <select id="lead-size" aria-label="每页显示通道数">
+                          <option value="4">每页 4 路</option>
+                          <option value="8" selected>每页 8 路</option>
+                          <option value="16">每页 16 路</option>
+                          <option value="all" id="lead-all">全部通道</option>
+                        </select>
+                        <button id="lead-next" class="frame-btn" aria-label="下一组通道">›</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="progress-line" hidden><div></div></div>
+                <div id="last-run" hidden></div>
+                <div id="drift-state" hidden>
+                  <span id="drift-status"></span>
+                  <label><input id="compare-drift" type="checkbox" /> 对比基线校正前</label>
+                </div>
+                <div id="cardiac-state" hidden>
+                  <span id="cardiac-status"></span>
+                  <label><input id="compare-ecg" type="checkbox" /> 对比心电校正前</label>
+                </div>
+                <div id="focus-banner" class="focus-banner" hidden>
+                  <span id="focus-text" translate="no"></span>
+                  <button id="exit-focus" class="text-btn">返回全部通道</button>
+                </div>
+
+                <div class="detections" id="detections" hidden>
+                  <span>当前通道</span>
+                  <span class="event-label blink"><em></em><span id="blink-count"></span></span>
+                  <span class="event-label uncertain"><em></em><span id="pending-count"></span></span>
+                  <span class="event-label muscle"><em></em><span id="muscle-count"></span></span>
+                  <span class="event-label high"><em></em><span id="high-count"></span></span>
+                  <span class="event-label protect"><em></em><span id="protect-count"></span></span>
+                  <small id="overlay-note" hidden></small>
+                  <span id="event-status" aria-live="polite"></span>
+                  <div class="event-nav">
+                    <button id="prev-event" class="frame-btn" aria-label="上一处标记" title="上一处标记">
+                      <i data-icon="arrow-right"></i>
+                    </button>
+                    <button id="next-event" class="frame-btn" aria-label="下一处标记" title="下一处标记">
+                      <i data-icon="arrow-right"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="lead-panel" hidden>
+                  <div class="lab-title lead-legend-row">
+                    <span class="trace-label"><em></em><span class="input-title">原始</span></span>
+                    <span class="trace-label clean-label" id="lead-clean"><em></em><span class="output-title">清洗后</span></span>
+                    <select id="lead-source" aria-label="多通道波形内容" hidden>
+                      <option value="both">叠加对比</option>
+                      <option value="raw">仅原始</option>
+                      <option value="clean">仅清洗后</option>
+                    </select>
+                  </div>
+                  <div id="lead-scroll" tabindex="-1" role="region" aria-label="多通道脑电波形">
+                    <div id="lead-track">
+                      <canvas id="lead-plot" aria-label="多通道脑电波形"></canvas>
+                    </div>
+                  </div>
+                </div>
+                <div id="axis-hint" hidden></div>
+                <div class="plots">
+                  <div class="plot-block">
+                    <div class="plot-caption">
+                      <span class="trace-label"><em></em><span class="input-title">原始</span></span>
+                      <span class="unit">μV</span>
+                    </div>
+                    <canvas id="raw-plot" aria-label="原始 EEG 波形"></canvas>
+                  </div>
+                  <div class="plot-block">
+                    <div class="plot-caption">
+                      <span class="trace-label clean-label"><em></em><span class="output-title">清洗后</span></span>
+                      <span class="unit">μV</span>
+                    </div>
+                    <canvas id="clean-plot" aria-label="清洗后 EEG 波形"></canvas>
+                  </div>
+                </div>
+
+                <div id="overview-panel" popover><div id="event-strip" hidden>
+                      <div class="strip-key"><strong>全段分布</strong></div>
+                      <div class="lanes">
+                        <div data-lane="blink">
+                          <span>疑似眨眼 <b></b></span>
+                          <button aria-label="定位疑似眨眼"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" /></svg></button>
+                        </div>
+                        <div data-lane="muscle">
+                          <span>疑似肌电 <b></b></span>
+                          <button aria-label="定位疑似肌电"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" /></svg></button>
+                        </div>
+                        <div data-lane="uncertain">
+                          <span>低频待核对 <b></b></span>
+                          <button aria-label="定位低频待核对"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" /></svg></button>
+                        </div>
+                        <div data-lane="high">
+                          <span>高频待核对 <b></b></span>
+                          <button aria-label="定位高频待核对"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" /></svg></button>
+                        </div>
+                        <div data-lane="protect">
+                          <span>节律保护 <b></b></span>
+                          <button aria-label="定位节律保护"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" /></svg></button>
+                        </div>
+                        <div id="strip-position"></div>
+                      </div>
+                      <div class="strip-scale"><small>0 s</small><small id="strip-end"></small></div>
+                    </div></div>
+                <div class="playback"><button class="text-btn" id="overview-btn" popovertarget="overview-panel">事件分布</button><span id="wave-changes" class="wave-changes-inline" hidden>
+                      <button id="wave-jump" class="text-btn" hidden>下一处改动 →</button>
+                    </span>
+
+                  <button id="play" class="play-btn" aria-label="播放波形" title="播放波形">
+                    <i data-icon="play"></i>
+                  </button>
+                  <span id="clock">00:00</span>
+                  <input
+                    id="timeline"
+                    type="range"
+                    min="0"
+                    max="25"
+                    value="0"
+                    step="0.01"
+                    style="--pct: 0%"
+                    aria-label="波形时间位置"
+                  />
+                  <span id="total-clock">00:30</span>
+                  <span class="bar-sep"></span>
+                  <div class="time-zoom">
+                    <button id="zoom-out" class="play-btn" aria-label="拉长显示时间窗" title="拉长显示时间窗">−</button>
+                    <select id="window" aria-label="显示时间窗" title="显示时间窗"></select>
+                    <button id="zoom-in" class="play-btn" aria-label="缩短显示时间窗" title="缩短显示时间窗">+</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <aside class="review-rail" id="review-rail" aria-label="扫描与复核结果">
+              <div class="drawer-head">
+                <strong>结果与复核</strong>
+                <button id="drawer-close" class="icon-btn" aria-label="关闭侧栏"><i data-icon="x"></i></button>
+              </div>
+
+              <section class="summary-card rail-section">
+                <div class="panel-title">
+                  <h3>初始扫描</h3><button id="undo" class="text-btn" disabled>撤销</button>
+
+                  </div>
+                <p id="summary-headline" class="summary-headline" translate="no">正在扫描波形…</p>
+                <div id="scan-results" hidden></div>
+                <div id="research-audit" hidden translate="no"></div>
+                <div id="metrics-grid" class="metrics-grid" translate="no" hidden></div>
+              </section>
+
+              <details class="events-card rail-section" id="events-card" hidden>
+                <summary>检出片段 <span id="event-total"></span></summary>
+                <div class="panel-title">
+                  <label class="review-filter"><input type="checkbox" id="only-review" />只看待复核 <b id="tab-count-review">0</b></label>
+                </div>
+                <div id="event-tabs" class="event-tabs" role="tablist" hidden>
+                  <button type="button" role="tab" data-event-tab="all" aria-selected="true"><span class="tab-label">全部</span> <b id="tab-count-all">0</b></button>
+                  <button type="button" role="tab" data-event-tab="modified" aria-selected="false"><span class="tab-label">已修改</span> <b id="tab-count-modified">0</b></button>
+                  <button type="button" role="tab" data-event-tab="unmodified" aria-selected="false"><span class="tab-label">未修改</span> <b id="tab-count-unmodified">0</b></button>
+                </div>
+                <div id="grouped-events" class="grouped-events" translate="no"></div><button class="text-btn" id="more-events" hidden>查看更多</button></details>
+
+              <details id="raw-scan-details" class="raw-scan-card rail-section">
+                <summary id="raw-scan-summary">头皮分布</summary>
+                <div id="sync-review" hidden>
+                  <div class="lab-title">
+                    <strong id="sync-info" role="status"></strong>
+                    <div class="sync-nav-btns">
+                      <button id="sync-prev" class="text-btn">← 上一处</button>
+                      <button id="sync-next" class="text-btn">下一处 →</button>
+                    </div>
+                  </div>
+                  <div class="sync-context">
+                    <div id="sync-map" class="montage" hidden></div>
+
+                  </div>
+                  <div id="hf-warning" hidden></div>
+                  <div id="ocular-note" hidden></div>
+                  <details class="spatial-panel"><summary>空间与生理参考</summary><div id="sync-physio"></div></details>
+                  <div class="sync-footer">
+                    <small id="sync-names" hidden></small>
+                    <button id="sync-save" class="text-btn">导出初筛标记</button>
+                    <button id="sync-lab" class="text-btn" hidden>在实验室中复核 ↗</button>
+                  </div>
+                </div>
+              </details>
+              <div id="workflow" hidden>
+                <details id="processing-history">
+                  <summary>处理记录</summary>
+                  <p id="step-list"></p>
+                  <button class="text-btn" id="audit" hidden>处理明细</button>
+                </details>
+                <button id="continue-step" class="outline-btn">继续处理</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+        <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+      </section>
+
+      <section id="lab-page" class="page" hidden>
+        <div class="lab-intro-row">
+          <div class="lab-record"><b id="lab-name"></b><small id="lab-meta"></small></div>
+          <button class="text-btn" popovertarget="lab-samples">切换示例</button>
+          <button type="button" id="downstream" class="text-btn">睡眠分期研究 ↗</button>
+        </div>
+
+        <div class="lab-bar card">
+          <div popover id="lab-samples">
+            <button class="text-btn" id="lab-demo">眨眼示例</button>
+            <button class="text-btn" id="lab-conflict">慢波冲突示例</button>
+          </div>
+          <label>通道<select id="lab-channel"></select></label>
+          <label>片段起点（秒）<input type="number" min="0" step="any" id="lab-start" /></label>
+          <label>带通滤波<select id="lab-filter">
+            <option value="0.5,35">0.5–35 Hz</option>
+            <option value="1,40">1–40 Hz</option>
+            <option value="0.3,30">0.3–30 Hz</option>
+          </select></label>
+          <label>测试输入<select id="lab-mode">
+            <option value="native">原记录</option>
+            <option value="pulse">叠加模拟眼电（0 dB）</option>
+          </select></label>
+          <label id="lab-engine-wrap" hidden>计算引擎<select id="lab-engine">
+            <option value="browser">浏览器</option>
+            <option value="python">本机 MNE + SciPy</option>
+          </select></label>
           <button class="primary-btn" id="lab-run">
-            <i data-icon="play"></i>运行对照
+            <i data-icon="play"></i>运行实验
           </button>
         </div>
+
         <p id="lab-status" role="status"></p>
+
         <div id="lab-results" hidden>
-          <div class="jump-links" role="group" aria-label="实验室分区">
-            <button data-jump="review-section">波形复核</button>
-            <button data-jump="eye-panel">眼电实验</button>
-            <button data-jump="eye2-panel">残留与失真</button>
-            <button data-jump="lab-models">模型对比</button>
-            <button data-jump="gate-panel">门控研究</button>
-            <button id="downstream">下游验证 ↗</button>
-            <button data-jump="guard-panel">节律保护</button>
-            <button data-jump="rhythms">频带保真</button>
-            <button data-jump="lab-download">导出</button>
+          <div class="lab-tabbar" role="tablist" aria-label="实验室视图">
+            <button type="button" role="tab" data-lab-tab="review-section" aria-selected="true">波形复核</button>
+            <button type="button" role="tab" data-lab-tab="lab-models" aria-selected="false">方法指标</button>
+            <button type="button" role="tab" id="experiment-tab" aria-selected="false">专项实验</button>
+            <button type="button" role="tab" data-lab-tab="lab-bottom-pair" aria-selected="false">结果导出</button>
           </div>
-          <div class="lab-pair" id="review-section">
+          <div id="experiment-tabs" role="tablist" aria-label="专项实验" hidden>
+            <button type="button" role="tab" data-lab-tab="rhythms">频带与峰频</button>
+            <button type="button" role="tab" data-lab-tab="guard-panel">节律保护</button>
+            <button type="button" role="tab" data-lab-tab="gate-panel">门控对比</button>
+            <button type="button" role="tab" data-lab-tab="eye-exp-group">眼电实验</button>
+          </div>
+
+          <div class="lab-pair lab-tab-pane" id="review-section">
             <article class="card lab-wave">
               <div class="lab-title">
-                <h3><i data-icon="pulse"></i>同步波形</h3>
-                <button class="text-btn" id="lab-truth" hidden>叠加干净参考</button>
-                <button class="text-btn" id="lab-diff">放大查看差值</button><span id="lab-scale"></span>
+                <h3 id="lab-scale"></h3>
+                <select id="lab-weights" aria-label="模型权重">
+                  <option value="mix">Mix-T / Mix-F</option>
+                  <option value="real">Real-T / Real-F</option>
+                </select>
+                <button class="text-btn" id="lab-truth" hidden>显示参考真值</button>
+                <button class="outline-btn" id="lab-diff">差值</button>
               </div>
-              <div class="cnn-controls">
-                <label>CNN 预览权重
-                  <select id="lab-weights">
-                    <option value="mix">Mix-T / Mix-F · 实验对照</option>
-                    <option value="real">Real-T / Real-F · 历史对照</option>
-                  </select>
-                </label>
-                <small id="lab-focus"></small>
-              </div>
-              <p id="lab-preview-note"></p>
               <div id="lab-traces"></div>
-              <div id="lab-deltas" aria-live="polite"></div>
               <div class="lab-range">
-                <button id="lab-prev" class="text-btn">← 前一窗</button
-                ><input
-                  type="range"
-                  id="lab-slider"
-                  min="0"
-                  step="0.01"
-                  aria-label="定位原记录窗口"
-                /><button id="lab-next" class="text-btn">后一窗 →</button>
+                <button id="lab-prev" class="text-btn">← 前一窗</button>
+                <input type="range" id="lab-slider" min="0" step="0.01" aria-label="选择 8 秒片段起点" />
+                <button id="lab-next" class="text-btn">后一窗 →</button>
               </div>
-              <div class="lab-title">
-                <small id="lab-source"></small>
-              </div>
+              <details class="lab-fold">
+                <summary>差值统计</summary>
+                <p id="lab-focus"></p>
+                <div id="lab-deltas" aria-live="polite"></div>
+                <small id="lab-preview-note"></small>
+              </details>
+              <details class="lab-fold"><summary>图例与标尺</summary><p id="lab-source"></p></details>
             </article>
+
             <article class="card lab-review">
               <div class="lab-title">
-                <h3><i data-icon="scan"></i>伪迹审核</h3>
+                <h3>窗内片段</h3>
                 <span id="lab-counter"></span>
               </div>
-              <div id="lab-map" class="montage" hidden></div>
-              <details class="spatial-panel"><summary>空间与生理证据 · 展开复核</summary><div id="lab-physio"></div></details>
               <div id="lab-list"></div>
-              <div id="lab-evidence"></div>
+              <details class="lab-fold"><summary>检测依据</summary><div id="lab-evidence"></div></details>
+              <details class="lab-fold"><summary>头皮电极分布</summary><div id="lab-map" class="montage" hidden></div></details>
+              <details class="lab-fold spatial-panel"><summary>通道与生理参考</summary><div id="lab-physio"></div></details>
               <div id="lab-actions">
-                <label
-                  >修复方法<select id="lab-repair">
-                    <option value="1">带通</option>
-                    <option value="2">CNN-T</option>
-                    <option value="3" selected>CNN-F</option>
-                  </select></label
-                >
+                <label>试算方法<select id="lab-repair">
+                  <option value="1">带通滤波</option>
+                  <option value="2">CNN-T</option>
+                  <option value="3" selected>CNN-F</option>
+                </select></label>
                 <div>
-                  <button class="outline-btn" id="lab-keep">保留原样</button
-                  ><button class="primary-btn" id="lab-apply">
-                    预览此段
-                  </button>
+                  <button class="outline-btn" id="lab-keep">保留原样</button>
+                  <button class="primary-btn" id="lab-apply">预览此段</button>
                 </div>
               </div>
               <small id="lab-impact"></small>
               <div class="lab-title">
-                <button class="text-btn" id="lab-undo">撤销上一步</button
-                ><button class="text-btn" id="lab-log">审核记录</button>
+                <button class="text-btn" id="lab-undo">撤销上一步</button>
+                <button class="text-btn" id="lab-log">复核记录</button>
               </div>
             </article>
           </div>
-          <article class="card lab-scores" id="eye-panel">
-            <div class="lab-title"><h3>眼电选择性清洗 · NC-Eye-1</h3><span id="eye-range"></span></div>
-            <p id="eye-skip" hidden>额外注入模式下不运行实录分支。切回原始输入，再运行对照。</p>
-            <div id="eye-live">
-              <p>每 0.25 秒定位一次，结合额前导联与生理参考。预测分支只校正疑似眼电，肌电冲突时保留。全窗对照不设门控。均不写回工作台。</p>
-              <small class="gate-caution">仅供研究 · 不建议用于睡眠分期或临床处理。Sleep-EDF 小样本中，即使使用水平 EOG 和护栏，N3 召回率仍从 74% 降至 53%。</small>
-              <div class="gate-options">
-                <label>查看差值 <select id="eye-arm">
-                  <option value="guarded">预测位置 + 护栏</option>
-                  <option value="predicted">按预测位置</option>
-                  <option value="full">全窗 CNN-F</option>
-                </select></label><span id="eye-amount"></span>
-              </div>
-              <div id="eye-wave"></div>
-              <div id="eye-strip" role="group" aria-label="护栏分支逐格决策"></div>
-              <p id="eye-summary"></p>
-              <small>决策条固定显示护栏结果。绿色为局部校正，红色为回退，黄色为待查，灰色为保留。点击色块查看依据。</small>
-              <p id="eye-detail" aria-live="polite"></p>
-              <div class="lab-title"><small>两项分数均未校准。改动量不能证明去噪效果。</small>
-                <div><button class="text-btn" id="eye-export">下载决策 JSON</button> <button class="text-btn" id="eye-csv">导出四列波形 CSV</button></div>
-              </div>
+
+          <article class="card lab-scores lab-tab-pane" id="lab-models" hidden>
+            <div class="lab-title">
+              <h3>当前 8 秒片段的实时指标</h3>
+              <button id="all-models" class="text-btn">训练参数与留出测试 ↗</button>
             </div>
-          </article>
-          <article class="card lab-scores" id="eye2-panel">
-            <div class="lab-title"><h3>眼电残留与信号失真 · NC-Eye-2</h3><span>外部评测 · 不随上传数据变化</span></div>
-            <div class="gate-options">
-              <label>测试记录 <select id="eye2-data">
-                <option value="A-phantom">物理头模 · Eyes</option>
-                <option value="A-human">PURSUE · A 组 5 人</option>
-                <option value="B-human">PURSUE · B 组 5 人</option>
-                <option value="B-phantom">物理头模 · B 探索性复测</option>
-              </select></label>
-              <label>对齐眼电残留 <select id="eye2-target">
-                <option>99%</option><option selected>98%</option><option>95%</option><option>90%</option><option>75%</option><option>50%</option>
-              </select></label>
-            </div>
-            <div id="eye2-plot"></div>
-            <p id="eye2-readout" aria-live="polite"></p>
-            <small>越靠左下越好。黑点为实测 Pareto 前沿，空心圆为各法原输出。虚线为目标残留，末列仅在曲线覆盖范围内插值。未达表示该方法没有可比点。</small>
-            <details><summary>用当前 8 秒试算 NC-Eye-2B</summary>
-              <p id="eye2-live"></p>
-              <small>独立试算使用本窗原参考的 100 Hz 副本，每 250 ms 定位，每 2 秒选强度。与离线评测的参考和滤波可能不同。肌电仅提示冲突。结果随实验 JSON 导出，不写回工作台。</small>
-            </details>
-          </article>
-          <article class="card lab-scores" id="lab-models">
-            <div class="lab-title"><h3>模型对比 · 同一 8 秒窗</h3><button id="all-models" class="text-btn">训练参数与留出测试 ↗</button></div>
-            <p>本窗统一到 100 Hz。差值 RMS 显示移除量，各频带显示相对输入的功率变化（dB）。只有提供参考时才计算 RRMSE。</p>
             <div class="lab-overflow" id="lab-comparison"></div>
-            <small id="lab-eog-note"></small>
-            <small>弱监督使用 NC-Real-1。混合训练使用 NC-Mix-1，将实录 EEG 与实录眼电或肌电按已知比例叠加。实验室的全窗对照仅供研究。工作台仅用 Mix-F 试算有证据支持的局部眼电事件。</small>
-            <section id="lab-blink-study" hidden>
-              <div class="lab-title mix-heading"><h3>眨眼留出验证 · 整段记录</h3>
-                <button class="text-btn" id="lab-blink-run">运行整段验证 ↗</button>
+            <details class="lab-fold">
+              <summary>指标含义与训练数据</summary>
+              <p>采样率统一到 100 Hz。差值 RMS 表示移除信号的幅度，频带功率以输入为基准，RRMSE 仅在有参考真值时计算。</p>
+              <small id="lab-eog-note"></small>
+              <small>Real-T / F 使用 NC-Real-1 弱监督权重；Mix-T / F 使用 NC-Mix-1 混合训练权重。</small>
+            </details>
+
+            <details class="lab-fold" id="lab-blink-study" hidden>
+              <summary>整段眨眼验证（当前文件）</summary>
+              <div class="lab-title mix-heading">
+                <button class="outline-btn" id="lab-blink-run">运行整段验证</button>
               </div>
-              <p>用同步 EOG 和额前 EEG 定位事件，后半用于评价。至少 3 个不重叠事件才用前半拟合回归。ICA 使用工作台人工确认的结果。智能 Mix 在本地重跑全部保护检查，不写回工作台。整段带通使用固定研究参数，独立于上方 8 秒窗设置。</p>
+              <p>用前半段眨眼拟合 EOG 回归，后半段统一评价带通、ICA、EOG 回归与智能 Mix，不改动工作台数据。</p>
               <p role="status" id="lab-blink-status"></p>
               <div id="lab-blink-results"></div>
-            </section>
-            <div class="lab-title mix-heading"><h3>残留污染与频带误差</h3>
-              <div class="gate-options">
-                <label>污染类型 <select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
-                <label>对比方式 <select id="lab-dose">
-                  <optgroup label="固定校正强度"><option>强度 0%</option><option>强度 25%</option><option>强度 50%</option><option>强度 75%</option><option selected>强度 100%</option></optgroup>
-                  <optgroup label="匹配平均残留投影"><option>残留 90%</option><option>残留 80%</option><option>残留 70%</option><option>残留 60%</option><option>残留 50%</option></optgroup>
-                </select></label>
+            </details>
+
+            <details class="lab-fold offline-study-fold">
+              <summary>论文离线基准（EEGdenoiseNet 128 对，与当前导入文件无关）</summary>
+              <div class="lab-title mix-heading">
+                <div class="gate-options">
+                  <label>污染类型<select id="lab-noise"><option value="EOG">眼电</option><option value="EMG">肌电</option></select></label>
+                  <label>对比口径<select id="lab-dose">
+                    <optgroup label="固定校正强度"><option>强度 0%</option><option>强度 25%</option><option>强度 50%</option><option>强度 75%</option><option selected>强度 100%</option></optgroup>
+                    <optgroup label="对齐平均残留投影"><option>残留 90%</option><option>残留 80%</option><option>残留 70%</option><option>残留 60%</option><option>残留 50%</option></optgroup>
+                  </select></label>
+                </div>
+              </div>
+              <p>基于固定基准 EEGdenoiseNet 留出 128 对（0 dB）。越靠左残留越少，越靠下五频带功率越接近无污染信号。</p>
+              <div class="mix-results">
+                <div id="lab-curve"></div>
+                <div class="lab-overflow" id="lab-benchmark" aria-live="polite"></div>
+              </div>
+              <p id="lab-mix-note"></p>
+              <details>
+                <summary>局部眼电注入 Pareto 曲线与睡眠复核</summary>
+                <p>同一测试池的 128 对片段，仅在中间 1 秒注入眼电。横轴为平均绝对残留投影，纵轴为未注入区域的变化 RMS，黑点为非支配解。</p>
+                <img src="./assets/mix-pareto.svg" style="width:100%;max-width:900px" alt="眼电残留与未注入区域失真的 Pareto 曲线" />
+                <p>匹配至 50% 残留时，Mix-T 和 Mix-F 对未注入区域的改动分别为 4.99 和 5.21 μV，未见 Mix-F 优势。</p>
+                <p>在 5 人多导联记录中注入已知眼电，匹配至 75% 残留时，Mix-T 和 Mix-F 区外改动为 2.32 和 2.34 μV。回归未达到目标，ICA 有 1 人未收敛。</p>
+                <img src="./assets/mix-paired-line.svg" style="width:100%;max-width:900px" alt="多导联配对注入的 Pareto 曲线" />
+                <p>逐人匹配到 50% 眼电残留时，5 人中有 4 人的 Mix-F 区外改动略高，1 人略低。</p>
+                <img src="./assets/mix-subjects.svg" style="width:100%;max-width:900px" alt="五名受试者的强度曲线和等残留区外改动差值" />
+                <p>Sleep-EDF 全窗实验中，原始 608 个慢波候选在 Mix-T 和 Mix-F 输出中均未检出，N3 Delta 分别下降 9.64 和 8.78 dB。请勿用全窗模型自动处理睡眠记录。</p>
+                <p>睡眠局部注入后逐人匹配至 50% 残留，Mix-T / F 的 N3 局部 Delta 绝对误差为 4.217 / 4.224 dB，慢波候选匹配 25/38 与 26/38，未见稳定的频谱约束优势。</p>
+                <small>
+                  <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix-validation.md" target="_blank" rel="noopener">查看完整冻结数据与边界说明 ↗</a>
+                </small>
+              </details>
+            </details>
+          </article>
+
+          <article class="card lab-scores lab-tab-pane" id="rhythms" hidden>
+            <div class="lab-title">
+              <h3>频带功率与峰频</h3>
+              <span id="lab-base"></span>
+            </div>
+            <h4>候选峰频（Hz）</h4>
+            <div id="lab-peaks" class="lab-overflow" tabindex="0" role="region" aria-label="频带峰频与相对输入的频率变化"></div>
+            <details class="lab-fold">
+              <summary>峰频计算口径</summary>
+              <p id="lab-peak-note"></p>
+            </details>
+            <h4>频带功率变化（dB）</h4>
+            <div class="band-compare">
+              <div>
+                <select id="lab-band" aria-label="选择频段"></select>
+                <small id="lab-band-note"></small>
+              </div>
+              <div id="lab-bars" aria-live="polite"></div>
+            </div>
+            <div class="lab-overflow" id="lab-matrix" tabindex="0" role="region" aria-label="各方法完整指标对照表"></div>
+            <div class="lab-lower">
+              <div>
+                <h4>改动幅度（C）与眼电响应（R）</h4>
+                <div id="lab-plot"></div>
+              </div>
+              <div>
+                <h4>对照摘要</h4>
+                <p id="lab-summary"></p>
+                <small>横轴表示对原信号的改动比例，纵轴表示眼电极性反转前后的输出响应。</small>
+                <details class="lab-fold">
+                  <summary>计算参数与口径</summary>
+                  <p id="lab-methods"></p>
+                </details>
+                <details class="lab-fold">
+                  <summary>相关文献</summary>
+                  <p>
+                    <a href="https://doi.org/10.1088/1741-2552/ac2bf8" target="_blank" rel="noreferrer">EEGdenoiseNet ↗</a>
+                    <a href="https://doi.org/10.1109/TNSRE.2022.3173994" target="_blank" rel="noreferrer">睡眠伪迹与分期 ↗</a>
+                    <a href="https://doi.org/10.1088/1741-2552/aec595" target="_blank" rel="noreferrer">重建与任务表现 ↗</a>
+                  </p>
+                </details>
               </div>
             </div>
-            <p>固定基准 · EEGdenoiseNet 留出 128 对，0 dB。下图与当前导入的波形无关。越靠左，沿注入方向的残留越少。越靠下，五频带功率越接近添加污染前。</p>
-            <div class="mix-results">
-              <div id="lab-curve"></div>
-              <div class="lab-overflow" id="lab-benchmark" aria-live="polite"></div>
-            </div>
-            <small>圆点标出所选条件。按平均残留匹配时，每种方法统一缩放校正量，满强度仍达不到目标就标为「未达到」。匹配使用测试集均值，仅供事后比较。分片留出无法保证受试者独立。</small>
-            <p id="lab-mix-note"></p>
-            <details>
-              <summary>局部眼电注入 · Pareto 曲线与睡眠复核</summary>
-              <p>同一测试池的 128 对片段，仅在中间 1 秒注入眼电。横轴为平均绝对残留投影，纵轴为未注入区域的变化 RMS。黑点表示非支配解，两个指标越低越好。</p>
-              <img src="./assets/mix-pareto.svg" style="width:100%;max-width:900px" alt="眼电残留与未注入区域失真的 Pareto 曲线"/>
-              <p>匹配至 50% 残留时，Mix-T 和 Mix-F 对未注入区域的改动分别为 4.99 和 5.21 μV，未见 Mix-F 优势。此项仅比较单通道方法。</p>
-              <p>在 5 人的多导联记录中注入已知眼电，重采样采用线性延拓。匹配至 75% 残留，Mix-T 和 Mix-F 的区外改动为 2.32 和 2.34 μV。回归未达到目标，ICA 有 1 人未收敛，未纳入五人曲线。</p>
-              <img src="./assets/mix-paired-line.svg" style="width:100%;max-width:900px" alt="多导联配对注入的 Pareto 曲线，线性延拓复核"/>
-              <p>逐人匹配到 50% 眼电残留时，5 人中有 4 人的 Mix-F 区外改动略高，1 人略低。每人每种方法单独匹配强度，仅供事后比较。</p>
-              <img src="./assets/mix-subjects.svg" style="width:100%;max-width:900px" alt="五名受试者的强度曲线和等残留区外改动差值"/>
-              <p>Sleep-EDF 全窗实验中，原始 608 个慢波候选在 Mix-T 和 Mix-F 输出中均未检出。N3 Delta 分别变化 −9.64 和 −8.78 dB。候选消失不能证明真实慢波全部消失。请勿用全窗模型自动处理睡眠记录。</p>
-              <p>睡眠局部注入后逐人匹配至 50% 残留，Mix-T / F 的 N3 局部 Delta 绝对误差为 4.217 / 4.224 dB，慢波候选匹配 25 / 38 与 26 / 38。原始纺锤波候选仅 4 个。未见稳定的频谱约束优势。</p>
-              <small>局部压力测试在 500 个无注入片段中各强制处理 1 秒。与处理区重叠的 38 个慢波候选，两款模型各匹配到 14 个。数据为 100 Hz，未运行需要至少 125 Hz 的智能 Mix。
-                <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix-validation.md" target="_blank" rel="noopener">查看冻结数据、边界效应与局限 ↗</a>
-              </small>
-            </details>
           </article>
-          <article class="card lab-scores" id="gate-panel">
+
+          <article class="card lab-scores lab-tab-pane" id="guard-panel" hidden>
             <div class="lab-title">
-              <h3><i data-icon="spectrum"></i>选择性去噪实验</h3>
-              <span id="gate-duration" aria-live="polite"></span>
-            </div>
-            <p>自训门控仅处理本路标记时段。开启论文对照可并排比较两组波形。下方「节律保护」另用空间与生理证据筛选时段，保留冲突样本。</p>
-            <div class="gate-options">
-              <label>去噪模型<select id="gate-method"><option value="3" selected>CNN-F</option><option value="2">CNN-T</option></select></label>
-              <label><input type="checkbox" id="gate-paper" autocomplete="off"> 加入论文 TCN 对照</label>
-              <label id="gate-threshold-wrap" hidden>论文阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
-              <label><input type="checkbox" id="gate-regional"> 仅处理本路与同区其他 EEG 同类命中的重叠时段</label>
-            </div>
-            <div id="gate-traces" tabindex="0" role="region" aria-label="选择性去噪波形对照"></div>
-            <div id="gate-windows"></div>
-            <small id="gate-sampling"></small>
-            <small class="gate-caution" id="gate-caution" hidden>肌电漏检风险 · 在 100 Hz 重采样对照中，0 dB 肌电污染仅 2/452 窗达到 0 dB 阈值。请结合原波形检查保留片段。</small>
-            <div class="lab-overflow" id="gate-metrics"></div>
-            <small id="gate-note"></small>
-            <details>
-              <summary>两套参数的训练来源与判断规则</summary>
-              <p><b>NeuroClean 自训</b> · BLINK 与 BREAD 实录。逻辑回归每约 125 ms 评估一次眼电与肌电，保留分数 ≥0.5 的时段。分数未经概率校准。这里的自训门控对照保留初筛时段，包含待查与保护候选。节律保护分支和工作台自动清洗另行检查证据。两条路径使用同一套自训 CNN-T / CNN-F 重建权重，阈值只影响论文路径。</p>
-              <p><b>论文对照</b> · TCN 来自 Shaikh 等 [7] 的 MIT 开源权重，输入为 125 Hz、250 点标准化波形。噪信比单位为 dB，越大表示估计污染越强，不代表概率。模型训练范围为 −10 至 +10 dB，输出可能超出范围。默认 0 dB 为探索性设置，尚未做设备校准。任一头达到阈值即处理该 2 秒窗。</p>
-              <p>作者用 EEGdenoiseNet 配对混合信号。原始权重文件记录 Adam、两路 Huber 损失，眼电与肌电权重为 1.2 和 1.0。<a href="https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py" target="_blank" rel="noreferrer">作者训练脚本 ↗</a> 默认最多 60 轮、批量 256，按验证损失早停。第 9 次运行的实际轮数和样本划分尚未确认。</p>
-              <p>区域条件让两种方法都只处理当前导联命中且与同区至少两路共同标记重叠的时段 [4, 5]。无共同标记时保留原样。借鉴 [8]，在 100 Hz 对照波形上用 5 点余弦过渡。改动比例为相对当前输入的差值范数。此处的门控规则由 NeuroClean 实现。</p>
-              <p>参照 [6] 的风险提示，检查 8–13 Hz 内比两侧相隔 1–2 Hz 的平均谱功率高至少 6 dB 的局部峰，显示最突出者。仅作筛查，不能据此认定模型产生了虚假节律。文献见「使用指南」。</p>
-            </details>
-          </article>
-          <article class="card lab-scores" id="guard-panel">
-            <div class="lab-title">
-              <h3><i data-icon="pulse"></i>节律保护 · 实验对照</h3>
+              <h3>节律保护对照</h3>
               <span id="guard-summary"></span>
             </div>
-            <small id="guard-demo" hidden>合成示例 · 约 4.15 秒的眨眼与 0.83 Hz 慢周期重叠，另有约 5.9 秒的 14 Hz 模拟纺锤样爆发。可在右侧切换全窗与保护输出，比较移除分量。</small>
+            <small id="guard-demo" hidden>合成冲突示例：约 4.15 秒的眨眼与 0.83 Hz 慢周期重叠，约 5.9 秒有 14 Hz 模拟纺锤爆发。</small>
             <p id="guard-warning" role="status"></p>
             <div class="lab-title">
               <h4 id="guard-title"></h4>
               <select id="guard-source" aria-label="时频图输出"></select>
             </div>
             <div id="guard-content">
-              <p class="guard-key"><b>● 冲突复核</b><b>● 证据不足</b><b>● 选择性去噪</b>　灰色保留。决策轨固定显示保护分支，切换输出仅改变下方时频图与指标。</p>
+              <p class="guard-key"><b>● 冲突保留</b><b>● 证据不足</b><b>● 选择性处理</b><b>● 保持原样</b></p>
               <div id="guard-figure" tabindex="0" role="region" aria-label="同步节律与时频图"></div>
-              <small>三图共用输入峰值标尺，超过上限同色显示。1 秒 Hann 窗，步长 0.1 秒，按窗中心定位。两端无完整窗，留白。移除分量为输入减输出，可能包含真实节律。</small>
+              <details class="lab-fold">
+                <summary>时频图参数</summary>
+                <small>三图共用输入峰值标尺，1 秒 Hann 窗、步长 0.1 秒，移除分量为输入减输出。</small>
+              </details>
               <p id="guard-events"></p>
               <div class="lab-overflow" id="guard-changes"></div>
-              <small>同一套规则复测，仅描述候选变化。数量相同也可能对应不同事件。8 秒窗不足以判定睡眠阶段。</small>
-              <h4>本路证据与决策</h4>
+              <h4>窗内判据明细</h4>
               <div class="lab-overflow" id="guard-evidence"></div>
-              <details><summary>查看规则、时间尺度与局限</summary>
-                <p>先检查本路眼电和肌电。相同时间、分区和类型的其他 EEG 与本路比较，区间两端各扩 0.25 秒，限当前窗。眼电用 5 Hz 低通，肌电用 25 Hz 以上残差的平滑绝对值。表中分数为整次单路事件最高分，未经校准。</p>
-                <p>同区 Pearson r 中位数 ≥ 0.65，或首个同类参考达到 0.65，进入处理候选。眼电参考取绝对值。有效参考 |r| &lt; 0.25 时暂停处理。至少需要同区命中或同类参考，均缺失时全部留待复核。缺失参考不能排除污染，共同参考也可能提高相关性。</p>
-                <p>Alpha 候选要求 8 秒 Welch 峰和连续至少 6 帧的局部峰相差不超过 1 Hz，8–13 Hz 占 4–30 Hz 功率超过 45%。慢周期在 0.3–2 Hz 内取 0.8–2 秒完整双相周期，峰峰值至少 75 μV，正负幅度各至少 20 μV。</p>
-                <p>纺锤样候选要求 11–16 Hz、0.5–2 秒完整爆发，约 0.2 秒 RMS 高于 3 μV 和窗内中位数两倍，峰值位于中间 70% 且达到阈值的 1.5 倍。频率由正向过零估计。Alpha 和纺锤样候选允许重叠。眨眼也会触发慢周期规则。</p>
-                <p>任何伪迹与上述候选重叠或证据不足时，保护分支逐点保留。阈值为探索性设置。该分支独立使用所选 CNN，忽略论文阈值和区域勾选，不影响工作台、人工审核及其余基线。临床及专家睡眠事件验证待完成。</p>
+              <details class="lab-fold">
+                <summary>保护判断规则</summary>
+                <p>同区相关中位数 ≥ 0.65 或对应生理参考相关 ≥ 0.65 时进入处理候选；若与 Alpha、慢周期或纺锤样候选重叠，或有效参考 |r| &lt; 0.25，保护分支保留原样。</p>
               </details>
             </div>
           </article>
-          <article class="card lab-scores" id="rhythms">
+
+          <article class="card lab-scores lab-tab-pane" id="gate-panel" hidden>
             <div class="lab-title">
-              <h3><i data-icon="spectrum"></i>神经节律保真度</h3>
-              <span id="lab-base"></span>
+              <h3>局部门控对比</h3>
+              <span id="gate-duration" aria-live="polite"></span>
             </div>
-            <h4>候选峰频 · Hz</h4>
-            <div id="lab-peaks" class="lab-overflow" tabindex="0" role="region" aria-label="频带峰频与相对输入的频率变化"></div>
-            <p id="lab-peak-note"></p>
-            <h4>频带功率变化 · dB</h4>
-            <div class="band-compare">
-              <div>
-                <select id="lab-band" aria-label="对照频段"></select>
-                <small id="lab-band-note"></small>
-              </div>
-              <div id="lab-bars" aria-live="polite"></div>
+            <div class="gate-options">
+              <label>重建模型<select id="gate-method"><option value="3" selected>CNN-F</option><option value="2">CNN-T</option></select></label>
+              <label><input type="checkbox" id="gate-paper" autocomplete="off" /> 加入论文 TCN 对照</label>
+              <label id="gate-threshold-wrap" hidden>TCN 阈值（dB）<select id="gate-threshold"><option>-3</option><option selected>0</option><option>3</option><option>6</option><option>9</option></select></label>
+              <label><input type="checkbox" id="gate-regional" /> 仅处理同区重叠时段</label>
             </div>
-            <div
-              class="lab-overflow"
-              id="lab-matrix"
-              tabindex="0"
-              role="region"
-              aria-label="各方法完整指标对照表"
-            ></div>
-            <div class="lab-lower">
-              <div>
-                <h4>原信号改动 C × 眼电响应 R</h4>
-                <div id="lab-plot"></div>
-              </div>
-              <div>
-                <h4>怎样读这组结果？</h4>
-                <p id="lab-summary"></p>
-                <small
-                  >横轴 C 越低，未注入时对输入的改动越小。纵轴 R
-                  越低，正反眼电引起的输出差异越小。两项都以当前窗口的原记录为基础，不能单独证明神经活动得到保留。</small
-                >
-                <details>
-                  <summary>实验方法与局限</summary>
-                  <p id="lab-methods"></p>
-                </details>
-                <details>
-                  <summary>相关研究</summary>
-                  <p>
-                    <a
-                      href="https://doi.org/10.1088/1741-2552/ac2bf8"
-                      target="_blank"
-                      rel="noreferrer"
-                      >EEGdenoiseNet ↗</a
-                    >
-                    ·
-                    <a
-                      href="https://doi.org/10.1109/TNSRE.2022.3173994"
-                      target="_blank"
-                      rel="noreferrer"
-                      >睡眠伪迹与分期 ↗</a
-                    >
-                    ·
-                    <a
-                      href="https://doi.org/10.1088/1741-2552/aec595"
-                      target="_blank"
-                      rel="noreferrer"
-                      >重建与任务表现 ↗</a
-                    >
-                  </p>
-                </details>
-              </div>
-            </div>
+            <div id="gate-traces" tabindex="0" role="region" aria-label="门控去噪波形对照"></div>
+            <div id="gate-windows"></div>
+            <small id="gate-sampling"></small>
+            <small class="gate-caution" id="gate-caution" hidden>100 Hz 重采样对照中，0 dB 肌电污染仅 2/452 窗达到 0 dB 阈值，请结合波形检查保留片段。</small>
+            <div class="lab-overflow" id="gate-metrics"></div>
+            <small id="gate-note"></small>
+            <details class="lab-fold">
+              <summary>模型来源与门控规则</summary>
+              <p><b>NeuroClean 自训检测</b>：基于 BLINK 与 BREAD 实录，每 125 ms 评估一次眼电与肌电。</p>
+              <p><b>论文对照 TCN</b>：来自 Shaikh 等 [7] 的 MIT 开源权重（125 Hz × 2 秒窗），任一头达到设定 dB 阈值即处理该 2 秒窗。<a href="https://github.com/usmanqamarshaikh/EEG-Multi-Head-Noise-Regression/blob/main/scripts/train_all_models.py" target="_blank" rel="noreferrer">查看作者训练脚本 ↗</a></p>
+            </details>
           </article>
-          <div class="lab-pair">
+
+          <div id="eye-exp-group" class="lab-tab-pane" hidden>
+            <article class="card lab-scores" id="eye-panel">
+              <div class="lab-title">
+                <h3>NC-Eye-1 局部眼电试算（当前 8 秒）</h3>
+                <span id="eye-range"></span>
+              </div>
+              <p id="eye-skip" hidden>模拟注入模式下不运行实录分支，切回「原记录」即可查看。</p>
+              <div id="eye-live">
+                <div class="gate-options">
+                  <label>查差值<select id="eye-arm">
+                    <option value="guarded">预测位置 + 护栏</option>
+                    <option value="predicted">按预测位置</option>
+                    <option value="full">全窗 CNN-F</option>
+                  </select></label>
+                  <span id="eye-amount"></span>
+                </div>
+                <div id="eye-wave"></div>
+                <div id="eye-strip" role="group" aria-label="护栏分支每 0.25 秒决策"></div>
+                <p id="eye-summary"></p>
+                <p id="eye-detail" aria-live="polite"></p>
+                <details class="lab-fold">
+                  <summary>分支方法与睡眠验证说明</summary>
+                  <p>每 0.25 秒结合额前通道与眼电参考做一次定位，肌电冲突时保留。在 Sleep-EDF 小样本中，即使带水平 EOG 与护栏，N3 召回率仍从 74% 降至 53%。</p>
+                </details>
+                <div class="lab-title">
+                  <small></small>
+                  <div>
+                    <button class="text-btn" id="eye-export">下载决策 JSON</button>
+                    <button class="text-btn" id="eye-csv">导出波形 CSV</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <details class="card lab-scores offline-study-fold" id="eye2-panel">
+              <summary>外部测试集离线基准（物理头模与 PURSUE，与当前导入文件无关）</summary>
+              <div class="gate-options">
+                <label>测试数据集<select id="eye2-data">
+                  <option value="A-phantom">物理头模 Eyes</option>
+                  <option value="A-human">PURSUE A 组（5 人）</option>
+                  <option value="B-human">PURSUE B 组（5 人）</option>
+                  <option value="B-phantom">物理头模 B 复测</option>
+                </select></label>
+                <label>对齐眼电残留<select id="eye2-target">
+                  <option>99%</option><option selected>98%</option><option>95%</option><option>90%</option><option>75%</option><option>50%</option>
+                </select></label>
+              </div>
+              <div id="eye2-plot"></div>
+              <p id="eye2-readout" aria-live="polite"></p>
+              <details class="lab-fold">
+                <summary>用当前 8 秒试算 NC-Eye-2B</summary>
+                <p id="eye2-live"></p>
+              </details>
+            </details>
+          </div>
+
+          <div class="lab-pair lab-tab-pane" id="lab-bottom-pair" hidden>
             <article class="card lab-explain">
               <div class="lab-title">
-                <h3><i data-icon="sparkles"></i>研究助手</h3>
+                <h3>结果解读</h3>
                 <span id="lab-kind">本地规则</span>
               </div>
               <div class="lab-questions">
-                <button data-topic="delta">Delta 变了多少？</button
-                ><button data-topic="compare">比较两个 CNN</button
-                ><button data-topic="audit">复核建议</button>
+                <button data-topic="delta">Delta 功率变化</button>
+                <button data-topic="compare">比较 CNN-T 与 CNN-F</button>
+                <button data-topic="audit">当前复核进度</button>
               </div>
               <p id="lab-reply" aria-live="polite"></p>
-              <details>
-                <summary>查看结构化摘要 · API 未启用</summary>
-                <p id="lab-api-hint">
-                  本地规则生成解读。仅预留大模型接口，摘要不含文件名、通道名或波形。
-                </p>
+              <details class="lab-fold">
+                <summary>发送摘要预览</summary>
+                <p id="lab-api-hint" hidden></p>
                 <pre id="lab-payload"></pre>
-                <button class="outline-btn" id="lab-send" hidden>
-                  发送以上摘要给研究助手
-                </button>
+                <button class="outline-btn" id="lab-send" hidden>发送以上摘要给助手</button>
               </details>
             </article>
+
             <article class="card lab-export" id="lab-download">
-              <h3><i data-icon="download"></i>实验导出</h3>
-              <button id="lab-report" class="outline-btn">
-                研究报告 · HTML
-              </button>
-              <button id="lab-json" class="outline-btn">
-                指标和审核记录 · JSON
-              </button>
-              <button id="lab-csv" class="outline-btn">窗口波形 · CSV</button>
-              <small
-                >仅导出当前 8 秒窗口。报告含图表，可用浏览器打印为
-                PDF。请在分享前核对记录名称。</small
-              >
+              <h3>导出当前 8 秒</h3>
+              <button id="lab-report" class="outline-btn">研究报告 HTML</button>
+              <button id="lab-json" class="outline-btn">指标与复核记录 JSON</button>
+              <button id="lab-csv" class="outline-btn">窗口波形 CSV</button>
             </article>
           </div>
         </div>
       </section>
+
       <section id="guide-page" class="page" hidden>
         <div class="guides" id="guides"></div>
+
+        <section class="card guide-card glossary-card" id="glossary">
+          <h3>常见名词速查</h3>
+          <dl class="glossary-list">
+            <div><dt>眼电参考（EOG）</dt><dd>贴在眼周的电极，用来记录眨眼和眼动。有 EOG 时，程序更容易区分真眨眼和额叶慢波。</dd></div>
+            <div><dt>基线校正</dt><dd>消除信号整体偏移或缓慢漂移。它会改写后续处理用的输入信号；若只想方便看图，用波形区的「仅显示去均值」即可。</dd></div>
+            <div><dt>移除信号（差值）</dt><dd>原始信号减去清洗后信号，用来直接检查被删掉的是不是单纯的眼电，有没有误带走脑电节律。</dd></div>
+            <div><dt>ICA 成分复核</dt><dd>把多通道脑电拆成若干独立成分，对照头皮分布和功率谱手动勾选移除，适合有明确眼电或心电成分的多通道记录。</dd></div>
+            <div><dt>实验室</dt><dd>截取 8 秒片段横向比较带通滤波、CNN-T、CNN-F 和门控策略，用来评估算法表现，不会影响工作台数据。</dd></div>
+          </dl>
+        </section>
+
         <details id="research-page" class="card guide-card">
-          <summary>机器学习方法与研究结果 <span>含 NC-Eye-1 实验</span></summary>
+          <summary>论文方法与实验数据 <span>含留出测试、睡眠分期验证与参考文献</span></summary>
           <div class="jump-links" role="group" aria-label="研究分区">
             <button data-jump="study-methods">算法与公式</button>
             <button data-jump="model-table">留出测试</button>
@@ -1131,136 +1115,120 @@
             <button data-jump="study-references">参考文献</button>
           </div>
           <article id="study-methods" class="card">
-            <h2>哪些片段值得处理？</h2>
-            <p>历史对照 NC-Real-1 使用实录弱监督训练。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK · EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
+            <h2>片段筛选</h2>
+            <p>历史对照 NC-Real-1 使用实录弱监督训练。<a href="https://gnan.ece.gatech.edu/eeg-eyeblinks/">BLINK EEG-IO</a> 提供 Fp1、Fp2 与人工眨眼时刻，<a href="https://doi.org/10.12751/g-node.44jhbz">BREAD</a> 提供下颌动作和睁眼静息的 T7、F7、F8、T8。训练不混入人工噪声。网页合成示例与注入实验只用于演示和压力测试。</p>
             <div class="method-grid">
-              <section><h3>01　逻辑回归 · 标记疑似伪迹</h3>
+              <section><h3>01 逻辑回归：标记疑似伪迹</h3>
                 <code>s = 1 / (1 + exp(−b − wᵀf))</code>
-                <p>高频候选先比较本路背景中位数和绝对中位差，再查短时宽频增强、额颞位置与独立 EMG 包络。稳定的 Beta / Gamma 峰优先保留。紫色为疑似肌电，黄色为高频待查，绿色为节律保护。无标记处正常保留。选中高频事件后展开证据，可查看 TCN 两秒窗噪信比，不能作为概率。规则尚未独立验证。</p>
-                <p>两个分类器每约 125 ms 各算一次，分数 ≥ 0.5 时标记，可同时命中。眼电按距人工标注中心 ±150 ms 赋标签。肌电沿用 4 秒任务标签，不能确定每次肌电的起止时间。</p>
+                <p>高频候选先比较本路背景中位数和绝对中位差，再查短时宽频增强、额颞位置与独立 EMG 包络。稳定的 Beta / Gamma 峰优先保留。两个分类器每约 125 ms 各算一次，分数 ≥ 0.5 时标记。</p>
                 <details><summary>8 个特征与实际权重</summary>
                   <p>依次为慢波相对两端连线的平均偏差、中心较小侧落差、两端差、高频绝对均值、RMS、峰值、65% 分位数。前七项取 ln(1+x)，第八项为第四项减去其全段 30% 分位数。慢波取 5 Hz 低通，高频取输入减 25 Hz 低通。</p>
                   <div id="study-weights"></div>
-                  <p>L2 正则，C = 1，最多 500 次迭代。肌电按类别频数反向加权。输出未经概率校准。至少 8 秒且肌电命中覆盖 ≥80% 时，同时检查短时爆发和连续宽频活动。持续报警下的肌电须有独立参考或同侧额颞配对支持。此探索性规则源于 BLINK 跨设备检查，可能漏掉持续肌电，未独立验证。</p>
+                  <p>L2 正则，C = 1，最多 500 次迭代。肌电按类别频数反向加权，输出未经概率校准。</p>
                 </details>
               </section>
-              <section><h3>02　CNN-F · 预测要移除的成分</h3>
+              <section><h3>02 CNN-F：预测要移除的成分</h3>
                 <code>ŷ = x − CNN(x)<br>L<sub>T</sub> = mean((ŷ − y)²)<br>L<sub>F</sub> = L<sub>T</sub> + 0.05 × mean<sub>b</sub> |ln P<sub>b</sub>(ŷ) − ln P<sub>b</sub>(y)|</code>
-                <p>CNN-T 与 F 的结构相同。两者都约束波形，F 还约束五频带功率。历史对照 NC-Real-1 采用弱监督。y 来自眨眼模板减法或基于静息水平的高频衰减，可能继承传统方法的误删。</p>
-                <p>NC-Mix-1 使用相同结构与损失，y 为混合前的 EEGdenoiseNet 实录片段。输入按 40% 眼电、40% 肌电、20% 无添加的概率采样，污染信噪比在 −5 到 +5 dB 均匀抽取。Adam 学习率 0.002，批量 64，训练 20 轮，按验证 MSE 选出 T 第 19 轮、F 第 16 轮。</p>
+                <p>CNN-T 与 F 结构相同，F 额外约束五频带功率。NC-Real-1 采用弱监督；NC-Mix-1 以 EEGdenoiseNet 实录片段叠加 40% 眼电、40% 肌电、20% 无添加（-5 到 +5 dB），训练 20 轮选出 T 第 19 轮、F 第 16 轮。</p>
                 <details><summary>卷积参数与频带</summary>
-                  <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。训练功率用 1 秒 Hann 窗，步长 0.5 秒，功率下限 10⁻⁶。</p>
-                  <p>Delta 1–4、Theta 4–8、Alpha 8–13、Sigma 11–16、Beta 13–30 Hz，左闭右开。Alpha 与 Sigma 有重叠。</p>
+                  <p>5 层一维卷积，通道数 1→12→12→12→12→1，核长 9，膨胀率 1、2、4、8、1，前四层 ReLU。Delta 1-4、Theta 4-8、Alpha 8-13、Sigma 11-16、Beta 13-30 Hz。</p>
                 </details>
               </section>
-              <section><h3>03　对照模型 · 比较重建方法</h3>
+              <section><h3>03 对照模型：比较重建方法</h3>
                 <code>m = sigmoid(MLP(ln(1 + |X|)))<br>ŷ = IFFT(m ⊙ X)</code>
-                <p>MLP 给每个频点预测保留比例，256 点 FFT，网络宽度 129→32→16→129。轻量 1D-CNN 与 U-Net 都估计残差，前者用膨胀卷积，后者经两次降采样与跳跃连接恢复时间细节。</p>
+                <p>MLP 给每个频点预测保留比例（256 点 FFT，129→32→16→129）。轻量 1D-CNN 与 U-Net 估计残差，优化波形 MSE。</p>
                 <details><summary>卷积与外部 TCN 参数</summary>
-                  <p>轻量 CNN 和 U-Net 各 5 层，隐藏通道 6，核长 9。CNN 膨胀率为 1、2、4、2、1，U-Net 用两倍平均池化和最近邻上采样。二者及 MLP 优化波形 MSE。</p>
-                  <p>论文 TCN [7] 用于工作台自动清洗的检测和实验室的可选对照。其作者用 EEGdenoiseNet 混合信号训练，权重与自训模型分开。输入 125 Hz × 2 秒，6 个 32 通道残差块，核长 5，膨胀率 1 至 32 逐层翻倍。眼电或肌电估计噪信比达到阈值才开门，默认 0 dB。</p>
+                  <p>轻量 CNN 和 U-Net 各 5 层，隐藏通道 6，核长 9。外部论文 TCN [7] 输入 125 Hz × 2 秒，6 个 32 通道残差块，核长 5，膨胀率 1 至 32，默认 0 dB 阈值。</p>
                 </details>
               </section>
-              <section><h3>04　空间证据与节律保护</h3>
+              <section><h3>04 空间证据与节律保护</h3>
                 <code>G = A × S × (1 − R)<br>y<sub>gate</sub> = x + fade(G) × (ŷ − x)</code>
-                <p>实验门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。工作台智能清洗使用独立的实验规则，另需通过 TCN 和候选风险检查。实验室仍可人工选段。</p>
-                <p>高频特征最多检查至 76 Hz。CNN 使用 100 Hz 副本，训练功率约束只到 30 Hz。额外检查 1 秒窗的 Alpha、Sigma 和 Beta，记录 30–45 Hz 变化。不能保证 Gamma、ERP 或睡眠事件完整保留。</p>
+                <p>门控要求本路标记 A 和同区或生理参考支持 S，遇候选节律 R 则保留。CNN 使用 100 Hz 副本，训练功率约束只到 30 Hz，额外检查 1 秒窗的 Alpha、Sigma、Beta 与 30-45 Hz 变化。</p>
                 <details><summary>相关阈值、ICA 与心电回归</summary>
-                  <p>同区同步导联相关中位数 ≥ 0.65 且无低相关参考（|r| &lt; 0.25），或独立参考相关 ≥ 0.65（眼电取绝对值）。检查 Alpha、慢周期和纺锤样候选。共同事件需同区至少两路同时命中，不能推断所有电极都受污染。</p>
-                  <p>浏览器 FastICA 从当前时间起取最多 120 秒拟合，靠近末尾时前移。1 Hz 高通后按有效秩做 PCA 白化，快速模式取前 12 维以内，完整模式使用全部有效维度，逐个估计独立成分。预览使用 S = W(X − μ)，其中 μ 为拟合窗口的原始均值。确认后扣除所选成分的投影，保留其余信号。同步心电回归用 y(t) = x(t) − αβr(t)，α 为强度，β 为回归系数。时延回归使用 r(t − τ)，在记录的前后两半分别搜索 0–300 ms 的最大绝对相关。时延差 ≤20 ms、共同延迟下两半 |r| 均 ≥0.15、斜率同号且相差不超过两倍才处理。需要同步 ECG、至少 100 Hz 和 8 秒，阈值仅供研究。</p>
+                  <p>同区同步导联相关中位数 ≥ 0.65 且无低相关参考（|r| &lt; 0.25），或独立参考相关 ≥ 0.65。浏览器 FastICA 最多取 120 秒、1 Hz 高通后白化拟合。同步心电回归用 y(t) = x(t) - αβr(t)，时延回归在 0-300 ms 检索最大相关并核验前后半段一致性。</p>
                 </details>
               </section>
             </div>
           </article>
           <article class="card" id="model-table">
             <h2>实录训练与留出测试</h2>
-            <p>按人划分训练、验证、测试。BLINK 分为 14 / 2 / 4 人，BREAD 分为 4 / 1 / 2 人。下表是两组独立的窗口级检测结果。下颌任务标签较粗，不能和眨眼中心标注直接比较。窗口指标未使用持续高频保护规则。</p>
+            <p>按人划分训练、验证、测试：BLINK 为 14 / 2 / 4 人，BREAD 为 4 / 1 / 2 人。下表为两组独立的窗口级检测结果。</p>
             <div id="study-detectors" class="lab-overflow"></div>
-            <details><summary>实录眨眼事件 · 双路同时命中更好吗？</summary>
-              <p>2.4 额区复核后，93 次命中、1 次误报、13 次漏报。精确率 98.9%，召回率 87.7%，每分钟误报 0.15 次。这是检测结果，清洗另有门控。</p>
-              <p>BLINK 留出的 4 人共 106 次眨眼。排除损坏时段，以中心时间 ±250 ms 一对一匹配。Fp1 命中 100 次，误报 3 次，漏报 6 次。要求 Fp1 和 Fp2 同时命中后，命中 94 次，误报 1 次，漏报 12 次。减少了两次误报，也多漏掉六次眨眼。这里按事件计数，与上表按窗口计数不同。</p>
+            <details><summary>实录眨眼的双通道检测</summary>
+              <p>2.4 额区复核后，93 次命中、1 次误报、13 次漏报，精确率 98.9%，召回率 87.7%，每分钟误报 0.15 次。</p>
+              <p>BLINK 留出的 4 人共 106 次眨眼，Fp1 单独命中 100 次（误报 3，漏报 6）；要求 Fp1 与 Fp2 同时命中后，命中 94 次（误报 1，漏报 12）。</p>
             </details>
-            <h3>NC-auto-2.4 · 历史对照</h3>
-            <p>下面的回归检查包含所有跳过、回退和未修改的窗口。每窗 8 秒，每个导联子段独立决策。同一个事件可能涉及多个子段。</p>
+            <h3>NC-auto-2.4 历史对照</h3>
+            <p>以下回归检查包含所有跳过、回退和未修改的 8 秒窗口。</p>
             <div id="study-coverage" class="lab-overflow"></div>
-            <p>BLINK 验证组在眨眼标记附近改动 0 点，范围外改动 29 点。旧留出组虽有改善，眼电和肌电对应频带的 RMS 降幅仍不足 1%。未改动无法证明保真。</p>
+            <p>BLINK 验证组在眨眼标记附近改动 0 点，范围外改动 29 点；旧留出组眼电和肌电对应频带的 RMS 降幅不足 1%。</p>
             <details><summary>独立参考对照与失败案例</summary>
-              <p>此表为 NC-Real-1 旧基准。该版本仅在测试时使用 EEGdenoiseNet 的 2 秒实录。按已知比例混合，每项 32 对，表内为平均 RRMSE，越低越好。TCN 可能接触过原数据。完整工作台和 ICA 不适用于这些短窗。</p>
+              <p>NC-Real-1 旧基准使用 EEGdenoiseNet 2 秒实录按已知比例混合（每项 32 对），表内为平均 RRMSE（越低越好）。</p>
               <div id="study-controls" class="lab-overflow"></div>
-              <p>把两种方法的平均噪声投影调到相同水平后，0 dB 肌电组的五频带平均绝对误差为带通 1.306 dB、CNN-F 1.274 dB。两者仍留有约 98.5% 的注入方向投影，不能据此声称降噪充分或 CNN-F 更优。</p>
+              <p>将带通与 CNN-F 的平均噪声投影调至相同水平后，0 dB 肌电组的五频带平均绝对误差为带通 1.306 dB、CNN-F 1.274 dB，两者均残留约 98.5% 注入方向投影。</p>
               <div id="study-external" class="lab-overflow"></div>
-              <p>PURSUE 独立任务实录含 29 路 EEG 和 3 路 EOG，3 人中仅 1 人有自动改动，另外两人保留输入。表中为每人 64 秒的等权平均。眼电相关取额极与垂直眼电的低频绝对相关。ERP 改变量取 PO7/PO8 刺激锁定平均波形与原始波形的 RMS 差。ICA 有两人首次未收敛，改用 12 个成分重试。同步和波形变化只能提示风险，不能证明神经来源。</p>
+              <p>PURSUE 独立任务实录（29 路 EEG + 3 路 EOG）中，3 人仅 1 人触发自动改动，另两人保留原输入。</p>
               <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/auto-validation.md" target="_blank" rel="noopener">查看对照方法、阈值与局限 ↗</a>
             </details>
-            <h3>NC-Eye-1 · 眼电选择性清洗实验</h3>
-            <p>检测器使用 12 项局部和全窗特征，输入 16 个隐藏单元的多层感知机。每 2 秒输出 8 格判断。验证集选出的眼电、肌电阈值为 0.41、0.53。神经网络估计待移除的成分，掩码决定修改范围。</p>
+            <h3>NC-Eye-1 眼电选择性清洗实验</h3>
+            <p>检测器用 12 项特征和 16 隐藏单元 MLP，每 2 秒输出 8 格判断（眼电阈值 0.41、肌电阈值 0.53）。</p>
             <code>ŷ = x − m × CNN(x)<br>L = MSE(ŷ, y) + 0.05 × L<sub>band</sub> + λ × mean(((1 − m) × CNN(x))²)</code>
-            <p>训练目标包含污染区外的恒等约束。验证集在 λ = 0.25、1 中选中 1。实录需要眼电参考或额前同步支持。护栏检查 1 秒短窗内 Alpha、Sigma、Beta、30–45 Hz 的变化，任一超过 ±3 dB 时回退对应 2 秒。Delta 没有直接受到该护栏保护。</p>
-            <p>局部 0 dB 眼电的逐格精确率 56.0%，召回率 77.8%，F1 为 0.651。无添加时 6.35% 的格子被标记为眼电。已知污染位置仅用于受控实验，实录没有真值。</p>
+            <p>局部 0 dB 眼电逐格精确率 56.0%，召回率 77.8%，F1 为 0.651；无添加时 6.35% 格子报警。</p>
             <div class="lab-overflow"><table><thead><tr><th>处理方式</th><th>局部注入 RRMSE ↓</th><th>区外改动 RMS ↓</th><th>无添加 RRMSE ↓</th></tr></thead>
               <tbody><tr><th>输入</th><td>0.664</td><td>0 µV</td><td>0</td></tr><tr><th>全窗</th><td>0.368</td><td>2.44 µV</td><td>0.069</td></tr>
               <tr><th>已知位置</th><td>0.349</td><td>0 µV</td><td>0</td></tr><tr><th>预测位置</th><td>0.402</td><td>2.03 µV</td><td>0.016</td></tr>
               <tr><th>预测 + 护栏</th><td>0.402</td><td>2.03 µV</td><td>0.016</td></tr></tbody></table></div>
-            <p>另取 PURSUE 5 人测试，额极眼电相关均值从 0.701 降至 0.238，加入护栏后为 0.583，MNE ICA 为 0.221。相关降低不能直接证明神经保真。Sleep-EDF 10 人各 50 段的同步 EOG 对照中，加护栏后 N3 Delta 平均降低 1.06 dB。工作台仍沿用原权重。</p>
+            <p>PURSUE 5 人测试中，额极眼电相关均值从 0.701 降至 0.238，加护栏后为 0.583（MNE ICA 为 0.221）。Sleep-EDF 10 人对照中，加护栏后 N3 Delta 平均下降 1.06 dB。</p>
             <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/eye.md" target="_blank" rel="noopener">查看实验细节、逐人结果与置信区间 ↗</a>
-            <h3>NC-Mix-1 · 混合训练与保真风险</h3>
-            <p>在另取的 128 对 EEGdenoiseNet 留出片段上，0 dB 眼电的 CNN-F 全窗 RRMSE 从 0.979 降至 0.416，肌电从 0.986 降至 0.911，仍高于带通的 0.774。无添加时从 0.023 升至 0.145。已知眼电污染位置时，只修改该区域可把局部注入实验的全窗 RRMSE 从 0.557 降至 0.428。实际数据没有这种位置真值。</p>
-            <p>另取 PURSUE 3 人各 64 秒，全窗混合训练 CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。这两项都不能证明神经保真。这些全窗结果不能用于评价工作台 NC-auto-Mix 的局部眼电校正。</p>
-            <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix.md" target="_blank" rel="noopener">训练、已知掩码与外部验证 ↗</a>
-            <h3>五种重建模型 · 相对弱监督参考的 MSE</h3>
+            <h3>NC-Mix-1 混合训练与保真风险</h3>
+            <p>128 对 EEGdenoiseNet 留出片段上，0 dB 眼电 CNN-F 全窗 RRMSE 从 0.979 降至 0.416，肌电从 0.986 降至 0.911（高于带通 0.774）；无添加时从 0.023 升至 0.145。</p>
+            <p>PURSUE 3 人各 64 秒全窗处理，CNN-F 将眼电相关均值从 0.318 降至 0.192，刺激锁定波形与输入的 RMS 差为 7.02 µV。</p>
+            <a href="https://github.com/HamsterLee0123/NeuroClean/blob/main/research/mix.md" target="_blank" rel="noopener">查看训练、已知掩码与外部验证 ↗</a>
+            <h3>五种重建模型相对弱监督参考的 MSE</h3>
             <p id="study-counts"></p>
             <div id="study-table" class="lab-overflow"></div>
-            <p>眨眼参考用同一记录内其他眨眼的中位模板估计并扣除。下颌动作参考按同一受试者、同一电极的静息水平衰减 25 Hz 以上的过量能量。静息目标为输入本身。误差越小只说明越接近该目标。</p>
-            <p>工作台用 Mix-F 试算眼电，Mix-T 为实验对照。额外的频谱约束可能增加波形误差。未完成独立临床验证。</p>
           </article>
           <article class="card" id="study-findings">
-            <h2>睡眠分期能否保留？</h2>
-            <p>Sleep-EDF · 10 人、9,913 个 30 秒片段，按人分五折。左图沿用原始 EEG 训练的分期器，右图在每折用相应处理后的 EEG 重新训练。下方实验用全窗去噪，不能代表工作台自动清洗的效果。</p>
+            <h2>睡眠分期结果</h2>
+            <p>Sleep-EDF 10 人、9,913 个 30 秒片段，按人五折交叉验证。左图用原始 EEG 训练固定分期器，右图在每折用处理后 EEG 重新训练。该实验为全窗去噪，不等同于工作台的局部清洗。</p>
             <div id="study-charts"></div>
             <p id="study-conclusion"></p>
-            <p>固定分期器的 N3 召回率按混淆矩阵计算。Sleep-EDF 原生 100 Hz，工作台要求至少 125 Hz，不能把这些全窗分期结果算作智能清洗验证。</p>
             <details open><summary>随机森林参数与五分类指标</summary>
-              <p>Fpz-Cz 的 9 段对数功率及相对对数功率，共 18 个特征。频带边界为 0.5、2、4、8、11、13、16、20、30、40 Hz。120 棵树，类别平衡，随机种子 4821。Macro-F1 等于 W、N1、N2、N3、REM 五类 F1 的均值，F1 = 2PR / (P + R)。</p>
+              <p>Fpz-Cz 9 段对数功率及相对对数功率（共 18 维特征），120 棵树，类别平衡，种子 4821。</p>
               <div id="study-sleep" class="lab-overflow"></div>
             </details>
-            <p>另做 100→125 Hz 研究适配，10 人各取 5 段 N2 与 5 段 N3。100 段中仅 10 段有改动，N3 召回率前后均为 32/50。上采样无法恢复缺失的高频信息，结果不代表纺锤波或慢波已被完整保留。</p>
-            <h3>失败案例 · 保护慢波也可能留下眨眼</h3>
-            <p>N3 取每人 10 个不同分期片段的中央 8 秒，先按人平均。ΔP = 10 log₁₀(P输出 / P原始)，单位 dB。模拟眼电仅用于压力测试。RRMSE = ‖输出 − 原始‖₂ / ‖原始‖₂。</p>
+            <p>100→125 Hz 适配测试（10 人各取 5 段 N2 与 5 段 N3）：100 段中 10 段有改动，N3 召回率前后均为 32/50。</p>
+            <h3>失败案例：保护慢波也可能留下眨眼</h3>
+            <p>N3 取每人 10 个片段的中央 8 秒按人平均，ΔP = 10 log₁₀(P输出 / P原始)（dB）。</p>
             <div id="study-guard-table" class="lab-overflow"></div>
             <p id="study-guard-note"></p>
-            <details><summary>配对方法与局限</summary><p>每窗独立检测，Fpz-Cz 仅使用水平 EOG 作参考。模拟条件分别加入 ±100 与 ±150 μV、标准差 0.13 秒的同步高斯脉冲，两种极性等权。人为同步可能高估参考作用。没有专家慢波标签，功率变化小不能证明真实神经活动完整。</p></details>
+            <details><summary>配对方法与局限</summary><p>Fpz-Cz 仅使用水平 EOG 参考，模拟条件加入 ±100 / ±150 μV 同步高斯脉冲（σ = 0.13 s），缺少专家标注慢波。</p></details>
           </article>
-        <article class="card" id="study-references">
-          <div class="lab-title"><h2>文献筛查与参考文献 · References</h2>
-            <button class="outline-btn" id="study-ris">下载引文 · RIS</button></div>
-          <p>先读 [10] 了解评估缺口，用 [6] 设计节律检查，再看 [7] 的可选权重。点击各篇查看证据、限制与采用范围。</p>
-          <p>筛查依据包括参照标准、独立数据或下游验证、代码可复核性和设备适配。高相关表示直接对应当前问题，中相关表示跨场景借鉴。此处为初筛，未对全文做统一的偏倚风险评价。</p>
-          <div id="study-sources"></div>
-        </article>
+          <article class="card" id="study-references">
+            <div class="lab-title">
+              <h2>文献筛查与参考文献 References</h2>
+              <button class="outline-btn" id="study-ris">下载引文 RIS</button>
+            </div>
+            <p>点击条目查看对应证据、局限和采用范围。</p>
+            <div id="study-sources"></div>
+          </article>
         </details>
       </section>
+
       <section id="history-page" class="page" hidden>
-        <div class="section-head">
-          <h2>本地记录</h2>
-          <span class="secondary">最近 8 次本地处理</span>
-        </div>
         <div id="history-list" class="card"></div>
       </section>
+
       <footer>
-        <span
-          ><img
-            src="./assets/brain.png"
-            width="24"
-            height="20"
-            alt=""
-          />NeuroClean <b>AI</b></span
-        ><span><i data-icon="shield"></i>脑电数据仅在本机处理</span>
+        <span><img src="./assets/brain.png" width="24" height="20" alt="" />NeuroClean <b>AI</b></span>
+        <span><i data-icon="shield"></i>脑电数据仅在本地处理</span>
       </footer>
     </main>
+
     <dialog id="electrodes" aria-labelledby="electrode-title">
       <div class="dialog-head">
         <div>
-          <h2 id="electrode-title">电极分布</h2>
+          <h2 id="electrode-title">头皮电极分布</h2>
           <span class="electrode-summary"></span>
         </div>
         <form method="dialog"><button class="icon-btn" aria-label="关闭电极图"><i data-icon="x"></i></button></form>
@@ -1268,9 +1236,9 @@
       <div class="electrode-content">
         <div class="sensor-head"></div>
         <div class="electrode-panel">
-          <input type="search" placeholder="搜索导联名称，如 FC3" aria-label="搜索 EEG 导联">
+          <input type="search" placeholder="搜索通道名称，如 FC3" aria-label="搜索 EEG 通道" />
           <div class="electrode-filters">
-            <select aria-label="选择电极区域"></select>
+            <select aria-label="选择脑区"></select>
             <button class="hits-only" type="button"></button>
           </div>
           <small class="electrode-count" role="status"></small>
@@ -1279,6 +1247,7 @@
       </div>
       <p class="placement"></p>
     </dialog>
+
     <dialog id="modal">
       <div class="dialog-head">
         <h2 id="modal-title"></h2>
@@ -1288,6 +1257,7 @@
       </div>
       <div id="modal-body"></div>
     </dialog>
+
     <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="./app.js"></script>
   </body>

@@ -46,7 +46,7 @@ async function localPreprocess(body) {
   return r.json();
 }
 for (const [name, [low, high]] of Object.entries(bands))
-  el("band").add(new Option(`${name} · ${low}–${high} Hz`, name));
+  el("band").add(new Option(`${name}  ${low}–${high} Hz`, name));
 
 const rms = (x,y) => Math.sqrt(x.reduce((s,v,i)=>s+(v-(y ? y[i] : 0))**2,0)/x.length);
 const benchNames = ["带通", "Real-T", "Real-F", "Mix-T", "Mix-F"];
@@ -75,7 +75,7 @@ function drawBenchmark() {
     const label = `<tr><th style="color:${color}">● ${benchNames[i]}</th>`;
     if (!point) return label + '<td colspan="4">未达到</td></tr>';
     const [strength,r,e,err] = point;
-    svg += `<circle cx="${X(r)}" cy="${Y(e)}" r="4" fill="${color}"><title>${benchNames[i]} · ${fmt(100*r,1)}% · ${fmt(e)} dB</title></circle>`;
+    svg += `<circle cx="${X(r)}" cy="${Y(e)}" r="4" fill="${color}"><title>${benchNames[i]}  ${fmt(100*r,1)}%  ${fmt(e)} dB</title></circle>`;
     return label + `<td>${fmt(strength*100,1)}%</td><td>${fmt(100*r,1)}%</td><td>${fmt(e)} dB</td><td>${fmt(err,3)}</td></tr>`;
   });
   el("curve").innerHTML = svg + "</svg>";
@@ -116,9 +116,9 @@ function peakTable(stats) {
       const change = shift === null ? "" : " (" + signedValue(shift) + ")";
       return "<td>" + fmt(peak.hz) + change + "</td>";
     });
-    return `<tr><th scope="row">${name} · ${low}–${high}</th>${cells.join("")}</tr>`;
+    return `<tr><th scope="row">${name}  ${low}–${high}</th>${cells.join("")}</tr>`;
   });
-  return `<table><thead><tr><th>频带 · Hz</th>${stats.map(s => "<th>" + s.method + "</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  return `<table><thead><tr><th>频带  Hz</th>${stats.map(s => "<th>" + s.method + "</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
 function matrix(stats) {
@@ -202,7 +202,7 @@ function scatter(stats) {
       (136 - (116 * s.R) / my) +
       '" r="5" stroke="white"><title>' +
       s.method +
-      " · C " +
+      "  C " +
       fmt(s.C, 3) +
       " / R " +
       fmt(s.R, 3) +
@@ -231,12 +231,12 @@ function blinkTable(study, html) {
     const values = [m.lockedUv,m.absR,m.peakToPeak,...keys.map(k=>m.db?.[k])];
     const ranges = m.ranges.slice(0,8).map(([a,b]) => fmt(a/fs,3)+"–"+fmt(b/fs,3)+" s");
     const coverage = fmt(100*m.coverage,3) + "%";
-    const edits = m.changed ? "<details><summary>"+coverage+" · "+m.ranges.length+" 段</summary>" +
+    const edits = m.changed ? "<details><summary>"+coverage+"  "+m.ranges.length+" 段</summary>" +
       (test.length ? "验证窗改动 "+m.changedEvents+"/"+test.length+"<br>" : "") +
       ranges.join("<br>") + (m.ranges.length > 8 ? "<br>完整范围见 JSON" : "") + "</details>" : "未修改";
     return "<tr>"+label+values.map((v,i)=>"<td>"+fmt(v,i===1?3:2)+"</td>").join("")+"<td>"+edits+"</td></tr>";
   }).join("");
-  const reason = Object.entries(funnel.decisions).map(([k,n]) => (labels[k] ?? k)+" "+n).join(" · ");
+  const reason = Object.entries(funnel.decisions).map(([k,n]) => (labels[k] ?? k)+" "+n).join("  ");
   const excluded = r.excluded.map(e=>e.name+" "+e.reason).join("、");
   const info = [
     r.rank ? r.references.join("、")+" 拟合 "+r.train.length+" 次" : "未拟合回归",
@@ -245,12 +245,12 @@ function blinkTable(study, html) {
     test.length && methods["NC-auto-Mix"] && "智能 Mix 改动 "+methods["NC-auto-Mix"].changedEvents+"/"+test.length+" 个验证窗",
     excluded && "排除 "+excluded,
     r.blocked?.length && "屏蔽 "+r.blocked.length+" 段参考异常",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("  ");
   return "<p>"+html(info)+"</p>" +
     '<div class="lab-overflow"><table><thead><tr><th>方法</th><th>锁时峰 μV</th><th>EOG |r|</th><th>峰峰 μV</th><th>' +
     keys.join("</th><th>") + "</th><th>整段实际修改</th></tr></thead><tbody>"+rows+"</tbody></table></div>" +
     "<small>锁时峰取验证窗前 200 ms 校正基线后的平均波形在 ±250 ms 内的绝对峰。峰峰值与 5 Hz 低通 |r| 按事件平均，各频带为相对输入的功率变化（dB）。相关下降不能证明去噪有效或神经活动保真。缺失值记作 —。</small>" +
-    "<small>范围相对本段起点，JSON 保存全部采样点区间，左闭右开。智能 Mix 全导联统计 · "+html(reason || "无候选事件")+"</small>";
+    "<small>范围相对本段起点，JSON 保存全部采样点区间，左闭右开。智能 Mix 全导联统计  "+html(reason || "无候选事件")+"</small>";
 }
 
 export function openLab(
@@ -276,7 +276,7 @@ export function openLab(
   document.getElementById("guard-demo").hidden = record.sample !== "conflict";
   const inputLabel = record.drift ? record.drift.label+"后输入" : record.beforeECG ? "心电校正后输入" : "原始输入";
   el("meta").textContent =
-    record.format + " · " + fs + " Hz · " + record.names.length + " 路 · " + inputLabel;
+    record.format + "  " + fs + " Hz  " + record.names.length + " 路  " + inputLabel;
   el("channel").innerHTML = eeg;
   el("channel").value =
     record.types[channel] === "EEG" ? channel : record.types.indexOf("EEG");
@@ -299,6 +299,7 @@ export function openLab(
   if (explainSummary) {
     el("send").parentElement.querySelector("summary").textContent =
       "查看结构化摘要";
+    el("api-hint").hidden = false;
     el("api-hint").textContent = "请先确认服务和数据使用范围，再决定是否发送。";
   }
   function setStart(t) {
@@ -314,7 +315,7 @@ export function openLab(
     runId++;
     answerId++;
     el("results").hidden = true;
-    el("status").textContent = "参数已更改，点击运行对照。";
+    el("status").textContent = "参数已更改，请重新运行实验。";
     el("run").disabled = false;
   }
   for (const id of ["channel", "filter", "mode", "engine", "start"])
@@ -404,7 +405,7 @@ export function openLab(
       const baseEvidence = jointEvidence(record,shared.byLead,ch,start,start+8);
       const evidence = inject ? [] : baseEvidence;
       const selective = setupSelective({raw, flags: shared.byLead[ch], fs, start, evidence, waves, truth, inject,
-        base: inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel});
+        base: inject ? "注入前记录" : truth ? "参考信号" : inputLabel});
       const inWindow = common.filter(e => e.peak >= start && e.peak < start + 8);
       const events = markers(raw, fs, shared.byLead[ch], start);
       const lanes = [
@@ -440,21 +441,24 @@ export function openLab(
         if (icaOutput) {
           confirmed = window100(icaOutput[ch]);
           outputs.push(confirmed);
-          names.push("ICA · 人工确认");
+          names.push("ICA  人工确认");
         }
         el("eog-note").textContent = [
           regression.indices.length ? "回归使用全段同步参考 " + regression.indices.map(i=>record.names[i]).join("、") + "。" : "没有可用的同步 EOG，未做回归。",
-          eog ? "低频相关取 " + record.names[refIndex] + " 与本窗 EEG 的 5 Hz 低通波形。拟合参考相关下降不能证明神经保真。" : "",
+          eog ? "低频相关取 " + record.names[refIndex] + " 与本窗 EEG 的 5 Hz 低通波形。" : "",
           icaOutput ? "ICA 使用工作台已确认的结果。" : "在工作台确认 ICA 成分并移除后，可在此对照。",
         ].join("");
       } else el("eog-note").textContent = "注入只改变当前 EEG，未同步修改参考，跳过回归与 ICA 比较。";
-      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>差值 RMS (µV)</th><th>RRMSE</th>" +
+      const referenceRms = truth ? rms(truth) : 0;
+      const showError = referenceRms > 1e-9;
+      el("comparison").innerHTML = "<table><thead><tr><th>方法</th><th>差值 RMS (µV)</th>" +
+        (showError ? "<th>RRMSE</th>" : "") +
         (eog ? "<th>EOG |r|</th>" : "") + "<th>" + keys.join("</th><th>") + "</th></tr></thead><tbody>" + outputs.map((y, i) => {
           const power = powers(y);
-          const err = truth && rms(truth) > 1e-9 ? rms(y,truth)/rms(truth) : null;
+          const errorCell = showError ? `<td>${fmt(rms(y,truth)/referenceRms,3)}</td>` : "";
           const r = eog && correlation(trace(y,100,"blink"),eog,0,y.length);
           const eogCell = eog ? "<td>" + fmt(r == null ? null : Math.abs(r),3) + "</td>" : "";
-          return `<tr><th>${names[i]}</th><td>${fmt(rms(y,waves[0]),3)}</td><td>${fmt(err,3)}</td>` + eogCell + keys.map(k => {
+          return `<tr><th>${names[i]}</th><td>${fmt(rms(y,waves[0]),3)}</td>` + errorCell + eogCell + keys.map(k => {
             const base = stats[0].power[k];
             return "<td>" + (base > 1e-12 && power[k] > 1e-12 ? fmt(10*Math.log10(power[k]/base)) : "—") + "</td>";
           }).join("") + "</tr>";
@@ -471,7 +475,7 @@ export function openLab(
         const status = el("blink-status");
         el("blink-run").disabled = true;
         const progress = p => {
-          if (!stale()) status.textContent = p < 1 ? "智能 Mix · "+Math.round(100*p)+"%" : "正在计算留出指标…";
+          if (!stale()) status.textContent = p < 1 ? "智能 Mix  "+Math.round(100*p)+"%" : "正在计算留出指标…";
         };
         progress(0);
         try {
@@ -510,7 +514,7 @@ export function openLab(
         topic = "delta",
         reviewed,
         summary;
-      const base = inject ? "注入前记录" : truth ? "合成干净参考" : inputLabel;
+      const base = inject ? "注入前记录" : truth ? "参考信号" : inputLabel;
       const notes =
         "统一到 100 Hz，" +
         (py
@@ -533,7 +537,7 @@ export function openLab(
         (max > 0 ? (100 * start) / max : 0) + "%",
       );
       el("scale").textContent =
-        title + " · " + fmt(start) + "–" + fmt(start + 8) + " s";
+        title + "  " + fmt(start) + "–" + fmt(start + 8) + " s";
       let difference = false;
       let showTruth = Boolean(truth);
       el("truth").onclick = () => {
@@ -544,7 +548,7 @@ export function openLab(
         (inject
           ? "图中已加入正向模拟眼电，虚线为注入前信号。"
           : "上方分轨标注本路输入。") + "各行共享相同振幅标尺。";
-      el("base").textContent = "频带功率相对" + base + " · dB";
+      el("base").textContent = "频带功率相对" + base + "  dB";
       el("band-note").textContent =
         "中线为 0 dB，左减右增。" +
         (inject
@@ -575,7 +579,7 @@ export function openLab(
           signed(stats[2]) +
           "，CNN-F " +
           signed(stats[3]) +
-          "。低频变化可能同时涉及眼电和慢波，建议结合极性响应和对照波形复核。",
+          "。",
         compare:
           (truth
             ? "相对" +
@@ -585,7 +589,7 @@ export function openLab(
               " / " +
               fmt(stats[3].rrmse, 3) +
               "。"
-            : "没有独立参考，RRMSE 与 r 留空。选择眼电注入可做受控比较。") +
+            : "") +
           "两者在原记录上的改动 C 为 " +
           fmt(stats[2].C, 3) +
           " / " +
@@ -631,18 +635,18 @@ export function openLab(
         const deltaScale = waveScale(residuals, false).radius;
         let ys = inject || useMix() ? preview : [...preview, reviewed];
         const range = y => Math.max(...y.subarray(a,b)) - Math.min(...y.subarray(a,b));
-        el("focus").textContent = (selection ? stamp(selection) : "整窗") + " · 输入峰峰值 " + fmt(range(input)) + " μV";
+        el("focus").textContent = (selection ? stamp(selection) : "整窗") + "  输入峰峰值 " + fmt(range(input)) + " μV";
         if (difference)
           ys = ys.map((y, i) => (i ? waves[0].map((v, j) => v - y[j]) : y));
-        el("diff").textContent = difference ? "返回处理波形" : "放大查看差值";
+        el("diff").textContent = difference ? "返回波形" : "差值";
         el("source").textContent = difference
           ? "首行为输入，其余为输入减输出。各行独立缩放，标尺见左侧，不能直接比较高度。"
           : sourceNote;
         el("truth").hidden = !truth || inject || difference;
-        el("truth").textContent = showTruth ? "隐藏干净参考" : "叠加干净参考";
+        el("truth").textContent = showTruth ? "隐藏参考" : "显示参考";
         if (!difference && !showTruth) el("source").textContent += " CNN 行灰色虚线为输入。";
         if (!difference && showTruth && !inject)
-          el("source").textContent += " 灰色虚线是合成干净参考。";
+          el("source").textContent += " 灰色虚线是参考信号。";
         // Bandpass removes DC. Keep it separate while sharing the input
         // origin across both CNNs, reviewed samples and the reference.
         const rows = truth && !difference ? [...ys, truth] : ys;
@@ -652,7 +656,8 @@ export function openLab(
         const peak = Math.max(radius, band.radius);
         if (centers.some(Boolean))
           el("source").textContent += " 输入与 CNN 共用显示原点，带通单独居中。";
-        const top = 6 + lanes.length * 26, height = top + ys.length * 70 + 32;
+        const activeLanes = lanes.map((_, i) => i).filter(i => events.some(e => e.lane === i));
+        const top = 6 + activeLanes.length * 26, height = top + ys.length * 70 + 32;
         let svg =
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 ' +
           height +
@@ -670,12 +675,12 @@ export function openLab(
             '">' +
             Number((start + i).toFixed(2)) +
             "</text>";
-        lanes.forEach(([label,color], i) => {
+        activeLanes.forEach((lane, i) => {
+          const [label,color] = lanes[lane];
           const y = 4 + i * 26;
           svg += `<text x="4" y="${y+14}" font-weight="600" fill="${color}">${label}</text>
             <rect x="81" y="${y}" width="776" height="18" rx="4" fill="#efeff6"/>`;
         });
-        el("source").textContent += ` 点击本路色块定位，空白处正常保留。振幅质控仅提示，连续半秒窗合并。区域共同候选（其他导联也可能命中）共 ${common.length} 个，不叠加到本路。`;
         ys.forEach((y, j) => {
           const mid = top + 35 + j * 70;
           const unit = difference ? waveScale([y], false).radius : peak;
@@ -722,9 +727,9 @@ export function openLab(
           const width = Math.max(2, 97 * (e.end - e.start));
           if (selected === i)
             svg += `<rect x="${x}" y="${top}" width="${width}" height="${height-top-32}" fill="${color}" fill-opacity=".07" stroke="${color}" stroke-dasharray="4 3"/>`;
-          svg += `<rect data-mark="${i}" x="${x}" y="${5+26*e.lane}" width="${width}" height="16" rx="2"
+          svg += `<rect data-mark="${i}" x="${x}" y="${5+26*activeLanes.indexOf(e.lane)}" width="${width}" height="16" rx="2"
             fill="${color}" stroke="${selected === i ? "#221e3c" : "white"}" stroke-width="${selected === i ? 2 : 1}">
-            <title>${e.label} · ${stamp(e)}</title></rect>`;
+            <title>${e.label}  ${stamp(e)}</title></rect>`;
         });
         el("traces").innerHTML =
           svg +
@@ -733,14 +738,11 @@ export function openLab(
           '" fill="#6c6687">' +
           (difference ? "时间 (s)" : "±" + Number(peak.toPrecision(6)) + " μV") + "</text></svg>";
 
-        const applied = reviewed.some((v,j)=>v!==input[j]);
-        const guidance = useMix() ? "此处展示 Mix-T 与 Mix-F 全窗候选。工作台仅用 Mix-F 局部试算眼电。" :
-          inject ? "注入对照只读。" : applied ? "审核结果仅预览已选段，未写入工作台。" : "审核结果尚无改动。";
-        el("preview-note").textContent = "CNN-T / CNN-F 显示整窗推理，差值小图共用 ±" + deltaScale + " μV。" + guidance;
+        el("preview-note").textContent = "差值范围 ±" + deltaScale + " μV";
         el("deltas").innerHTML = [2,3].map(i => {
           const y = preview[i], d = residuals[i-2];
           const error = truth ? rms(y,truth) - rms(input,truth) : null;
-          const note = error == null ? "无干净参考，无法判断改善" :
+          const note = error == null ? "" :
             "全窗参考 RMSE 变化 " + (error > 0 ? "+" : "") + error.toFixed(3) + " μV";
           const points = Array.from(d,(v,j)=>j+","+fmt(32-30*v/deltaScale,2)).join(" ");
           const stats = changes(input, y, a, b);
@@ -752,20 +754,13 @@ export function openLab(
               ${selection ? `<rect x="${a}" width="${b-a}" height="64" fill="${colors[i]}" opacity=".13"/>` : ""}
               <polyline points="${points}" fill="none" stroke="${colors[i]}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
             </svg>
-            <span class="${error>0 ? 'worse' : ''}">最大差值 ${uv(stats.peak)} μV · ${note}</span></div>`;
+            <span class="${error>0 ? 'worse' : ''}">最大差值 ${uv(stats.peak)} μV  ${note}</span></div>`;
         }).join("");
       }
       function explain() {
         answerId++;
-        tips.audit =
-          "当前窗口共 " +
-          candidateCount +
-          " 个待辨别候选，另有 " + (events.length - candidateCount) + " 段振幅质控。已复核 " +
-          decisions.filter((m) => m !== null).length +
-          " 个候选。" +
-          (events.length
-            ? "先看峰峰值和邻近节律，再核对 EOG 等参考导联。疑似肌电与异常振幅不能直接按眼电修复。"
-            : "未触发检测规则仍可能存在伪迹。");
+        const reviewedCount = decisions.filter(m => m !== null).length;
+        tips.audit = `共 ${candidateCount} 个候选事件，已复核 ${reviewedCount} 个。`;
         summary = {
           topic,
           baseline: base,
@@ -797,9 +792,7 @@ export function openLab(
         reviewed = review(waves, events, decisions);
         traces();
         explain();
-        el("counter").textContent =
-          events.filter((e,i) => e.score !== null && decisions[i] === null).length +
-          " 待复核 · " + (events.length - candidateCount) + " 段质控";
+        el("counter").textContent = events.length + " 处";
         el("list").innerHTML =
           events
             .map(
@@ -813,10 +806,10 @@ export function openLab(
                 "</strong> " +
                 stamp(e) +
                 "<span>" +
-                (e.score === null ? "仅提示" : choice(decisions[i])) +
+                (e.score === null || decisions[i] === null ? "" : choice(decisions[i])) +
                 "</span></button>",
             )
-            .join("") || "<p>此窗未检测到可疑区间。可切换导联或时间窗。</p>";
+            .join("") || "<p>当前片段没有标记。</p>";
         const e = events[selected];
         const group = e
           ? (focus && !focus.local && overlaps(e, focus) ? focus : inWindow.find(g => overlaps(e, g)))
@@ -835,25 +828,25 @@ export function openLab(
           : e
             ? "峰峰值 " +
               fmt(e.peak, 1) +
-              " μV · " +
+              " μV  " +
               (e.score === null
                 ? "半秒峰峰值阈值（>150 或 <0.1 μV）"
                 : (e.type === "疑似眼电" ? "低频起伏" : "高频能量") +
-                  " · 逻辑回归事件峰值分数 " +
+                  "  逻辑回归事件峰值分数 " +
                   fmt(e.score, 3) +
                   "（阈值 0.5）")
             : group ? "此时本路未命中，可切换到着色电极复核。" : "";
         if (!inject && e?.emg)
-          el("evidence").textContent += " · " + muscleText(e.emg) + "。展开证据查看 TCN。";
+          el("evidence").textContent += "  " + muscleText(e.emg) + "。";
         if (!inject && e?.ocular) {
           const o = e.ocular;
-          el("evidence").textContent += " · " + ocularText(o) +
-            (o.supported ? "。仍需排查慢波。" : "。眼电证据不足，暂不建议修复。");
+          el("evidence").textContent += "  " + ocularText(o) +
+            (o.supported ? "。" : "。眼电证据不足，暂不建议修复。");
         }
         if (!inject && e?.score === null)
-          el("evidence").textContent += " · " + e.windows + " 个质控窗。仅提示振幅，无法据此归因眼电或肌电。";
+          el("evidence").textContent += "  " + e.windows + " 个质控窗。";
         if (e && selective.guard?.conflict.subarray(Math.round(e.start*100), Math.round(e.end*100)).some(Boolean))
-          el("evidence").textContent += " · 与候选节律冲突，建议先查看移除分量。";
+          el("evidence").textContent += "  与候选节律冲突，建议先查看移除分量。";
         if (warning && !inject)
           el("evidence").textContent += " 本路肌电命中覆盖 " + fmt(100 * warning.muscleCoverage,1) +
             "%，同时筛查短时爆发和连续宽频活动。请核查持续高频来源。";
@@ -866,15 +859,19 @@ export function openLab(
           ? ""
           : "本窗人工修复移除分量 RMS " +
             fmt(Math.sqrt(removed / 800)) +
-            " μV。未审核处保留原样。重叠时保留优先。";
+            " μV。";
         if (!inject && e && e.score !== null) {
           const a = Math.round(e.start*100), b = Math.round(e.end*100);
           const delta = reviewed.slice(a,b).map((v,i)=>Math.abs(v-waves[0][a+i]));
-          const selectedNote = decisions[selected] == null ? "选择方法后点击「预览此段」。" :
+          const selectedNote = decisions[selected] == null ? "" :
             "选段最大改动 " + Math.max(0,...delta).toFixed(3) + " µV。";
           el("impact").textContent = selectedNote + " " + el("impact").textContent;
         }
-        if (useMix()) el("impact").textContent = "当前为 Mix 对照。切换 Real-T / Real-F 可复核历史方法，结果仅供预览。";
+        if (useMix()) el("impact").textContent = "";
+        el("undo").hidden = useMix() || inject;
+        el("impact").hidden = !el("impact").textContent;
+        el("evidence").parentElement.hidden = !el("evidence").textContent;
+        el("map").parentElement.hidden = el("map").hidden;
         el("undo").disabled = useMix() || !history.some(
           (a) => a.action === "审核" && !a.undone,
         );
@@ -916,13 +913,13 @@ export function openLab(
               (h) =>
                 "<p>" +
                 html(new Date(h.time).toLocaleString()) +
-                " · " +
+                "  " +
                 h.action +
-                " · " +
+                "  " +
                 h.type +
                 " " +
                 h.range +
-                " · " +
+                "  " +
                 choice(h.from) +
                 " → " +
                 choice(h.to) +
@@ -936,13 +933,13 @@ export function openLab(
           "本窗审核记录",
           '<p class="dialog-text">' +
             html(title) +
-            " · " +
+            "  " +
             lo +
             "–" +
             hi +
-            " Hz · " +
+            " Hz  " +
             engine +
-            " · " +
+            "  " +
             version +
             "<br>未审核区间保留原样。重叠时保留优先，其次按标记起点先后。修复为 100 Hz 窗口拼接，边缘 4 点余弦渐变，仍需复核。记录按窗口及参数保存在本次会话，切换文件前请导出。</p>" +
             log(),
@@ -968,11 +965,11 @@ export function openLab(
         try {
           const answer = await explainSummary(summary);
           if (key !== session || call !== answerId) return;
-          el("kind").textContent = "模型解读 · 请复核";
+          el("kind").textContent = "模型解读  请复核";
           el("reply").textContent = answer;
         } catch {
           if (key === session && call === answerId) {
-            el("kind").textContent = "API 不可用 · 本地规则";
+            el("kind").textContent = "API 不可用  本地规则";
             el("reply").textContent = tips[topic];
           }
         } finally {
@@ -1031,7 +1028,7 @@ export function openLab(
             detectorLabel: e.type,
             type: e.label,
             interval: stamp(e),
-            decision: e.score === null ? "仅提示" : choice(decisions[i]),
+            decision: e.score === null ? "振幅标记" : choice(decisions[i]),
           })),
           history,
           methods,
@@ -1066,28 +1063,28 @@ export function openLab(
         const data = report();
         file(
           "html",
-          '<!doctype html><meta charset="utf-8"><title>NeuroClean 研究报告</title><style>body{font:15px/1.7 sans-serif;color:#292946;max-width:960px;margin:40px auto;padding:10px;overflow-wrap:anywhere}h2{color:#514797}svg{max-width:100%}table{width:100%;border-collapse:collapse;font-size:12px}td,th{border:1px solid #dad8e5;padding:4px}tr,svg{break-inside:avoid}</style><h1>NeuroClean · 保真研究报告</h1><p>' +
+          '<!doctype html><meta charset="utf-8"><title>NeuroClean 研究报告</title><style>body{font:15px/1.7 sans-serif;color:#292946;max-width:960px;margin:40px auto;padding:10px;overflow-wrap:anywhere}h2{color:#514797}svg{max-width:100%}table{width:100%;border-collapse:collapse;font-size:12px}td,th{border:1px solid #dad8e5;padding:4px}tr,svg{break-inside:avoid}</style><h1>NeuroClean  保真研究报告</h1><p>' +
             html(record.name) +
-            " · " +
+            "  " +
             html(record.format) +
-            " · " +
+            "  " +
             fs +
-            " Hz · " +
+            " Hz  " +
             html(el("scale").textContent) +
-            " · 原始起点 " +
+            "  原始起点 " +
             fmt(record.origin, 4) +
-            " s · " +
-            inputLabel + (inject ? " · 正向眼电注入" : "") +
+            " s  " +
+            inputLabel + (inject ? "  正向眼电注入" : "") +
             "</p><h2>同步波形</h2><p>" +
             html(el("source").textContent) +
             "</p>" +
             el("traces").innerHTML +
-            "<h2>方法对照 · 相对" +
+            "<h2>方法对照  相对" +
             base +
             "的频带功率变化（dB）</h2>" +
             matrix(stats) +
-            (study ? "<h2>眨眼留出验证 · 整段记录</h2>" + blinkTable(study,html) : "") +
-            "<h2>候选峰频 · Hz</h2>" + peakTable(stats) + "<p>" + peakNote + "</p>" +
+            (study ? "<h2>眨眼留出验证  整段记录</h2>" + blinkTable(study,html) : "") +
+            "<h2>候选峰频  Hz</h2>" + peakTable(stats) + "<p>" + peakNote + "</p>" +
             '<div style="max-width:500px">' +
             scatter(stats) +
             "</div><p>" +
@@ -1103,33 +1100,33 @@ export function openLab(
                 (e) =>
                   "<p>" +
                   e.interval +
-                  " · " +
+                  "  " +
                   e.label +
-                  " · " +
+                  "  " +
                   fmt(e.peak, 1) +
-                  " μV · " +
+                  " μV  " +
                   (e.score == null ? "振幅质控" : "事件峰值分数 " + fmt(e.score, 3)) +
-                  " · " +
+                  "  " +
                   e.decision +
                   "</p>",
               )
               .join("") +
             log() +
-            "<h2>选择性去噪实验</h2><p>" + data.selective.method + " · 自训阈值 0.5 · " +
-            (data.selective.paper ? "论文 TCN 阈值 " + data.selective.paper.thresholdDb + " dB · " : "未开启论文对照 · ") + (data.selective.requireRegional ? "要求区域共同事件" : "单导联") +
-            " · " + document.getElementById("gate-duration").textContent + "</p>" +
+            "<h2>选择性去噪实验</h2><p>" + data.selective.method + "  自训阈值 0.5  " +
+            (data.selective.paper ? "论文 TCN 阈值 " + data.selective.paper.thresholdDb + " dB  " : "未开启论文对照  ") + (data.selective.requireRegional ? "要求区域共同事件" : "单导联") +
+            "  " + document.getElementById("gate-duration").textContent + "</p>" +
             document.getElementById("gate-traces").innerHTML +
             (data.selective.paper ? "<p>" + html(document.getElementById("gate-caution").textContent) + "</p>" : "") +
-            document.getElementById("gate-windows").innerHTML.replaceAll("</small>", "</small> · ") + document.getElementById("gate-metrics").innerHTML +
+            document.getElementById("gate-windows").innerHTML.replaceAll("</small>", "</small>  ") + document.getElementById("gate-metrics").innerHTML +
             "<p>" + document.getElementById("gate-sampling").textContent + document.getElementById("gate-note").textContent + "</p>" +
             document.getElementById("gate-panel").querySelector("details").innerHTML +
-            (selective.guard ? "<h2>节律保护 · " + html(document.getElementById("guard-title").textContent) +
+            (selective.guard ? "<h2>节律保护  " + html(document.getElementById("guard-title").textContent) +
               "</h2><p>" + html(document.getElementById("guard-summary").textContent) + "</p><p>" +
               html(document.getElementById("guard-warning").textContent) + "</p>" +
               document.getElementById("guard-content").innerHTML + "<style>.guard-key b:first-child{color:#c23d62}.guard-key b:nth-child(2){color:#b07019}.guard-key b:last-child{color:#13766c}details>*{display:block}</style>" : "") +
             "<h2>参数与局限</h2><p>" +
             notes +
-            " 未审核区间保留。重叠时保留优先，拼接采用 4 点余弦渐变，仍可能引入边缘效应。各行指标针对整窗算法输出，不代表人工拼接结果。频带变化不能直接证明神经损伤。</p><h2>参考文献</h2>" + referenceList(true),
+            " 表中指标按整窗输出计算。人工选段重叠时优先保留输入，交界处使用 4 点余弦渐变。</p><h2>参考文献</h2>" + referenceList(true),
           "text/html",
         );
       };

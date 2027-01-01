@@ -27,10 +27,10 @@ export const laneOf = (e) =>
       : e.type;
 export const labelOf = (e) =>
   ({
-    blink: "疑似眼电",
-    uncertain: "低频待查",
+    blink: "疑似眨眼",
+    uncertain: "低频待核对",
     muscle: "疑似肌电",
-    high: "高频待查",
+    high: "高频待核对",
     protect: "节律保护",
   })[laneOf(e)];
 
@@ -90,9 +90,9 @@ export function muscleText(m) {
       ? "不足 8 秒，基线不可用"
       : "高频 RMS " +
         fmt(m.level, 2) +
-        " µV · 本路背景 " +
+        " µV  本路背景 " +
         fmt(m.base, 1) +
-        " µV · 爆发阈值 " +
+        " µV  爆发阈值 " +
         fmt(m.threshold, 2) +
         " µV";
   return [
@@ -104,7 +104,7 @@ export function muscleText(m) {
     m.peak ? "稳定峰约 " + m.peak + " Hz，优先保留" : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join("  ");
 }
 
 // On demand only. NSR is contextual evidence, never a probability or a time mask.
@@ -120,11 +120,11 @@ export function muscleEstimate(x, fs, center) {
   )?.emg;
   return Number.isFinite(db)
     ? fmt(db, 1) +
-        " dB · " +
+        " dB  " +
         fmt(a / fs) +
         "–" +
         fmt((a + size) / fs) +
-        " s · 噪信比估计，非概率"
+        " s  噪信比估计，非概率"
     : "无法估计";
 }
 // Retain the original classifier output and time boundaries. Resolve coincident
@@ -233,13 +233,13 @@ export function ocularText(o) {
         fmt(o.front, 1) +
         " / " +
         fmt(o.back, 1) +
-        " µV · FDI " +
+        " µV  FDI " +
         fmt(o.fdi)) +
-    " · 额前命中 " +
+    "  额前命中 " +
     o.frontalHits +
     " 路" +
     (o.paired ? "，同向同步" : "，缺少成对同步") +
-    (o.refR == null ? " · 无有效 EOG" : " · EOG |r| " + fmt(o.refR))
+    (o.refR == null ? "  无有效 EOG" : "  EOG |r| " + fmt(o.refR))
   );
 }
 
@@ -287,7 +287,7 @@ export function showEvidence(root, record, ch, event, time) {
     });
     return (
       names[leads[values.indexOf(Math.max(...values))]] +
-      " 最高 · " +
+      " 最高  " +
       fmt(Math.max(...values), 1) +
       " µV RMS"
     );
@@ -326,7 +326,7 @@ export function showEvidence(root, record, ch, event, time) {
       .filter(Number.isFinite);
     rhythm = peaks.length
       ? fmt(median(peaks)) +
-        " Hz · " +
+        " Hz  " +
         peaks.length +
         "/" +
         alpha.length +
@@ -335,17 +335,17 @@ export function showEvidence(root, record, ch, event, time) {
   }
   const rows = [
     [
-      "眨眼 · Fp / AF",
+      "眨眼  Fp / AF",
       event?.ocular
         ? ocularText(event.ocular)
         : "选择低频或眼电候选查看空间证据",
     ],
-    ["水平眼动 · 左右极性", pairs.join("，") || "缺少 F7/F8 或 AF7/AF8 配对"],
-    ["咬牙线索 · 颞侧", high(/^(FT|T)[78]$/)],
-    ["额肌线索 · 额区边缘", high(/^(FP|AF|F)[1278]$/)],
-    ["心搏同步 · ECG", heart],
+    ["水平眼动  左右极性", pairs.join("，") || "缺少 F7/F8 或 AF7/AF8 配对"],
+    ["咬牙线索  颞侧", high(/^(FT|T)[78]$/)],
+    ["额肌线索  额区边缘", high(/^(FP|AF|F)[1278]$/)],
+    ["心搏同步  ECG", heart],
     [
-      "接触排查 · " + names[ch],
+      "接触排查  " + names[ch],
       ratio == null
         ? "缺少有效同行对照"
         : "峰峰值为同行相邻 " +
@@ -354,21 +354,21 @@ export function showEvidence(root, record, ch, event, time) {
           fmt(ratio) +
           " 倍",
     ],
-    ["Alpha · PO / O", rhythm],
+    ["Alpha  PO / O", rhythm],
   ];
   if (event?.emg) {
     const i = event.emg.i ?? ch;
     rows.unshift(
-      ["高频复核 · " + names[i], muscleText(event.emg)],
-      ["TCN 肌电 · " + names[i], muscleEstimate(channels[i], fs, center)],
+      ["高频复核  " + names[i], muscleText(event.emg)],
+      ["TCN 肌电  " + names[i], muscleEstimate(channels[i], fs, center)],
     );
   }
   root.replaceChildren();
   const note = document.createElement("p");
   note.textContent =
-    "原始输入 · 中心 " +
+    "原始输入  中心 " +
     fmt(center, 3) +
-    " s · 左右相关、25 Hz 以上残差和接触对照取前后各 0.5 s，心搏与 Alpha 取 8 s。仅供复核，不能确认来源或测量阻抗。";
+    " s  左右相关、25 Hz 以上残差和接触对照取前后各 0.5 s，心搏与 Alpha 取 8 s。";
   root.append(note);
   for (const [key, value] of rows) {
     const row = document.createElement("div"),

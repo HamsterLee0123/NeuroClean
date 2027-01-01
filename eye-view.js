@@ -102,14 +102,14 @@ export function eyePreview(record, ch, first, download) {
   };
   el("range").textContent =
     names[ch] +
-    " · " +
+    "  " +
     (first / fs).toFixed(3) +
     "–" +
     (first / fs + 8).toFixed(3) +
     " s";
   const count = (key) => bins.filter((b) => b.decision === key).length;
   el("summary").textContent =
-    "护栏结果 · 32 格中校正候选 " +
+    "护栏结果  32 格中校正候选 " +
     count("try") +
     " 格，回退 " +
     count("rollback") +
@@ -130,13 +130,13 @@ export function eyePreview(record, ch, first, download) {
     el("wave").innerHTML =
       `<svg role="img" aria-label="输入减候选波形" viewBox="0 0 800 84" preserveAspectRatio="none"><path d="M0 42H800" stroke="#d4d1e9"/><polyline fill="none" stroke="#6451b4" stroke-width="1.3" vector-effect="non-scaling-stroke" points="${points}"/></svg>`;
     el("amount").textContent =
-      "移除分量 · ±" +
+      "移除分量  ±" +
       scale.toFixed(3) +
-      " µV · RMS " +
+      " µV  RMS " +
       stats[key].rms.toFixed(3) +
-      " µV · " +
+      " µV  " +
       stats[key].changed +
-      " 个采样点改变 · ΔDelta " +
+      " 个采样点改变  ΔDelta " +
       (stats[key].deltaDb?.toFixed(2) ?? "—") +
       " dB";
   }
@@ -153,7 +153,7 @@ export function eyePreview(record, ch, first, download) {
       labels[b.decision] +
       (b.decision === "rollback" ? " (" + failed.join("、") + ")" : "");
     el("detail").textContent =
-      `${b.start.toFixed(3)}–${(b.start + 0.25).toFixed(3)} s · ${state} · 眼电 ${b.eog.toFixed(3)}（${ref(b.eyeRef)}） · 肌电 ${b.emg.toFixed(3)}（${ref(b.muscleRef)}）`;
+      `${b.start.toFixed(3)}–${(b.start + 0.25).toFixed(3)} s  ${state}  眼电 ${b.eog.toFixed(3)}（${ref(b.eyeRef)}）  肌电 ${b.emg.toFixed(3)}（${ref(b.muscleRef)}）`;
     Array.from(strip.children).forEach((btn, j) =>
       btn.setAttribute("aria-pressed", String(i === j)),
     );
@@ -161,7 +161,7 @@ export function eyePreview(record, ch, first, download) {
   bins.forEach((b, i) => {
     const btn = document.createElement("button");
     btn.dataset.reason = b.decision;
-    btn.title = b.start.toFixed(3) + " s · " + labels[b.decision];
+    btn.title = b.start.toFixed(3) + " s  " + labels[b.decision];
     btn.setAttribute("aria-label", btn.title);
     btn.onclick = () => select(i);
     strip.append(btn);

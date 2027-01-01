@@ -3,7 +3,7 @@ export const samples = [
     id: "rest",
     name: "静息态脑电",
     file: "resting_state_01.csv",
-    description: "闭眼静息 · 混合噪声",
+    description: "闭眼静息  混合噪声",
     fs: 256,
     seconds: 30,
     seed: 17,
@@ -13,7 +13,7 @@ export const samples = [
     target: "mains",
     name: "工频干扰样本",
     file: "line_noise_02.csv",
-    description: "50 Hz 工频 · α 节律",
+    description: "50 Hz 工频  α 节律",
     fs: 256,
     seconds: 20,
     seed: 72,
@@ -23,7 +23,7 @@ export const samples = [
     target: "muscle",
     name: "肌电干扰样本",
     file: "muscle_artifact_03.csv",
-    description: "间歇性肌电 · 宽带噪声",
+    description: "间歇性肌电  宽带噪声",
     fs: 250,
     seconds: 24,
     seed: 39,
@@ -53,7 +53,7 @@ export const samples = [
     target: "spike",
     name: "电极尖峰样本",
     file: "electrode_spikes.csv",
-    description: "短时电极跳变 · 正负尖峰",
+    description: "短时电极跳变  正负尖峰",
     fs: 256,
     seconds: 18,
     seed: 67,
@@ -358,7 +358,7 @@ export function calculateMetrics(data, clean) {
 // Counterfactual pair with identical slow cycles and a spindle-like burst.
 export function conflictDemo() {
   const d = demo("blink");
-  d.name = "慢波与眨眼 · 合成对照";
+  d.name = "慢波与眨眼  合成对照";
   d.sample = "conflict";
   for (let ch=0;ch<8;ch++) {
     for(let i=0;i<8*d.fs;i++) {

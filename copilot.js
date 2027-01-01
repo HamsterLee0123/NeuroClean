@@ -89,14 +89,14 @@ export function explanations({goal, qc:q, event:e, steps=[]}) {
     if (e.decision==="localQC") add("局部质检触发保护。先排查接触不良、平直和量程问题，不宜强行重建。","Local QC blocked correction. Check contact, flat traces and acquisition range before considering reconstruction.");
     if (e.decision==="mixed") add("不同来源的线索重叠，无法可靠分开，保留原波形供复核。","Overlapping artifact cues could not be separated reliably. Review the retained input.");
     if (["persistent","protectedPeak","unresolvedHigh","mixEyeOnly"].includes(e.decision)) add("该标记不满足自动校正条件。请检查稳定谱峰、肌电与设备噪声，避免误删高频脑活动。","This mark was ineligible for automatic correction. Review stable spectral peaks, muscle activity and equipment noise.");
-    if (e.attempts?.some(a=>a.failed.includes("morphology"))) add("至少一档未通过节律形态或时长检查。对照候选节律的位置和移除分量，不能据此认定真实神经事件丢失。","At least one strength failed the rhythm shape or duration check. Review candidate timing and the removed signal. Neural loss is not established.");
+    if (e.attempts?.some(a=>a.failed.includes("morphology"))) add("部分校正强度会改变节律形态或时长。请对照原始波形和差值。","At least one strength failed the rhythm shape or duration check. Review candidate timing and the removed signal. Neural loss is not established.");
     if (e.decision==="weak") add("TCN 估计未达到门槛或不可用。噪信比不是眼电发生概率。","The TCN estimate was unavailable or below threshold. NSR is not an artifact probability.");
     if (["mixEvidence","unsupported","mixBoundary"].includes(e.decision)) add("事件证据或边界不足。请对照额前同步和独立眼电，不能据此排除眨眼。","Evidence or boundaries were insufficient. Review frontal synchrony and independent EOG. A blink remains possible.");
     if (e.attempts?.some(a=>a.failed.includes("Delta"))) add("至少一档触发 Delta 保护。对照原始和扣除眼电投影后的变化，功率下降本身不能证明慢波损失。","At least one strength failed the Delta check. Compare raw and available EOG-adjusted changes. A decrease alone does not establish slow-wave loss.");
     if (e.decision==="rollback") add("没有试算档位通过全部检查。逐档查看失败项，不能将回退计为成功清洗。","No tested strength passed all checks. Inspect failures by strength. A rollback is not successful cleaning.");
-    if (e.decision==="apply") add("已写入局部修正。请检查移除分量与未参与筛选的参考，不能仅从相关性下降推断眼电已清除。","A local correction was written. Review the removed signal and a held-out reference. Lower correlation alone does not establish removal.");
+    if (e.decision==="apply") add("请用未参与筛选的参考通道检查校正后的眼电残留。","A local correction was written. Review the removed signal and a held-out reference. Lower correlation alone does not establish removal.");
   }
-  if (q.flaggedEEG || q.bad) add("先复核坏导联、局部异常和参考设置。质检警报不等于整路不可用。","Review bad channels, local anomalies and referencing. A QC flag need not invalidate a whole lead.");
+  if (q.flaggedEEG || q.bad) add("先复核坏导联、局部异常和参考设置。","Review bad channels, local anomalies and referencing. A QC flag need not invalidate a whole lead.");
   if (!q.fullRecordEOG) add("全段回归没有可用 EOG。分段可用性需另查，额区同步不能充当独立验证。","No EOG passed whole-record regression screening. Local usability may differ. Frontal synchrony is not independent validation.");
   if (q.eogExcluded.length) add("复核眼电排除原因。平直或削顶会破坏波形，冗余参考不能提供独立证据。","Review EOG exclusions. Flat or clipped traces lose waveform information. Redundant references do not provide independent evidence.");
   if (q.fsHz<125) add("原生采样率低于智能 Mix 的要求。插值不能替代原生验证。","Native sampling is below the Smart Mix requirement. Interpolation cannot establish native-rate validity.");
@@ -110,7 +110,7 @@ export function explanations({goal, qc:q, event:e, steps=[]}) {
     if (q.eeg>=2) add("ICA 可分离空间来源，也可能混合神经活动。结合拓扑、频谱和移除预览复核，勿仅按 EOG 相关删除。","ICA may separate spatial sources but can also mix neural activity. Inspect maps, spectra and removal previews before excluding components.");
     add("智能 Mix 仅对证据充分的疑似眼电试算，可能漏检。使用相同事件比较清洗前后和未修改区。","Smart Mix selectively tests suspected ocular events and can miss artifacts. Compare identical events and untouched regions.");
   }
-  add("代理指标不能证明神经信号完整保留。所有处理决定由研究者复核。","Proxy metrics cannot establish neural preservation. All processing decisions require investigator review.");
+  if (!lines.length) add("对照原始波形和差值，检查改动范围。","Compare the input and difference traces to check the extent of edits.");
   return lines;
 }
 
@@ -169,7 +169,7 @@ export function reportText(record, pipeline, output, q) {
   const intervals=[];
   pipeline.forEach(({log},i)=>{
     if (log?.ranges?.length) {
-      intervals.push("Step "+(i+1)+" · changed intervals in seconds [start, end), zero-based channel index");
+      intervals.push("Step "+(i+1)+"  changed intervals in seconds [start, end), zero-based channel index");
       for (const r of log.ranges) intervals.push(`ch ${r.ch}  [${r.first/fs}, ${r.end/fs})`);
     }
   });

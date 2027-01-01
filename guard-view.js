@@ -97,7 +97,7 @@ function plot(input, output, frames, candidates, local, decision, start) {
   }
   svg += '<text x="2" y="143">时间 (s)</text><text x="2" y="167">Hz</text>';
   color.forEach((c, i) => (svg += block(180 + i * 50, 511, 50, c)));
-  svg += `<text x="278" y="523" text-anchor="end">≤ −50 dB</text><text x="650" y="523">0 dB · 输入峰值 ${ceiling.toPrecision(3)} μV²/Hz</text></g></svg>`;
+  svg += `<text x="278" y="523" text-anchor="end">≤ −50 dB</text><text x="650" y="523">0 dB  输入峰值 ${ceiling.toPrecision(3)} μV²/Hz</text></g></svg>`;
   return { svg, maps };
 }
 
@@ -120,13 +120,13 @@ export function showGuard(
     evidence.length &&
     evidence.every((e) => !e.others.length && e.reference?.r == null);
   el("summary").textContent =
-    `冲突 ${fmt(conflict)} s · 待复核共 ${fmt(review)} s · 保护分支处理 ${fmt(seconds(guard.active))} s`;
+    `冲突 ${fmt(conflict)} s  待复核共 ${fmt(review)} s  保护分支处理 ${fmt(seconds(guard.active))} s`;
   el("warning").textContent =
     missing && !conflict
       ? "本路缺少同区命中与可用的对应生理参考。保护分支不会自动修改标记区间，请人工复核。"
       : conflict
         ? "伪迹与候选节律同时出现。保护分支保留重叠样本，请结合移除分量和参考导联复核。"
-        : "此窗未发现规则定义的节律冲突。证据不足的伪迹仍保留待复核，未命中不代表没有神经活动。";
+        : "当前片段未检测到节律冲突。";
   el("warning").classList.toggle("conflict", !!conflict);
   const evidenceTable = el("evidence");
   evidenceTable.innerHTML =
@@ -146,9 +146,9 @@ export function showGuard(
       e.reference ? e.reference.name + " " + fmt(e.reference.r) : "未提供",
       (applied ? "处理" : "保留") +
         (clash
-          ? " · 冲突复核"
+          ? "  冲突复核"
           : guard.review.subarray(a, b).some(Boolean)
-            ? " · 证据不足"
+            ? "  证据不足"
             : ""),
     ])
       row.insertCell().textContent = v;
@@ -164,7 +164,7 @@ export function showGuard(
           fmt(start + e.a / 100) +
           "–" +
           fmt(start + e.b / 100) +
-          " s · " +
+          " s  " +
           fmt(e.hz) +
           " Hz",
       )
@@ -179,7 +179,7 @@ export function showGuard(
     last = selector.value;
   selector.replaceChildren(
     ...Object.entries(choices).map(
-      ([k, [name]]) => new Option(name + " · " + method, k),
+      ([k, [name]]) => new Option(name + "  " + method, k),
     ),
   );
   selector.value = choices[last] ? last : "guard";
@@ -213,7 +213,7 @@ export function showGuard(
     el("changes").innerHTML =
       "<table><thead><tr><th>指标</th><th>输入</th><th>" +
       title +
-      " · " +
+      "  " +
       method +
       "</th><th>差值</th></tr></thead><tbody>" +
       changes
@@ -231,7 +231,7 @@ export function showGuard(
       after: next,
       afterCandidates: after,
     };
-    el("title").textContent = "时频对照 · " + title + " · " + method;
+    el("title").textContent = "时频对照  " + title + "  " + method;
   }
   selector.onchange = draw;
   draw();

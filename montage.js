@@ -34,7 +34,7 @@ function sensorButton(lead, channel, select) {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = lead.name;
-  b.title = lead.name + " · " + lead.area + " · " + lead.status;
+  b.title = lead.name + "  " + lead.area + "  " + lead.status;
   if (lead.score != null) {
     if (lead.lane) b.dataset.type = lead.lane;
     b.style.background =
@@ -76,12 +76,12 @@ function browse(leads, event, channel, select) {
   const hits = leads.filter((l) => l.score != null).length;
   dialog.dataset.type = event ? laneOf(event) : "";
   dialog.querySelector(".electrode-summary").textContent = event
-    ? `${labelOf(event)} · ${event.peak.toFixed(3)} s · 初筛命中 ${hits}/${leads.length} 路 EEG`
-    : `${leads.length} 路 EEG · 当前无共同事件`;
+    ? `${labelOf(event)}  ${event.peak.toFixed(3)} s  初筛命中 ${hits}/${leads.length} 路 EEG`
+    : `${leads.length} 路 EEG  当前无共同事件`;
   dialog.querySelector(".placement").textContent =
     `按名称示意 ${placed} 路` +
-    (placed < leads.length ? ` · ${leads.length - placed} 路仅列出` : "") +
-    (event ? " · 深浅为单路事件最高分，非概率" : "");
+    (placed < leads.length ? `  ${leads.length - placed} 路仅列出` : "") +
+    (event ? "  颜色越深，得分越高" : "");
   head.hidden = !placed;
   const choose = (i) => {
     dialog.close();
@@ -100,11 +100,11 @@ function browse(leads, event, channel, select) {
     b.type = "button";
     b.setAttribute("aria-pressed", lead.index === channel);
     b.onclick = () => choose(lead.index);
-    b.title = lead.name + " · " + lead.status;
+    b.title = lead.name + "  " + lead.status;
     const name = document.createElement("strong");
     name.textContent = lead.name;
     const area = document.createElement("span");
-    area.textContent = lead.area + (lead.xy ? "" : " · 无定位");
+    area.textContent = lead.area + (lead.xy ? "" : "  无定位");
     const score = document.createElement("span");
     score.textContent =
       lead.score == null ? (event ? "未命中" : "—") : lead.score.toFixed(3);
@@ -129,7 +129,7 @@ function browse(leads, event, channel, select) {
       if (matches) visible++;
     });
     dialog.querySelector(".electrode-count").textContent = visible
-      ? visible + " 路 · 点击切换波形"
+      ? visible + " 路  点击切换波形"
       : "没有匹配导联，请调整筛选";
     list.scrollTop = 0;
   }
@@ -183,7 +183,7 @@ export function showMontage(
     const score = hit?.confidence;
     const status =
       score != null
-        ? labelOf(hit) + " · 最高分 " + score.toFixed(3)
+        ? labelOf(hit) + "  最高分 " + score.toFixed(3)
         : event
           ? "未命中"
           : "无共同事件";
@@ -218,7 +218,7 @@ export function showMontage(
   info.className = "sensor-info";
   const title = document.createElement("strong");
   title.textContent = event
-    ? (event.emg ? "高频初筛 " : event.area + " · 命中 ") + hits.size + "/" + leads.length + " 路 EEG"
+    ? (event.emg ? "高频初筛 " : event.area + "  命中 ") + hits.size + "/" + leads.length + " 路 EEG"
     : leads.length + " 路 EEG";
   const names = document.createElement("div");
   names.className = "sensor-names";
@@ -234,8 +234,8 @@ export function showMontage(
   const caption = document.createElement("small");
   caption.textContent = event
     ? event.peak.toFixed(3) +
-      " s · " +
-      (dense ? "显示初筛高分导联" : "深浅为单路事件最高分，非概率")
+      " s  " +
+      (dense ? "高分通道" : "颜色越深，得分越高")
     : "按名称或区域查找";
   info.append(title, names, caption, expand);
   root.append(info);

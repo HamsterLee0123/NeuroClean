@@ -1,11 +1,8 @@
 // Evidence is fixed at fit time. Only the source traces and removal preview move.
 export const caution = `
-  <strong>即使 EOG 高度相关，成分仍可能包含脑活动。请结合空间投影、频谱和待移除波形判断。</strong>
-  <details class="ic-help"><summary>读图与参考通道 · ICLabel 仅本机脚本可用</summary>
-    <p>头皮图朝上为额侧，红正蓝负，颜色按当前成分最大绝对权重归一化。只画已定位电极，不插值。成分的正负方向任意。</p>
-    <p>Welch 功率谱按成分自身尺度显示。留意低频眼动、宽频肌电和窄带节律，单个谱峰不能判定来源。r 为首路对应参考的带通相关（EOG 1–10 Hz，ECG 8–16 Hz，上限为采样率的 45%）。缺失或平直时不评分。</p>
-    <p>解释方差为单独扣除该投影后，有效 EEG 总方差下降的比例。可能为负，不能直接相加，也不代表去噪质量。</p>
-    <p>浏览器未运行 ICLabel。本机 MNE 脚本可选安装 mne-icalabel 和 onnxruntime。模型训练使用全脑平均参考、1–100 Hz 和扩展 Infomax，需要可靠的电极坐标。当前为 FastICA，分类可能失准。请勿跨拟合套用编号。</p>
+  <p class="ic-tip">高相关成分也可能混入脑信号，勾选前请对照头皮图、功率谱和下方移除预览。</p>
+  <details class="ic-help"><summary>图谱说明</summary>
+    <p>头皮图上方为额前，红正蓝负；r 为与首路 EOG 或 ECG 参考通道的相关系数。如需 ICLabel 自动分类，可使用 Python 本机脚本。</p>
   </details>`;
 
 function charts({names, xy, mixing, psd, df}, k) {
@@ -18,7 +15,7 @@ function charts({names, xy, mixing, psd, df}, k) {
     (36 + 276*i/Math.max(1,db.length-1)).toFixed(1) + "," + (99 - 90*(v-lo)/(hi-lo)).toFixed(1));
   const panel = document.createElement("div");
   panel.className = "ic-charts";
-  panel.innerHTML = `<div>头皮投影 · ${count}/${names.length}
+  panel.innerHTML = `<div>头皮投影  ${count}/${names.length}
     ${count ? `<svg viewBox="-6 -6 112 112" role="img" aria-label="头皮投影，额侧朝上">
       <circle cx="50" cy="50" r="46" fill="white" stroke="#9691a5"/>
       <path d="M43 5L50 -3L57 5" fill="none" stroke="#9691a5"/>
@@ -26,7 +23,7 @@ function charts({names, xy, mixing, psd, df}, k) {
         fill="${w[i] < 0 ? "#2258b3" : "#c53451"}" fill-opacity="${Math.abs(w[i])/max}"
         stroke="#696479" stroke-width=".4"><title></title></circle>` : "").join("")}
     </svg>蓝 −　红 +` : "<p>未匹配电极坐标</p>"}</div>
-    <div>Welch PSD · dB/Hz
+    <div>功率谱 PSD (dB/Hz)
       <svg viewBox="0 0 328 122" role="img" aria-label="功率谱密度">
         <path d="M36 9V99H312" fill="none" stroke="#aba7bb"/>
         <polyline fill="none" stroke="#6552a8" stroke-width="1.5" points="${points.join(" ")}"/>
@@ -37,7 +34,7 @@ function charts({names, xy, mixing, psd, df}, k) {
   const titles = panel.querySelectorAll("title");
   let j = 0;
   xy.forEach((pos,i) => {
-    if (pos) titles[j++].textContent = names[i] + " · " + (w[i]/max).toFixed(3);
+    if (pos) titles[j++].textContent = names[i] + "  " + (w[i]/max).toFixed(3);
   });
   return panel;
 }
@@ -54,10 +51,10 @@ export function componentRows(container, evidence) {
     const details = row.querySelector("details");
     const r = kind => {
       const value = scores[kind]?.[i], name = refs[kind];
-      if (value == null) return "不可用";
-      return (name.toLowerCase() === kind ? "" : name + " ") + "r " + value.toFixed(3);
+      if (value == null) return "无";
+      return (name.toLowerCase() === kind ? "" : name + " ") + "r=" + value.toFixed(2);
     };
-    details.firstChild.textContent = `解释方差 ${(100*v).toFixed(1)}% · EOG ${r("eog")} · ECG ${r("ecg")} · 查看图谱`;
+    details.firstChild.textContent = `方差 ${(100*v).toFixed(1)}% · EOG ${r("eog")} · ECG ${r("ecg")} · 查看图谱`;
     details.ontoggle = () => {
       if (details.open && details.children.length === 1) details.append(charts(evidence, i));
     };
@@ -72,11 +69,11 @@ export function wave(lines) {
 }
 
 export function removalPreview(raw, sources, weights, ids) {
-  if (!ids.length) return "勾选成分后可预览待移除波形。";
+  if (!ids.length) return "勾选成分后，这里会显示移除前后的波形预览。";
   const removed = Float64Array.from(raw, (_, t) =>
     ids.reduce((v, k) => v + weights[k] * sources[k][t], 0));
   const after = Float64Array.from(raw, (v,t) => v - removed[t]);
   const peak = removed.reduce((m,v) => Math.max(m, Math.abs(v)), 0);
-  return "紫色移除前 · 红色移除后（同一标尺）" + wave([raw, after]) +
-    "待移除投影 · IC " + ids.join("、") + " · 独立标尺 ±" + peak.toPrecision(3) + " μV" + wave([removed]);
+  return "紫线：移除前 · 红线：移除后（同标尺）" + wave([raw, after]) +
+    "将被移除的成分投影（IC " + ids.join("、") + "，±" + peak.toPrecision(3) + " μV）" + wave([removed]);
 }

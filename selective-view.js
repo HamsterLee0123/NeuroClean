@@ -56,7 +56,7 @@ function comparison(input, full, self, external, start, name, inject) {
   return (
     svg +
     `<text x="5" y="${height + 17}">时间 (s)</text></svg>
-    <small>${name} · 各行共用标尺 ${Number(center.toFixed(3))} ± ${Number(radius.toFixed(3))} μV。色带为实际处理区间，灰色虚线为输入。</small>`
+    <small>${name}  各行共用标尺 ${Number(center.toFixed(3))} ± ${Number(radius.toFixed(3))} μV。色带为实际处理区间，灰色虚线为输入。</small>`
   );
 }
 
@@ -83,8 +83,13 @@ export function setupSelective({
   const common = evidence.filter(e=>e.others.length);
   const frames = inject ? [] : stft(input);
   const candidates = inject ? [] : rhythms(input, frames);
-  document.getElementById("guard-panel").hidden = inject;
-  document.querySelector('[data-jump="guard-panel"]').hidden = inject;
+  const guardTab = document.querySelector('[data-lab-tab="guard-panel"]');
+  if (guardTab) {
+    guardTab.hidden = inject;
+    if (inject && guardTab.getAttribute("aria-selected") === "true") {
+      document.querySelector('[data-lab-tab="review-section"]')?.click();
+    }
+  }
   const paper = el("paper");
   let estimates;
   const baseline = diagnostics(input, input, truth);
@@ -143,13 +148,13 @@ export function setupSelective({
     result.active = self.active;
     result.paper = external;
     result.report = {
-      model: "NC-Real-1 · real-detector.js",
-      reconstruction: "NC-Real-1 · real.js",
+      model: "NC-Real-1  real-detector.js",
+      reconstruction: "NC-Real-1  real.js",
       localThreshold: 0.5,
       localEvents: local,
       paper: external
         ? {
-            model: "Shaikh et al. (2026) · best_tcn_run9.keras",
+            model: "Shaikh et al. (2026)  best_tcn_run9.keras",
             thresholdDb: threshold,
             modelRate: 125,
             sourceRate,
@@ -186,7 +191,7 @@ export function setupSelective({
       fmt(seconds, 2) +
       " s" +
       (external
-        ? " · 论文 " + fmt(result.report.paper.seconds, 2) + " s"
+        ? "  论文 " + fmt(result.report.paper.seconds, 2) + " s"
         : "") +
       " / 8 s";
     el("windows").innerHTML = Array.from({ length: 4 }, (_, j) => {
@@ -199,9 +204,9 @@ export function setupSelective({
       const applied = external && duration(external.active, j * 200, 200);
       const status = (s) => (s ? "处理 " + fmt(s, 2) + " s" : "保留");
       return `<div class="${count || applied ? "selected" : ""}"><b>${fmt(from, 2)}–${fmt(to, 2)} s</b>
-       <small>自训 · ${labels.join("、") || "未标记"}</small>
+       <small>自训  ${labels.join("、") || "未标记"}</small>
        <b class="decision">${status(count)}</b>
-       ${external ? `<small>论文 · ${n ? "眼电 " + fmt(n.eog) + " / 肌电 " + fmt(n.emg) + " dB" : "平直，未估计"}</small><b class="decision">${status(applied)}</b>` : ""}</div>`;
+       ${external ? `<small>论文  ${n ? "眼电 " + fmt(n.eog) + " / 肌电 " + fmt(n.emg) + " dB" : "平直，未估计"}</small><b class="decision">${status(applied)}</b>` : ""}</div>`;
     }).join("");
     const rows = [
       ["输入", baseline],
@@ -230,7 +235,7 @@ export function setupSelective({
         : "") +
       (truth
         ? "RRMSE 相对" + base + "计算。"
-        : "没有独立参考，改动较小不代表更准确。") +
+        : "") +
       " 门控结果仅供对照，CSV 单列保存，原始数据与人工审核不变。";
   }
   paper.onchange =

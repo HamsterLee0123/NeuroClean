@@ -86,9 +86,9 @@ export function setupResearch(download) {
   );
 
   table("coverage", ["旧留出组", "有改动的窗", "通过 / 试算子段", "改动采样值"], [
-    ["BLINK · 眨眼", "9 / 47", "10 / 27", "383 / 188,000"],
-    ["BREAD · 咬牙", "7 / 20", "18 / 39", "4,827 / 1,310,720"],
-    ["BREAD · 静息", "0 / 20", "未试算", "0 / 1,310,720"],
+    ["BLINK  眨眼", "9 / 47", "10 / 27", "383 / 188,000"],
+    ["BREAD  咬牙", "7 / 20", "18 / 39", "4,827 / 1,310,720"],
+    ["BREAD  静息", "0 / 20", "未试算", "0 / 1,310,720"],
   ]);
   table("controls", ["已知参考", "原始", "带通", "CNN-T", "CNN-F", "TCN 门控 F"], [
     ["无添加", "0", "0.397", "0.024", "0.025", "0"],
@@ -118,7 +118,7 @@ export function setupResearch(download) {
       (title, i) =>
         "<div><strong>" +
         title +
-        " · Macro-F1</strong>" +
+        "  Macro-F1</strong>" +
         groups
           .map(([name, fixed, trained]) => {
             const v = (i && trained ? trained : fixed).macroF1;
@@ -145,7 +145,7 @@ export function setupResearch(download) {
     ["方法", "准确率", "Macro-F1", "Cohen κ", "N3 召回率"],
     groups.flatMap(([name, ...scores]) =>
       scores.map((v, i) => [
-        name + (scores.length === 1 ? "" : i ? " · 重训" : " · 固定"),
+        name + (scores.length === 1 ? "" : i ? "  重训" : "  固定"),
         fmt(v.accuracy),
         fmt(v.macroF1),
         fmt(v.kappa),
@@ -156,7 +156,7 @@ export function setupResearch(download) {
   const [base, stress] = sleepAudit.N3;
   table(
     "guard-table",
-    ["N3 · CNN-F", "无注入 Delta ΔP", "模拟眼电 RRMSE"],
+    ["N3  CNN-F", "无注入 Delta ΔP", "模拟眼电 RRMSE"],
     ["输入", "全窗", "本路门控", "加参考支持", "再加节律保护"].map(
       (name, i) => [name, fmt(base.deltaDb[i]), fmt(stress.means[i])],
     ),

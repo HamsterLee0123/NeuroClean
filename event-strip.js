@@ -39,7 +39,7 @@ export function drawOverview(root, events, duration, select) {
           const hit = hits[at(e.clientX)];
           bar.title =
             hit.area +
-            " · " +
+            "  " +
             hit.start.toFixed(3) +
             "–" +
             hit.end.toFixed(3) +

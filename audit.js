@@ -48,12 +48,12 @@ export function explain(group, e, record) {
   const type = labelOf(e);
   const lines = [
     type +
-      "候选 · " +
+      "候选  " +
       fmt(e.start, 3) +
       "–" +
       fmt(e.end, 3) +
-      " s · " +
-      (e.outcome ? outcomes[e.outcome] + " · " : "") + labels[e.reason],
+      " s  " +
+      (e.outcome ? outcomes[e.outcome] + "  " : "") + labels[e.reason],
   ];
   lines.push(
     "同区相关中位数 " + fmt(e.spatial) + "，筛选参考相关 " + fmt(e.reference?.r),
@@ -82,7 +82,7 @@ export function explain(group, e, record) {
   if (e.ocular?.supported===false) lines.push("眼电空间或参考证据不足，FDI " + fmt(e.ocular.fdi));
   if (e.evidence)
     lines.push(
-      "证据分级 · " +
+      "证据分级  " +
         {
           supported: "联合支持",
           uncertain: "单独报警，未确认",
@@ -103,25 +103,25 @@ export function explain(group, e, record) {
         : a.strength === e.strength ? "采用此档" : "通过，未选用";
       lines.push(
         a.strength +
-          "% · " +
+          "%  " +
           metric +
           "降幅 " +
           (a.reduction == null ? "无法估计" : fmt(100 * a.reduction) + "%") +
-          (a.projection ? " · 眼电投影 RMS " + a.projection.map(v => fmt(v,3)).join(" → ") + " μV" : "") +
-          (a.reference ? " · 筛选参考 r " + a.reference.map(v => fmt(v)).join(" → ") : "") +
-          (a.eogAdjusted ? " · 同区最大相关变化（原始 / 扣除眼电投影） " +
+          (a.projection ? "  眼电投影 RMS " + a.projection.map(v => fmt(v,3)).join(" → ") + " μV" : "") +
+          (a.reference ? "  筛选参考 r " + a.reference.map(v => fmt(v)).join(" → ") : "") +
+          (a.eogAdjusted ? "  同区最大相关变化（原始 / 扣除眼电投影） " +
             fmt(a.rawPeerShift) + " / " + fmt(a.maxPeerShift) : "") +
-          (a.backgroundDeltaDb == null ? "" : " · Delta 变化（原始 / 扣除眼电投影） " +
+          (a.backgroundDeltaDb == null ? "" : "  Delta 变化（原始 / 扣除眼电投影） " +
             fmt(a.db.Delta) + " / " + fmt(a.backgroundDeltaDb) + " dB") +
-          (a.rhythms?.checked ? " · 节律候选保留 " + a.rhythms.retained + "/" + a.rhythms.checked : "") +
-          (a.local ? " · 1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
+          (a.rhythms?.checked ? "  节律候选保留 " + a.rhythms.retained + "/" + a.rhythms.checked : "") +
+          (a.local ? "  1 秒窗最大变化 " + Object.entries(a.local).map(([k,v]) =>
             (k === "lowGamma" ? "30–45 Hz" : k) + " " + fmt(Math.abs(v.min)>v.max ? v.min : v.max) + " dB"
           ).join("、") : "") +
-          (a.highChange == null ? "" : " · 高频包络变化 " + fmt(a.highChange * 100) + "%") +
+          (a.highChange == null ? "" : "  高频包络变化 " + fmt(a.highChange * 100) + "%") +
           (a.nsrAfter == null
             ? ""
-            : " · 试算后 NSR " + fmt(a.nsrAfter) + " dB") +
-          " · " +
+            : "  试算后 NSR " + fmt(a.nsrAfter) + " dB") +
+          "  " +
           outcome,
       );
     }
@@ -131,7 +131,7 @@ export function explain(group, e, record) {
       "候选组功率变化（dB） " +
         Object.entries(db)
           .map(([k, v]) => k + " " + fmt(v))
-          .join(" · "),
+          .join("  "),
     );
     if (w?.after)
       lines.push(
@@ -156,17 +156,15 @@ export function explain(group, e, record) {
 
 export function inspectAudit(log, record, channel, time, dialog, locate) {
   dialog(
-    "清洗决策记录",
+    "决策日志",
     `<div class="audit-body">
-    <p>选择导联和当前片段内的时间，查询处理依据。数值来自本次计算。— 表示无数据。</p>
-    <details id="audit-funnel" hidden><summary>处理覆盖与拦截原因</summary><p></p><p></p><p></p></details>
-    <form id="audit-form"><label>导联 <select id="audit-lead"></select></label>
+    <details id="audit-funnel" hidden><summary>本次处理的覆盖与拦截统计</summary><p></p><p></p><p></p></details>
+    <form id="audit-form"><label>通道 <select id="audit-lead"></select></label>
     <label>时间（秒） <input type="number" required min="0" step="any" id="audit-time"></label>
-    <button class="text-btn">查询原因</button></form>
+    <button class="outline-btn">查询该时刻</button></form>
     <div id="audit-answer" role="status"></div>
-    <label>决策片段 <select id="audit-filter"><option value="">全部</option></select></label>
-    <div id="audit-list"></div><button id="audit-more" class="text-btn">继续查看</button>
-    <p>点击片段定位波形。相邻子段可能属于同一事件。${log.policy.selection ? "比较四档，在通过检查的档位中选择剩余眼电投影最低者。投影是筛选指标。" : "按强度从低到高试算，首个通过即停止。"}1% 降幅等阈值均为探索性设置。局部指标也包含神经活动。独立参考只看干净真值误差或未参与决策的 EOG／EMG 相关性，筛选参考不计入。即使参考指标改善，仍可能残留污染或损失脑信号。完整记录见 JSON 报告。</p>
+    <label>按决策筛选 <select id="audit-filter"><option value="">全部片段</option></select></label>
+    <div id="audit-list"></div><button id="audit-more" class="text-btn">加载更多</button>
     </div>`,
   );
   if (log.funnel) {
@@ -177,7 +175,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
     headline.textContent = eeg + " 路 EEG，跳过 " + skipped + " 路，无局部标记 " + noMarks +
       " 路。试算 " + trials + " 个导联子段，实际改动占全部 EEG 采样值 " + (100*changedFraction).toPrecision(3) + "%。";
     if (log.policy?.fidelity)
-      headline.textContent += "授权事件外改动采样点 " + log.outsideMaskChanged + "。事件边界不代表真实污染边界。";
+      headline.textContent += "授权事件外改动采样点 " + log.outsideMaskChanged + "。";
     const totals = (counts, dict) => Object.entries(counts).sort((a,b)=>b[1]-a[1])
       .map(([k,v]) => (dict[k] || k) + " × " + v).join("，");
     stages.textContent = "各子段最终决定　" + (totals(decisions, labels) || "无候选");
@@ -227,18 +225,18 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         "。"
       : "";
     $("audit-answer").textContent = skip
-      ? "仅标记，未清洗。" + skip.flags.join("、")
-      : (changed ? "此采样点已修改。" : "此采样点保留输入。") +
+      ? "本通道仅标记未清洗：" + skip.flags.join("、")
+      : (changed ? "该时刻已修改。" : "该时刻保持原样。") +
         (hits.join(" ｜ ") ||
           (scores && Math.max(scores.eog, scores.emg) >= log.policy.nsrDb
-            ? "只有 TCN 窗口报警，局部依据不足，标记为不确定并保留。"
-            : "没有进入复核的局部标记。不能据此排除伪迹。")) +
+            ? "仅 TCN 窗报警但局部依据不足，保持原样。"
+            : "该时刻未检出需要处理的伪迹。")) +
         detail;
     const q = record.qc[ch];
     if (q.localQC && log.policy.localPolicy) {
       const risk = qualityAt(q, sample / record.fs, (sample + 1) / record.fs);
       $("audit-answer").textContent += " 全段均值 " + fmt(q.mean) + " μV，峰峰值 " +
-        fmt(q.max - q.min) + " μV。本点质检 · " + (qcLabels[risk] || "未触发局部振幅或平直提示") + "。";
+        fmt(q.max - q.min) + " μV。本点质检  " + (qcLabels[risk] || "未触发局部振幅或平直提示") + "。";
     }
   }
   $("audit-form").onsubmit = (ev) => {
@@ -253,7 +251,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
   if (log.skipped.length) {
     const skip = document.createElement("details"),
       head = document.createElement("summary");
-    head.textContent = "仅标记的导联 · " + log.skipped.length + " 路";
+    head.textContent = "仅标记的导联  " + log.skipped.length + " 路";
     skip.append(
       head,
       log.skipped
@@ -268,11 +266,11 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
   const counts = log.funnel?.outcomes;
   if (counts) {
     for (const [key, title] of Object.entries(outcomes))
-      if (counts[key]) filter.add(new Option(title + " · " + counts[key], key));
+      if (counts[key]) filter.add(new Option(title + "  " + counts[key], key));
   }
   for (const k of Object.keys(labels)) {
     const count = all.filter((x) => x.e.reason === k).length;
-    if (count) filter.add(new Option(labels[k] + " · " + count, k));
+    if (count) filter.add(new Option(labels[k] + "  " + count, k));
   }
   if (log.affected) filter.value = "apply";
   let rows, shown;
@@ -282,17 +280,17 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
       b.className = "audit-item";
       b.textContent =
         record.names[g.ch] +
-        " · " +
+        "  " +
         fmt(e.start, 3) +
         "–" +
         fmt(e.end, 3) +
-        " s · " +
+        " s  " +
         labelOf(e) +
-        " · " +
+        "  " +
         (e.outcome && e.outcome !== "unchanged" ? outcomes[e.outcome] :
-          (e.outcome ? "未修改 · " : "") + (e.reason === "localQC" ? e.quality : labels[e.reason])) +
-        (e.strength ? " · " + e.strength + "%" : "") +
-        (e.modification ? " · " + e.modification.weights + " · 改动 " + e.modification.samples + " 点" : "");
+          (e.outcome ? "未修改  " : "") + (e.reason === "localQC" ? e.quality : labels[e.reason])) +
+        (e.strength ? "  " + e.strength + "%" : "") +
+        (e.modification ? "  " + e.modification.weights + "  改动 " + e.modification.samples + " 点" : "");
       b.onclick = () => {
         $("modal").close();
         locate(g.ch, e);

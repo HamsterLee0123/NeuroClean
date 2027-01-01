@@ -4,6 +4,7 @@ export const limits = {
   bytes: 256 * 1024 ** 2,
   channels: 256,
   values: 32000000,
+  wholeRecordingValues: 64000000,
   samples: 4000000,
   events: 100000,
 };
@@ -50,7 +51,7 @@ export function unitName(text) {
     }[s] || ""
   );
 }
-export function validSize(count, n, fs) {
+export function validSize(count, n, fs, whole = false) {
   if (!Number.isInteger(count) || count < 1 || count > limits.channels)
     throw Error("支持 1–256 个同步通道。");
   if (!Number.isFinite(fs) || fs < 32 || fs > 2048)
@@ -59,9 +60,9 @@ export function validSize(count, n, fs) {
     );
   if (!Number.isSafeInteger(n) || n < fs * 0.5 - 1e-6)
     throw Error("连续记录须至少 0.5 秒。");
-  if (n > limits.samples || n * count > limits.values)
+  if (n > limits.samples || n * count > (whole ? limits.wholeRecordingValues : limits.values))
     throw Error(
-      "超出浏览器处理容量。请分段，每通道最多 400 万点，总计最多 3200 万个采样值。",
+      whole ? "整条记录超过容量，请选择单个片段。" : "超出浏览器处理容量。请分段，每通道最多 400 万点，总计最多 3200 万个采样值。",
     );
 }
 // Round internal boundaries to whole seconds for integer sampling rates.
@@ -73,8 +74,8 @@ export function segmentBoundary({ total, count }, i, fs) {
     ? Math.round(sample / fs) * fs
     : Math.round(sample);
 }
-export function allocate(count, n, fs) {
-  validSize(count, n, fs);
+export function allocate(count, n, fs, whole = false) {
+  validSize(count, n, fs, whole);
   return Array.from({ length: count }, () => new Float32Array(n));
 }
 export function addEvent(events, onset, label, source, duration = 0) {
@@ -226,13 +227,13 @@ export function eegQuality(x, fs, rail, railBlocks, original) {
   const q = quality(x, fs, rail, railBlocks, original);
   q.highSdStartsSec = highVarianceWindows(x, fs);
   if (q.highSdStartsSec.length)
-    q.flags.push("标准差 >50 μV · " + q.highSdStartsSec.length + " 窗");
+    q.flags.push("标准差 >50 μV  " + q.highSdStartsSec.length + " 窗");
   return q;
 }
 export function inspect(d, options = {}) {
   const { names, channels, fs } = d;
   const n = channels[0]?.length;
-  validSize(names.length, n, fs);
+  validSize(names.length, n, fs, !!d.wholeRecording);
   if (channels.length !== names.length || channels.some((x) => x.length !== n))
     throw Error("各通道长度不同，请先对齐采样。");
   if (
@@ -306,7 +307,7 @@ export function inspect(d, options = {}) {
       q.lines = [];
       return q;
     } catch (e) {
-      throw Error(names[i] + " · " + e.message);
+      throw Error(names[i] + "  " + e.message);
     }
   });
   events.sort((a, b) => a.onset - b.onset);
@@ -332,6 +333,7 @@ export function inspect(d, options = {}) {
     blockers,
     origin: d.origin ?? 0,
     segment: d.segment,
+    wholeRecording: d.wholeRecording,
     requiresUnit: missingUnits.length > 0 || !!options.unit,
     manualRate: d.manualRate,
     timeSelectable: d.timeSelectable,

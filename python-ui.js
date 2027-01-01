@@ -28,11 +28,11 @@ function showConditions(info, download) {
     const row = rows.insertRow();
     for (const value of [label, total, duplicates, total - duplicates - kept, kept])
       row.insertCell().textContent = value;
-    const option = new Option(label + " · 有效 " + kept + "/" + total, label);
+    const option = new Option(label + "  有效 " + kept + "/" + total, label);
     option.disabled = !kept;
     menu.add(option);
   }
-  menu.add(new Option("等长 1 秒 · 非 ERP",""));
+  menu.add(new Option("等长 1 秒  非 ERP",""));
   menu.value = info.default;
   menu.onchange();
   el("trial-log").textContent = markers ? "导出条件与原始标记" : "导出条件统计";
@@ -43,12 +43,12 @@ function showConditions(info, download) {
 }
 
 function showEpochs({ times, wave, power, freqs, n, total, event, lead, morlet }, download) {
-  el("summary").textContent = lead + (event ? " · ERP · " + event : " · 等长段平均") + " · 有效 " + n + "/" + total + " 段";
+  el("summary").textContent = lead + (event ? "  ERP  " + event : "  等长段平均") + "  有效 " + n + "/" + total + " 段";
   el("wave").replaceChildren(trace(wave));
   const canvas = el("map"), ctx = canvas.getContext("2d");
   el("tf-plot").hidden = !power.length;
-  el("tf-summary").textContent = "Morlet · " + morlet.cycles + " 周期 · 有效 " + morlet.kept +
-    "/" + n + " 段 · 每侧额外取 " + morlet.padding_s.toFixed(3) + " s";
+  el("tf-summary").textContent = "Morlet  " + morlet.cycles + " 周期  有效 " + morlet.kept +
+    "/" + n + " 段  每侧额外取 " + morlet.padding_s.toFixed(3) + " s";
   let note = morlet.frequencies_hz.length
     ? "边界或 BAD 标注导致上下文不足，仅导出平均波形。"
     : "采样率过低，仅导出平均波形。";
@@ -70,7 +70,7 @@ function showEpochs({ times, wave, power, freqs, n, total, event, lead, morlet }
       max.toPrecision(3) + " µV²。小波功率未做基线归一化。";
   }
   el("range").textContent = "横轴 " + times[0].toFixed(3) + " 至 " + times.at(-1).toFixed(3) +
-    " s · 波形 ±" + peak(wave).toPrecision(3) + " µV · " + note;
+    " s  波形 ±" + peak(wave).toPrecision(3) + " µV  " + note;
   el("csv").onclick = () => {
     const rows = [["time_s",event ? "ERP_uV" : "mean_uV",...freqs.map(f => f+"Hz_uV2")],
       ...times.map((t,i) => [t,wave[i],...power.map(row => row[i])])];
@@ -87,11 +87,11 @@ function selected() {
 function render(data, fs) {
   const { before, after, start, steps, ics, bad } = data;
   const scale = Math.max(peak(before), peak(after));
-  el("steps").textContent = (bad ? "此路已标记为坏道 · " : "") + (steps.join(" → ") || "保留输入，尚未应用处理");
+  el("steps").textContent = (bad ? "此路已标记为坏道  " : "") + (steps.join(" → ") || "保留输入，尚未应用处理");
   el("before").replaceChildren(trace(before, scale));
   el("after").replaceChildren(trace(after, scale, "#bc436a"));
   el("scale").textContent = start.toFixed(2) + "–" + (start+before.length/fs).toFixed(2) +
-    " s · 共用纵轴 ±" + scale.toPrecision(3) + " µV";
+    " s  共用纵轴 ±" + scale.toPrecision(3) + " µV";
   el("review").hidden = !ics;
   if (!ics) {
     el("ics").onchange = null;
@@ -109,7 +109,7 @@ function render(data, fs) {
     el("removal").innerHTML = bad ? "坏道不参与 ICA，请选择有效导联预览。" :
       removalPreview(after, ics, data.weights, ids);
     if (!bad && ids.length)
-      el("removal").prepend(el("lead").value + " · " + start.toFixed(2) + " s 起 · ");
+      el("removal").prepend(el("lead").value + "  " + start.toFixed(2) + " s 起  ");
     el("exclude").textContent = ids.length === ics.length ? "请至少保留一个成分" :
       ids.length ? "确认从整段移除 IC " + ids.join("、") : "移除勾选的成分";
   };
@@ -126,9 +126,9 @@ function preproc(prefix = "") {
 }
 
 function describe(profile) {
-  if (!profile) return "未绑定通道配置。未识别的脑电名称将按辅助通道保留，建议先核对。";
-  return profile.length+" 路 · 坏道 "+(profile.filter(r=>r.bad).map(r=>r.name).join("、") || "无")+
-    " · 参考候选 "+profile.filter(r=>r.ref).length+" 路";
+  if (!profile) return "未识别的通道会归为辅助通道。";
+  return profile.length+" 路  坏道 "+(profile.filter(r=>r.bad).map(r=>r.name).join("、") || "无")+
+    "  参考候选 "+profile.filter(r=>r.ref).length+" 路";
 }
 
 function setupScript(url, download, getRecord, getInfo) {
@@ -149,7 +149,7 @@ function setupScript(url, download, getRecord, getInfo) {
   settings.disabled = false;
   settings.querySelector("h3").textContent = "预处理参数";
   settings.querySelector("button").remove();
-  settings.querySelector("p").textContent = "高通和低通均可留空。填写时使用双向四阶 Butterworth 滤波。坏道保留在文件中。";
+  settings.querySelector("p").textContent = "留空可跳过滤波。";
   for (const field of settings.querySelectorAll("[id]"))
     field.id = field.id.replace("py-", "py-local-");
   el("options").append(settings);
@@ -207,7 +207,12 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     el("web").hidden = local;
     el("native").setAttribute("aria-pressed", String(local));
     el("browser").setAttribute("aria-pressed", String(!local));
-    if (!local && !worker) start();
+    const desc = el("mode-desc");
+    if (desc) {
+      desc.textContent = local
+        ? "处理大文件或正式实验流程，建议下载 Python 脚本在自己电脑运行 MNE。"
+        : "不想在本机装 Python 环境时，可以直接在浏览器里快速试跑 MNE。";
+    }
   }
   el("native").onclick = el("fallback").onclick = () => mode(true);
   el("browser").onclick = () => mode(false);
@@ -254,8 +259,8 @@ export function setupPython(getRecord, download, createWorker, url, review) {
       el("start").max = Math.max(0, info.duration - 1/info.fs);
       el("lead").replaceChildren(...info.names.map(n => new Option(n,n)));
       showConditions(info, download);
-      el("info").textContent = name + " · " + info.fs + " Hz · " + info.names.length + "/" +
-        info.channels + " 路 EEG · " + info.duration.toFixed(2) + " s · " + info.annotations + " 个标记" + (info.profile ? " · "+describe(info.profile) : "");
+      el("info").textContent = name + "  " + info.fs + " Hz  " + info.names.length + "/" +
+        info.channels + " 路 EEG  " + info.duration.toFixed(2) + " s  " + info.annotations + " 个标记" + (info.profile ? "  "+describe(info.profile) : "");
       return run("preview");
     }
     if (action === "save") download(new Blob([result.file]), "neuroclean_raw.fif");
@@ -265,9 +270,10 @@ export function setupPython(getRecord, download, createWorker, url, review) {
       render(result, info.fs);
     }
     el("tools").disabled = false;
-    status("MNE-Python " + version + " · 本地就绪");
+    status("MNE-Python " + version + "  本地就绪");
   }
   function start() {
+    el("start").hidden = true;
     worker?.terminate();
     el("retry").hidden = el("fallback").hidden = true;
     el("empty").hidden = false;
@@ -284,10 +290,10 @@ export function setupPython(getRecord, download, createWorker, url, review) {
   function refresh() {
     el("profile-ai").hidden = !getRecord().channelProfile;
     const input = getRecord();
-    const stage = input.drift ? " · 已应用 "+input.drift.label : input.beforeECG ? " · 已校正心电" : "";
-    el("source").textContent = input.name + stage + " · 仅复制输入信号和标记，替换 Python 会话中的记录。";
+    const stage = input.drift ? "  已应用 "+input.drift.label : input.beforeECG ? "  已校正心电" : "";
+    el("source").textContent = input.name + stage + "  仅复制输入信号和标记，替换 Python 会话中的记录。";
   }
-  el("retry").onclick = start;
+  el("start").onclick = el("retry").onclick = start;
   let native;
   el("profile-pick").onclick = () => { native = true; el("files").click(); };
   el("import").onclick = () => { native = false; el("files").click(); };
@@ -329,7 +335,7 @@ export function setupPython(getRecord, download, createWorker, url, review) {
     el("result").hidden = true;
     el("protocol").textContent = (el("event").value
       ? "标记前 0.2 秒至后 0.8 秒，基线为事件前至 0 秒。"
-      : "无重叠 1 秒段，无基线校正。分段平均不代表事件诱发反应。") +
+      : "无重叠 1 秒段，无基线校正。") +
       "Morlet 单独使用 6 周期小波，时间分辨率随频率降低而下降。仅纳入两侧各约 1.2 秒上下文完整且未被 BAD 标注排除的段。";
   };
   el("epochs").onclick = () => run("epochs", {event: el("event").value});

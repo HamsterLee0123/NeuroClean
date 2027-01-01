@@ -280,13 +280,14 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
   const capacity = Math.min(limits.samples, Math.floor(limits.values / size));
   // Leave memory for the previous segment, the worker copy and clean output.
   const count = total > capacity ? Math.ceil(total / (capacity / 2)) : 1;
-  if (!Number.isInteger(part) || part < 1 || part > count)
+  const whole = part === "all";
+  if (!whole && (!Number.isInteger(part) || part < 1 || part > count))
     throw Error("所选片段超出记录范围。");
-  const segment = count > 1 ? { number: part, count, total } : undefined;
+  const segment = !whole && count > 1 ? { number: part, count, total } : undefined;
   const start = segment ? segmentBoundary(segment, part - 1, fs) : 0;
   const end = segment ? segmentBoundary(segment, part, fs) : total;
   const n = end - start;
-  const channels = allocate(size, n, fs);
+  const channels = allocate(size, n, fs, whole);
   const names = [],
     units = [],
     gains = [],
@@ -402,6 +403,7 @@ export async function readBrainVision(file, files, { part = 1 } = {}) {
     pairingWarning,
     format: "BrainVision",
     origin: start / fs,
+    wholeRecording: whole && count > 1 ? { total, count } : undefined,
     segment,
   };
 }

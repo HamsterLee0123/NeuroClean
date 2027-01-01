@@ -2,7 +2,7 @@ import { localized } from "./i18n.js";
 import { correctDrift, driftOptions } from "./drift.js";
 import { suggestions, signalHint, setType, profileReady, restoreProfile, confirmProfile } from "./channel-review.js";
 import { electrodeLayout } from "./detector.js";
-import { compatibility, kinds, segmentBoundary } from "./quality.js";
+import { kinds, limits, segmentBoundary } from "./quality.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (x) => Number(x.toFixed(4)).toString();
@@ -57,40 +57,66 @@ export function showInspector({
   python = false,
 }) {
   const editing = !current;
+  const importing = editing && !python;
+  let hadPending = false;
   let profile = current?.channelProfile, pendingOnly = false;
   let result = current,
     controller,
     tab = "channels",
     page = 0;
   const size = 6;
-  const title = editing ? "导入 EEG 数据" : "数据检查";
+  const title = editing ? "导入脑电文件" : "通道质检";
   dialog(
     title,
     '<form id="upload-form" class="dialog-form inspect-form">' +
       (editing
         ? '<div class="file-picker" id="file-drop">' +
           icon("upload") +
-          '<span id="picked-name">选择或拖入文件</span><small>配套文件请一起选择 · BrainVision 大文件可分段读取，其他格式上限 256 MiB</small><input id="picked-file" type="file" multiple accept=".csv,.tsv,.txt,.edf,.bdf,.vhdr,.eeg,.vmrk,.set,.fdt,.mat,.fif,.xdf,.cnt" aria-label="选择 EEG 文件"></div>' +
-          '<div id="file-help"><h3>支持的连续记录</h3><div class="format-list"><span>文本与 OpenBCI<b>CSV · TSV · TXT</b></span><span>生理信号<b>EDF / BDF（含 +）</b></span><span>BrainVision<b>VHDR + EEG + VMRK</b></span><span>EEGLAB 与 MATLAB<b>SET + 可选 FDT · MAT</b></span><span>MNE 与 Lab Streaming Layer<b>FIF · XDF</b></span><span>Neuroscan<b>CNT</b></span></div><p class="dialog-text">选择后自动检查通道、单位、时间轴与信号质量。所有检查均在此设备完成。</p></div>' +
+          '<span id="picked-name">拖入或选择脑电文件</span><small>BrainVision 请同时选择 .vhdr、.vmrk 和 .eeg</small><input id="picked-file" type="file" multiple accept=".csv,.tsv,.txt,.edf,.bdf,.vhdr,.eeg,.vmrk,.set,.fdt,.mat,.fif,.xdf,.cnt" aria-label="选择脑电文件"></div>' +
+          '<div id="file-help"><p class="dialog-text">支持 BrainVision、EDF/BDF、CSV/TSV、EEGLAB (.set/.fdt)、MAT、FIF、XDF、CNT。</p></div>' +
           '<div class="read-options" id="read-options" hidden><label id="rate-wrap">采样率 (Hz)<input id="fs" type="number" min="32" max="2048" step="any" placeholder="如 256"></label>' +
-          '<label id="unit-wrap">未标注电压单位<select id="input-unit"><option value="">请选择单位</option><option>μV</option><option>mV</option><option>V</option></select></label>' +
-          '<label id="time-wrap">时间列单位<select id="time-unit"><option value="">按列名识别</option><option value="s">秒</option><option value="ms">毫秒</option></select></label></div>'
+          '<label id="unit-wrap">电压单位<select id="input-unit"><option value="">请选择</option><option>μV</option><option>mV</option><option>V</option></select></label>' +
+          '<label id="time-wrap">时间列单位<select id="time-unit"><option value="">自动</option><option value="s">秒</option><option value="ms">毫秒</option></select></label></div>'
         : "") +
-      '<div class="cap-layout"><label>电极布局<select id="cap-standard"><option value="auto">按通道名自动识别</option><option value="10-20">国际 10–20</option><option value="10-10">国际 10–10</option><option value="10-5">国际 10–5 · 仅匹配 10–10 子集</option><option value="other">其他布局 · 仅按通道查看</option></select></label><small id="cap-info"></small></div>' +
       '<div id="segment-panel" hidden></div>' +
-      (editing && !python ? '<div id="drift-import" class="cap-layout" hidden><label>检测前基线校正<select id="import-drift"></select></label><small>逐路处理本段有效 EEG。高通和去趋势可能改变慢波与 ERP。保留输入后也可在工作台设置。</small></div>' : "") +
       '<p id="import-error" class="dialog-error" role="alert"></p><div id="read-status" role="status"></div><div id="inspection"></div>' +
+      '<details class="inspect-advanced"' + (editing && !python ? "" : " hidden") + ' id="inspect-advanced"><summary>高级设置</summary>' +
+      '<div class="cap-layout"><label>电极布局<select id="cap-standard"><option value="auto">按通道名识别</option><option value="10-20">10-20</option><option value="10-10">10-10</option><option value="10-5">10-5</option><option value="other">其他</option></select></label><small id="cap-info"></small></div>' +
+      (editing && !python ? '<div id="drift-import" class="cap-layout" hidden><label>基线校正<select id="import-drift"></select></label></div>' : "") +
+      '<section id="cardiac-check" hidden><strong>心电校正</strong>' +
+      '<select id="ecg-before" aria-label="心电校正"><option value="">保持原始 EEG</option></select>' +
+      '<span id="cardiac-evidence"></span><span id="cardiac-note"></span>' +
+      '<span id="cardiac-risk">线性回归可能削弱心搏相关脑活动，研究该类信号时请保持原样。</span></section></details>' +
       '<div class="inspect-actions">' +
       (editing
-        ? '<button type="button" class="text-btn" id="template">下载示例 CSV</button><button type="button" class="outline-btn" id="try-inspect">试用检查</button><button type="submit" class="primary-btn" id="confirm-import" disabled>确认导入</button>'
-        : '<button type="button" class="outline-btn" id="report-csv">导出事件 TSV</button><button type="button" class="primary-btn" id="report-json">下载检查报告</button>') +
+        ? '<button type="button" class="text-btn" id="template">下载示例 CSV</button><button type="button" class="outline-btn" id="try-inspect">试用检查</button><button type="submit" class="primary-btn" id="confirm-import" disabled>载入工作台</button>'
+        : '<button type="button" class="outline-btn" id="report-csv">导出实验标记 TSV</button><button type="button" class="primary-btn" id="report-json">下载质检报告 JSON</button>') +
       "</div></form>",
   );
   const modal = $("modal"),
     form = $("upload-form");
+  if (importing) {
+    form.classList.add("record-import");
+    $("file-help").insertAdjacentHTML("afterend", `
+      <div id="import-meta" hidden></div>
+      <div class="import-fields"></div>
+
+      <div id="import-blockers" role="alert" hidden></div>`);
+    form.querySelector(".import-fields").append($("read-options"), $("segment-panel"));
+    $("inspection").insertAdjacentHTML("beforebegin",
+      '<details id="import-review" hidden><summary>通道与实验标记<span id="pending-badge"></span></summary></details>');
+    $("import-review").append($("inspection"));
+    const advanced = $("inspect-advanced");
+    const settings = document.createElement("section");
+    settings.id = "import-settings";
+    settings.hidden = true;
+    settings.append(...advanced.querySelectorAll(".cap-layout,#cardiac-check"));
+    advanced.replaceWith(settings);
+    $("cap-info").hidden = true;
+  }
   const cap = $("cap-standard");
   if (python) {
-    $("modal-title").textContent="确认 MNE 通道 · "+files.find(f=>/\.vhdr$/i.test(f.name))?.name;
+    $("modal-title").textContent="确认 MNE 通道  "+files.find(f=>/\.vhdr$/i.test(f.name))?.name;
     $("file-drop").hidden = $("template").hidden = true;
     $("confirm-import").textContent = "确认通道配置";
   }
@@ -114,35 +140,51 @@ export function showInspector({
   );
   function showSegments(d) {
     const panel = $("segment-panel");
-    const seg = d.segment;
+    const seg = d.segment ?? d.wholeRecording;
     panel.hidden = !seg;
     if (!seg) return;
     const time = (i) => fmt(segmentBoundary(seg, i, d.fs) / d.fs);
-    const label = (i) => `第 ${i} 段 · ${time(i - 1)}–${time(i)} s`;
+    const label = (i) => `第 ${i} 段  ${time(i - 1)}–${time(i)} s`;
     panel.innerHTML =
-      `<strong>原记录 ${time(seg.count)} s · 共 ${seg.count} 段</strong>` +
+      `<strong>原记录 ${time(seg.count)} s  共 ${seg.count} 段</strong>` +
       (editing
         ? '<select id="segment-picker" aria-label="选择片段"></select>'
-        : "<span>" + label(seg.number) + "</span>") +
+        : "<span>" + (seg.number ? label(seg.number) : "全部") + "</span>") +
       "<small>保留全部通道和原采样率。仅处理和导出当前段，事件时间从本段起点算起。</small>";
     if (!editing) return;
+    if (importing) {
+      panel.querySelector("strong").textContent = "导入片段";
+      panel.querySelector("small").remove();
+    }
     const picker = $("segment-picker");
+    if (importing) {
+      const all = new Option("全部", "all", false, !seg.number);
+      if (seg.total > limits.samples || seg.total * d.names.length > limits.wholeRecordingValues) {
+        all.text = "全部（超出容量）";
+        all.disabled = true;
+      }
+      picker.add(all);
+    }
     for (let i = 1; i <= seg.count; i++)
       picker.add(new Option(label(i), i, false, i === seg.number));
     picker.onchange = () => {
-      part = Number(picker.value);
+      part = picker.value === "all" ? "all" : Number(picker.value);
       page = 0;
       scan();
     };
   }
   function showCardiac(d) {
     const box = $("cardiac-check");
-    if (python || !d.cardiacChecks) return;
+    if (!box || python) return;
+    if (!d.cardiacChecks?.length) { box.hidden = true; return; }
     box.hidden = false;
     const active = d.cardiac;
     const valid = d.cardiacChecks.some(c => !c.reason);
     const choice = $("ecg-before");
-    choice.hidden = !editing || !valid;
+    choice.replaceChildren(new Option("保持原始 EEG", ""));
+    choice.hidden = !editing || (!valid && !importing);
+    choice.disabled = !valid;
+    $("cardiac-evidence").hidden = importing && !active;
     for (const c of d.cardiacChecks) {
       if (!c.reason) choice.add(new Option("用 " + c.name + " 校正 EEG", c.name));
     }
@@ -152,15 +194,47 @@ export function showInspector({
       scan();
     };
     $("cardiac-evidence").textContent = d.cardiacChecks.map(c =>
-      c.name + " · " + (c.reason ?? (c.beats + " 个候选心搏，约 " + c.bpm + " 次/分"))
+      c.name + "：" + (c.reason ?? (c.beats + " 次心搏，约 " + c.bpm + " 次/分"))
     ).join(" ｜ ");
     $("cardiac-note").textContent = active
       ? active.changed
-        ? "已用 " + active.name + " 校正 " + active.changed + "/" + active.leads.length + " 路 EEG。下表显示校正后数据，心电参考保留。"
-        : "未发现前后半段均稳定的串扰，全部导联保持原样。"
-      : valid ? "保留原始 EEG。仅在确认是同步心电电压时选择校正。"
-        : "心电筛查未通过，保留全部通道。";
-    $("cardiac-risk").hidden = !valid;
+        ? "已用 " + active.name + " 校正 " + active.changed + "/" + active.leads.length + " 路 EEG。"
+        : "未检测到稳定的前后半段串扰，通道保持原样。"
+      : valid ? "默认保持原始 EEG，确认是同步心电电压时再启用。"
+        : "未通过心电筛查，保持原样。";
+    $("cardiac-risk").hidden = !valid || (importing && !active);
+    if (importing && !active) $("cardiac-note").textContent = "";
+  }
+  function renderImport(d, pending) {
+    const duration = d.segment ? segmentBoundary(d.segment, d.segment.count, d.fs) : d.channels[0].length;
+    const seconds = Math.floor(duration / d.fs);
+    const length = seconds >= 60 ? Math.floor(seconds / 60) + " 分 " + seconds % 60 + " 秒" : fmt(duration / d.fs) + " 秒";
+    const info = [d.format, fmt(d.fs) + " Hz", d.names.length + " 通道", length];
+    if (d.segment || d.wholeRecording) info.push((d.segment ?? d.wholeRecording).count + " 段");
+    $("import-meta").replaceChildren(...info.map(text => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      return span;
+    }));
+    $("import-meta").hidden = $("import-review").hidden = false;
+    $("import-settings").hidden = false;
+    $("pending-badge").textContent = pending ? pending + " 个通道待确认" : "";
+    if (pending && !hadPending) {
+      $("import-review").open = true;
+      pendingOnly = true;
+      tab = "channels";
+      page = 0;
+    }
+    if (hadPending && !pending) $("import-review").open = false;
+    hadPending = pending > 0;
+    const unitMissing = d.requiresUnit && !$("input-unit").value;
+    const errors = d.blockers.filter(message => !unitMissing || !message.includes("电压单位"));
+    if (!pending && !profileReady(profile)) errors.push("请保留至少一个可用的 EEG 通道。");
+    $("import-blockers").hidden = !errors.length;
+    $("import-blockers").textContent = errors.join(" ");
+    $("input-unit").classList.toggle("required-unit", unitMissing);
+    $("confirm-import").textContent = d.segment ? "导入第 " + d.segment.number + " 段"
+      : d.wholeRecording ? "导入全部" : "导入工作台";
   }
   function render() {
     const d = result,
@@ -170,7 +244,7 @@ export function showInspector({
     const types = profile?.map(r => r.bad ? "BAD" : r.type) ?? d.types;
     const mapped = electrodeLayout({...d,types}).filter(Boolean).length;
     $("cap-info").textContent = mapped + "/" + types.filter(t => t === "EEG").length +
-      " 路 EEG 参与分区。未匹配通道仍保留，不改参考。";
+      (importing ? " 个 EEG 通道已定位" : " 路 EEG 参与分区。未匹配通道仍保留，不改参考。");
     const lines = [...new Set(d.qc.flatMap((q) => q.lines))];
     const summary = pending ? pending+" 路类型待确认" : d.blockers.length
       ? "待确认"
@@ -181,7 +255,7 @@ export function showInspector({
     const counts = [...kinds,"BAD"]
       .map((k) => [k === "BAD" ? "坏道" : k, types.filter((t) => t === k).length])
       .filter(([, count]) => count);
-    $("inspection").innerHTML =
+    $("inspection").innerHTML = (importing ? "" :
       '<div class="qc-header"><strong>' +
       html(d.format) +
       '</strong><span translate="no" title="' +
@@ -205,37 +279,28 @@ export function showInspector({
       "</div>" +
       '<div class="qc-types">' +
       counts.map(([k, c]) => "<span>" + k + " × " + c + "</span>").join("") +
-      "<small>仅 EEG 参与去噪</small></div>" +
-      '<section id="cardiac-check" hidden><strong>导入前心电校正</strong>' +
-      '<select id="ecg-before" aria-label="导入前心电校正"><option value="">保留原始 EEG</option></select>' +
-      '<span id="cardiac-evidence"></span><span id="cardiac-note"></span>' +
-      '<span id="cardiac-risk">线性回归可能削弱心搏相关脑活动。研究此类信号时请保留原始 EEG。</span></section>' +
+      "<small>仅 EEG 参与清洗</small></div>" +
       (d.blockers.length
         ? '<p class="dialog-error">' + d.blockers.map(html).join(" ") + "</p>"
         : "") +
       (lines.length
-        ? '<p class="qc-warn">疑似 ' +
+        ? '<p class="qc-warn">检测到 ' +
           lines.join(" / ") +
-          " Hz 工频干扰，可在频谱中复核。</p>"
+          " Hz 工频干扰。</p>"
         : "") +
+      "") +
       '<div class="qc-switch"><button type="button" data-table="channels" aria-pressed="' +
       (tab === "channels") +
       '">通道质量</button><button type="button" data-table="events" aria-pressed="' +
       (tab === "events") +
-      '">事件标记 · ' +
+      '">实验标记  ' +
       d.events.length +
-      '</button></div><div id="qc-table"></div>' +
-      '<div class="model-fit"><strong>模型适配</strong><span>' +
-      html(compatibility({...d,types}).join(" · ")) +
-      "</span></div>" +
-      '<details class="qc-details"><summary>单位与检查说明</summary><p>' +
-      html(d.notes.join(" ")) +
-      " 载入前请核对通道类型。电压统一为 μV，保留原采样率和参考方式。波形中的橙色虚线代表事件起点。呼吸、触发码与辅助通道不参与去噪。借鉴 PyLossless [2]，每 2 秒检查一次窗内标准差（>50 μV），末尾不足一窗略过。JSON 保留超限窗口相对起点。全段振幅仅作提示，保留全部导联。智能清洗另按约半秒窗口检查平直、极值平台与峰峰值，核对结果见报告 localQC。" +
-      (n < d.fs
-        ? "不足 1 秒，未检查工频。"
-        : "工频检查最多抽取 16 个 1 秒窗口。") +
-      "</p></details>";
+      '</button></div><div id="qc-table"></div>';
+    if (importing) {
+      renderImport(d, pending);
+    }
     showCardiac(d);
+
     for (const b of form.querySelectorAll("[data-table]"))
       b.onclick = () => {
         tab = b.dataset.table;
@@ -248,12 +313,11 @@ export function showInspector({
     const total = signals ? indices.length : d.events.length;
     if (signals && profile) {
       $("qc-table").insertAdjacentHTML("beforebegin", `<div class="channel-review">
-        <strong>通道确认 · ${pending ? pending+" 路待确认" : "类型已齐"} · 坏道 ${profile.filter(r=>r.bad).length} · 参考候选 ${profile.filter(r=>r.ref).length}</strong>
+        <strong ${importing ? "hidden" : ""}>${pending ? pending+" 路类型待确认" : "通道类型已齐"}，坏道 ${profile.filter(r=>r.bad).length}${python ? "，参考候选 "+profile.filter(r=>r.ref).length : ""}</strong>
         ${editing && pending ? `<label><input type="checkbox" id="only-pending" ${pendingOnly?"checked":""}>仅待确认</label>
-        <select id="batch-type" aria-label="批量设置全部待确认通道"><option value="">全部待确认设为…</option>${kinds.map(t=>'<option value="'+t+'">'+kindLabel(t)+"</option>").join("")}</select>` : ""}
+        <select id="batch-type" aria-label="批量设置全部待确认通道"><option value="">批量设置类型</option>${kinds.map(t=>'<option value="'+t+'">'+kindLabel(t)+"</option>").join("")}</select>` : ""}
         ${editing?'<button id="read-profile" class="text-btn" type="button">载入模板</button><input type="file" id="profile-file" accept=".json" hidden>':""}
         <button id="save-profile" class="text-btn" type="button" ${profileReady(profile)?"":"disabled"}>保存模板</button>
-        <small>按接线核对，点击名称预览。信号提示取前 20 秒，仅供参考。坏道保留原值，不参与处理。参考勾选仅供 MNE 选择平均参考时使用。${python && d.segment?"这里只检查所选段，MNE 读取整份文件。":""}</small>
         <div id="channel-trace" hidden></div></div>`);
       $("save-profile").onclick = () => download(new Blob([JSON.stringify(profile.map(({name,type,bad,ref})=>({name,type,bad,ref})),null,2)],{type:"application/json"}),"NeuroClean-channels.json");
       if (editing) {
@@ -280,6 +344,7 @@ export function showInspector({
       }
     }
     page = Math.max(0, Math.min(page, Math.ceil(total / size) - 1));
+    const compact = importing && signals && pendingOnly;
     const start = page * size;
     const jump = (v, index) =>
       editing
@@ -296,6 +361,13 @@ export function showInspector({
         const q = d.qc[i],
           kind = profile?.[i].type ?? d.types[i];
         const row = profile?.[i];
+        if (compact) {
+          rows += `<tr><td><button type="button" class="text-btn" data-trace="${i}">${html(row.name)}</button></td>
+            <td><select data-role="${i}" aria-label="${html(row.name)} 通道类型">
+            <option value="" disabled selected>选择类型</option>
+            ${kinds.map(k=>`<option value="${k}">${kindLabel(k)}</option>`).join("")}</select></td></tr>`;
+          continue;
+        }
         const flags = [...q.flags, ...q.lines.map((f) => f + " Hz")];
         if (kind === "EEG" && q.localQC) {
           const amp = flags.indexOf("振幅偏大");
@@ -347,8 +419,9 @@ export function showInspector({
           '</td><td class="' +
           (needsReview ? "qc-alert" : "") +
           '">' +
-          (flags.join(" · ") ||
-            (kind !== "EEG" ? "保留" : unit === "μV" ? "未见异常" : "待确认")) +
+          (importing && flags.length > 1
+            ? `<details class="flag-details"><summary>${flags.length} 项</summary>${flags.map(f=>`<div>${html(f)}</div>`).join("")}</details>`
+            : html(flags.join("  ") || (kind !== "EEG" ? "保留" : unit === "μV" ? "未见异常" : "待确认"))) +
           "</td></tr>";
       } else {
         const ev = d.events[i];
@@ -366,11 +439,12 @@ export function showInspector({
           "</td><td>" + (ev.sourceSamples ?? "—") + "</td></tr>";
       }
     }
-    $("qc-table").classList.toggle("signal-table", signals);
+    $("qc-table").classList.toggle("signal-table", signals && !compact);
+    $("qc-table").classList.toggle("pending-table", compact);
     $("qc-table").innerHTML = total
       ? '<div class="qc-scroll"><table><thead><tr>' +
         (signals
-          ? ["通道", "类型", "单位", "峰峰值", "提示"]
+          ? compact ? ["通道", "类型"] : ["通道", "类型", "单位", "峰峰值", "提示"]
           : ["段内起点", "描述", "段内时长", "来源", "触发码", "原始采样点 (从 0)", "原始长度 (点)"]
         )
           .map((h) => "<th>" + h + "</th>")
@@ -432,7 +506,7 @@ export function showInspector({
         const lo=Math.min(...x), hi=Math.max(...x);
         const box=$("channel-trace");
         box.hidden=false;
-        box.textContent=d.names[i]+" · 前 "+fmt(x.length/d.fs)+" s · "+fmt(lo)+" 至 "+fmt(hi)+" "+d.units[i];
+        box.textContent=d.names[i]+"  前 "+fmt(x.length/d.fs)+" s  "+fmt(lo)+" 至 "+fmt(hi)+" "+d.units[i];
         const canvas=document.createElement("canvas");
         canvas.width=840; canvas.height=76;
         const ctx=canvas.getContext("2d");
@@ -464,16 +538,28 @@ export function showInspector({
     result = null;
     $("cap-info").textContent = "";
     $("file-help").hidden = input;
+    if (importing) {
+      $("template").hidden = input;
+      $("confirm-import").hidden = !input;
+
+      $("import-blockers").hidden = true;
+
+      $("confirm-import").textContent = "导入工作台";
+      $("import-review").inert = true;
+    }
     $("try-inspect").hidden = input || python;
+    if (importing && input && document.activeElement === $("picked-file")) $("picked-file").blur();
     $("file-drop").classList.toggle("compact", input);
     if (input) {
       const names = document.createElement("span");
       names.translate = false;
-      names.textContent = files.map(f => f.name).join(" + ");
-      $("picked-name").replaceChildren(names, " · 重新选择");
+      const primary = files.find(f => /\.(vhdr|set)$/i.test(f.name)) ?? files[0];
+      names.textContent = primary.name;
+      names.title = files.map(f => f.name).join("\n");
+      $("picked-name").replaceChildren(names, "  重新选择");
     } else $("picked-name").textContent = "选择或拖入文件";
     $("confirm-import").disabled = true;
-    $("inspection").innerHTML = "";
+    if (!importing || !input || $("import-review").hidden) $("inspection").innerHTML = "";
     $("import-error").textContent = "";
     $("read-status").textContent = input ? "正在读取文件并检查通道…" : "";
     if (!input) return;
@@ -495,6 +581,9 @@ export function showInspector({
       if (!d.cardiac) ecgName = undefined;
       d.standard = cap.value;
       if (!profile || profile.length!==d.names.length || profile.some((r,i)=>r.name!==d.names[i])) profile=suggestions(d);
+      if (importing) {
+        $("import-review").inert = false;
+      }
       result = d;
       if (!python) {
         const select = $("import-drift"), selected = select.value;
@@ -506,15 +595,19 @@ export function showInspector({
       render();
     } catch (e) {
       if (signal.aborted || !form.isConnected) return;
+      if (importing) {
+
+        $("import-review").hidden = true;
+      }
       $("import-error").textContent = e.message || "无法读取文件。";
-      $("try-inspect").hidden = python;
+      $("try-inspect").hidden = python || importing;
       if (files.some((f) => /\.(txt|csv|tsv)$/i.test(f.name))) {
         $("read-options").hidden = false;
         const rate = /采样率/.test(e.message);
         $("rate-wrap").hidden = !rate;
         $("unit-wrap").hidden = !rate;
         $("time-wrap").hidden = !/时间单位/.test(e.message);
-        $("read-options").hidden = !rate;
+        $("read-options").hidden = !rate && $("time-wrap").hidden;
       }
     } finally {
       if (!signal.aborted && form.isConnected)
@@ -528,8 +621,14 @@ export function showInspector({
         $("drift-import").hidden = true;
         $("import-drift").replaceChildren();
       }
+      if (importing) {
+        hadPending = false;
+        $("import-meta").hidden = $("import-review").hidden = $("import-settings").hidden = true;
+        $("import-review").open = false;
+        $("cardiac-check").hidden = true;
+      }
       profile = settings.channelProfile;
-      pendingOnly=false;
+      pendingOnly=importing;
       ecgName = settings.ecgName;
       part = settings.part ?? 1;
       $("segment-panel").hidden = true;
@@ -583,6 +682,7 @@ export function showInspector({
       }
     };
     if (files.length) choose(files, initial);
+    else if (importing) $("confirm-import").hidden = true;
   } else {
     showSegments(current);
     render();
