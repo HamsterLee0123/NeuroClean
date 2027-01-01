@@ -5,7 +5,7 @@ import hashlib, sys, json
 import numpy as np
 import pandas as pd
 from evaluate_sleep import dose, load
-from train_sleep import cfg, here, infer, torch, loss
+from train_sleep import cfg, here, infer, torch, loss, samples
 
 
 def verify(root):
@@ -38,7 +38,10 @@ def verify(root):
             yes = torch.tensor([True])
             assert loss(y, y, y, yes, yes, cfg["loss"][name]) == 0
     for group in ["train", "validation", "test"]:
-        examples = json.loads((here / (group + "-samples.json")).read_text())["examples"]
+        manifest = here / (group + "-samples.json")
+        if not manifest.exists():
+            samples(root, group)
+        examples = json.loads(manifest.read_text())["examples"]
         assert {r["subject"] for r in examples} == set(cfg[group])
         assert len({(r["subject"], r["epoch"]) for r in examples}) == len(examples)
         assert all(0 <= r["t"] < r["t"] + r["length"] <= 800 for r in examples)

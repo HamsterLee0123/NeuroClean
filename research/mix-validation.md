@@ -41,21 +41,21 @@
 | 75% | Mix-T | 33.58% | 2.493 | 0.7669 | 4.390 |
 | 75% | Mix-F | 36.41% | 2.604 | 0.7678 | 4.402 |
 
-无注入、满强度时 Mix-T/F 的 RRMSE 为 0.1523/0.1454。Real-T/F 满强度仍残留 96.6%/96.3%，均未达到两个目标。带通为双向四阶 Butterworth 0.5–40 Hz。上述 128 对片段按原采样网格计算，0 dB 按整个 2 s 的 RMS 定义。此处使用平均绝对投影，与历史全窗的有符号投影不同。[单导联结果](mix-pareto.json)
+无注入、满强度时 Mix-T/F 的 RRMSE 为 0.1523/0.1454。Real-T/F 满强度仍残留 96.6%/96.3%，均未达到两个目标。带通为双向四阶 Butterworth 0.5–40 Hz。上述 128 对片段按原采样网格计算，0 dB 按整个 2 s 的 RMS 定义。此处使用平均绝对投影，与历史全窗的有符号投影不同。[单导联结果](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-pareto.json)
 
 ### 多导联注入与边界影响
 
 ![多导联线性延拓复核](../assets/mix-paired-line.svg)
 
-- [旧协议](mix-paired.json)的[曲线](../assets/mix-paired.svg)在 75% 残留下，ICA、Mix-T、Mix-F 的区外 RMS 为 101.20、45.02、43.24 μV。回归未达到。强烈的边界瞬变主导了该指标，不据此排名。
-- [线性延拓复核](mix-paired-line.json)将首尾各 2 s 的背景能量占比降至 7.7%–26.6%。以每位参与者的导联与时间矩阵整体计算投影，五人等权。75% 残留下，Mix-T/F 区外 RMS 为 2.320/2.342 μV，RRMSE 为 0.2731/0.2756。90% 残留下为 0.928/0.937 μV 和 0.1704/0.1711。差异小且方向随边界处理改变。
+- [旧协议](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-paired.json)的[曲线](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/assets/mix-paired.svg)在 75% 残留下，ICA、Mix-T、Mix-F 的区外 RMS 为 101.20、45.02、43.24 μV。回归未达到。强烈的边界瞬变主导了该指标，不据此排名。
+- [线性延拓复核](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-paired-line.json)将首尾各 2 s 的背景能量占比降至 7.7%–26.6%。以每位参与者的导联与时间矩阵整体计算投影，五人等权。75% 残留下，Mix-T/F 区外 RMS 为 2.320/2.342 μV，RRMSE 为 0.2731/0.2756。90% 残留下为 0.928/0.937 μV 和 0.1704/0.1711。差异小且方向随边界处理改变。
 - 全段 MNE 回归在延拓复核中未达到两个目标。1010 的 12 成分 FastICA 在 1000 次未收敛，故不绘制五人 ICA 曲线。仅凭当前样本无法断言 CNN 在相同残留下优于传统方法。
 
 ### 真实记录的留出验证
 
-[全段](mix-real-whole.json)和[逐事件](mix-real-local.json)检查都没有获得合格的原始 VEOG 窗。五人均保留，智能 Mix 实际改动全 EEG 采样点的 1.74%。482 条导联事件有改动，178 条回退，未取得独立改善证据。回归质检与智能清洗的筛选规则不同。
+[全段](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-real-whole.json)和[逐事件](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-real-local.json)检查都没有获得合格的原始 VEOG 窗。五人均保留，智能 Mix 实际改动全 EEG 采样点的 1.74%。482 条导联事件有改动，178 条回退，未取得独立改善证据。回归质检与智能清洗的筛选规则不同。
 
-[高通参考敏感性分析](mix-real-hp.json)保留滤波前的局部异常标记。锁时峰为每次眨眼以窗首 200 ms 校正基线，先平均波形，再取中心 ±250 ms 的绝对峰。峰峰值与 5 Hz 低通后的 HEOG R 绝对相关按事件平均。功率为 1 s Hann 窗，先对事件平均功率，再相对输入取 dB。HEOG R 与 VEOG L 的方向和灵敏度不同，相关下降也可能来自共同神经信号损失。
+[高通参考敏感性分析](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-real-hp.json)保留滤波前的局部异常标记。锁时峰为每次眨眼以窗首 200 ms 校正基线，先平均波形，再取中心 ±250 ms 的绝对峰。峰峰值与 5 Hz 低通后的 HEOG R 绝对相关按事件平均。功率为 1 s Hann 窗，先对事件平均功率，再相对输入取 dB。HEOG R 与 VEOG L 的方向和灵敏度不同，相关下降也可能来自共同神经信号损失。
 
 | 参与者 | 拟合用事件 | 后半评价事件 | 智能 Mix 改动的 FP1 / FP2 评价窗 | 全 EEG 改动 |
 |---|---:|---:|---:|---:|
@@ -83,7 +83,7 @@
 
 ### 睡眠风险
 
-[逐人结果](mix-sleep.json)来自 Sleep-EDF Fpz-Cz。共 9913 个有标签的候选分期片段，评测 500 个。按受试者五折，分期器只在其他人的原始数据拟合，各方法使用同一分期器。Macro-F1 与 N3 Delta 按人等权，事件计数为总计。带通使用实验室的双向高、低通级联 0.5–40 Hz。两款 CNN 均以 100% 强度处理整个 30 s 窗。
+[逐人结果](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-sleep.json)来自 Sleep-EDF Fpz-Cz。共 9913 个有标签的候选分期片段，评测 500 个。按受试者五折，分期器只在其他人的原始数据拟合，各方法使用同一分期器。Macro-F1 与 N3 Delta 按人等权，事件计数为总计。带通使用实验室的双向高、低通级联 0.5–40 Hz。两款 CNN 均以 100% 强度处理整个 30 s 窗。
 
 | 方法 | N3 Delta dB | 慢波检出 / 与原始匹配 | 纺锤波检出 / 与原始匹配 | 分期 Macro-F1 |
 |---|---:|---:|---:|---:|
@@ -119,7 +119,7 @@
 
 ![五人配对曲线与区外改动差值](../assets/mix-subjects.svg)
 
-从[线性延拓实验](mix-paired-line.json)的每人投影系数 p 和满强度区外 RMS D 计算。校正强度 t 对应残留 |1 + tp| 和区外 RMS tD，左图每条曲线 21 档，右图取首次达到 50% 的解。五人均可达到。此处逐人各用一个系数，与上文共用强度的总体曲线不同。单通道 128 对片段缺少受试者编号，不进行伪配对。
+从[线性延拓实验](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-paired-line.json)的每人投影系数 p 和满强度区外 RMS D 计算。校正强度 t 对应残留 |1 + tp| 和区外 RMS tD，左图每条曲线 21 档，右图取首次达到 50% 的解。五人均可达到。此处逐人各用一个系数，与上文共用强度的总体曲线不同。单通道 128 对片段缺少受试者编号，不进行伪配对。
 
 | PURSUE | T 强度 | F 强度 | T 区外 μV | F 区外 μV | F − T μV |
 |---|---:|---:|---:|---:|---:|
@@ -133,7 +133,7 @@
 
 ### 睡眠局部压力测试
 
-[10 人逐人记录](mix-sleep-local.json)沿用相同的 500 个 30 秒片段和分期协议。原生 100 Hz 不满足智能 Mix 的 125 Hz 下限。这里只评估强制写入的局部 CNN，不用检测、TCN 或自动回退。结果不适用于智能 Mix 的有效性或安全性判断。
+[10 人逐人记录](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/mix-sleep-local.json)沿用相同的 500 个 30 秒片段和分期协议。原生 100 Hz 不满足智能 Mix 的 125 Hz 下限。这里只评估强制写入的局部 CNN，不用检测、TCN 或自动回退。结果不适用于智能 Mix 的有效性或安全性判断。
 
 - 每段用 11–19 秒作为模型输入，仅写入 14.5–15.5 秒，边缘 50 ms 余弦渐变。逐点验证区外改动为零。无注入组也强制改动，用来评估误触发风险。
 - 眼电取 EEGdenoiseNet 留出池，重采样至 100 Hz，截中间 1 秒并加 Tukey 窗，缩放至 50 μV RMS，按顺序循环使用。先做满强度试验，再对每人每种模型的 50 段共用一个强度，在 [0,1] 二分求平均绝对投影残留 50% 的解。仅作事后对照。10 人全部达到，T/F 平均强度 60.99% / 66.37%。

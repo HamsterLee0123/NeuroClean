@@ -33,4 +33,6 @@ with sync_playwright() as api:
             assert err<2e-5
             rows.append(dict(fs=fs,mode=mode,maxErrorUv=err,chromium=browser.version))
 server.shutdown()
-Path('research/ablation/results/browser.json').write_text(json.dumps(rows,indent=2)+'\n')
+out = Path('research/ablation/results')
+out.mkdir(exist_ok=True)
+(out / 'browser.json').write_text(json.dumps(rows,indent=2)+'\n')

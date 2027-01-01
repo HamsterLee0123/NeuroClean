@@ -12,7 +12,7 @@
 
 ### 实际漏斗与独立失败
 
-![门控审计](gates/funnel.png)
+![门控审计](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/funnel.png)
 
 - 五人实录的 82 个事件与导联组合中，62 个与 A 的 blink 记录有交集，39 个通过前置证据与冲突检查，20 个通过节律检查，20 个进入 CNN 试算，最终 11 个写入。20 个无交集，21 个出现混合冲突，2 个边界未定，19 个节律冲突，9 个试算后回退。19 个节律冲突全部来自 1009，9 个回退全部来自 1013。
 - 独立检查把固定窗逐个放回原始上下文，即使前面被拦截也试算所有剂量。82 个窗中，40 个触发慢波冲突，34 个触发混合冲突，两者重叠 21 个。没有窗在此条件下低于前置 TCN 的 0 dB 门槛。12 个窗的四档均触发保真风险。次数可重叠，固定窗和自动边界不同，不能把这些数字当实际串行拒绝数。
@@ -66,7 +66,7 @@ A–F 均沿用 8 秒上下文、4 秒核心、2 秒 TCN 窗、125 Hz TCN、100 
 
 **匹配残留。** 在 [0,1] 上求使逐窗绝对投影平均值首次达到 0.50 的强度，按折点分段求根，不可达留空。只作有参考的事后比较。原方案 `matched` 按人混合 N2/N3，M3 有 9/10 人可达，42 未达到。N3 的 8 个可配对者中 M3 与 Mix-F 的阶段内 R 仍差 +1.89 个百分点，慢波保留差 +33.2 个百分点 [20.1,45.7]，局部 Delta 绝对误差差 −0.08 dB [−0.58,+0.43]。因此增加 `stageMatched` 敏感性分析，按人和阶段分别求根，未改训练或阈值。
 
-![分阶段匹配的可达人数与个体配对](gates/sleep.png)
+![分阶段匹配的可达人数与个体配对](https://raw.githubusercontent.com/HamsterLee0123/NeuroClean/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/sleep.png)
 
 - N3 只有 23、31、40、41 同时可达。M3 对 Mix-F 的参考候选保留率为 34.7% 对 5.6%，配对差 +29.2 个百分点 [9.7,41.7]。全窗 D 差 −6.75 μV [−7.54,−6.12]。局部 Delta 绝对误差为 4.06 对 4.09 dB，差 −0.03 dB [−0.99,+0.69]。相对 M3-noSlow，M3 的候选保留差仅 +2.8 个百分点 [0,5.6]。这 4 人无法代表其他未达到目标的人。
 - N2 十人均可达。M3 对 Mix-F 的纺锤候选保留差 +2.8 个百分点 [−0.6,+6.7]，Sigma 绝对误差差 +0.032 dB [+0.002,+0.066]。每窗新增未匹配的慢波和纺锤候选合计差 +0.072 [+0.050,+0.094]，N3 为 +0.028 [0,+0.083]。未发现校正量相邻差超过输入最大相邻差 1.2 倍的样本窗。新增候选可能包含残余眼动和阈值跨越，无法证明没有新伪迹。
@@ -74,9 +74,11 @@ A–F 均沿用 8 秒上下文、4 秒核心、2 秒 TCN 窗、125 Hz TCN、100 
 
 ## 逐项数据与复现
 
-- [事件表](gates/events.csv) 每行对应一个目标和导联。以 cohort、subject、block、lead、event 关联[逐窗代理输出](gates/proxy-event-results.csv)。a、b 为块内零基样本、左闭右开。A_indices 对应[真实路径决策](gates/decisions.csv)的 index。IoU 与起止差采用最大交集比的 A 记录。实录的差值只反映相对代理窗的位置。空白表示未执行、无效或不可达。
-- [实际试算](gates/attempts.csv) 保留串行短路和邻窗复核。[独立试算](gates/isolated.csv) 用原始上下文分别探查 A 的重叠已定界事件和 B 的全部目标。按同一组键加 arm、index 关联。事件表从 forcedReason、ref、nsr 到 rms、peak、projection 等独立量采用 B 固定范围。projection 为校正前后的局部眼电代理量，单位 μV，不是已知注入的 R。post、noGain、fidelity 表示相应检查四档均失败。缺失值不能当零。HEOG R 每窗绝对相关和幅值另见逐窗代理输出。
-- [每人每导联输出](gates/outcomes.csv) 与[配对差、CI、dz](gates/paired.csv)包括 0 原样、A–G。falseEdit 是窗外变化采样点比例，在实录中不可解释为误清洗率。[睡眠分组配置](gates/sleep.json)、[逐人结果](gates/sleep-results.csv)、[配对比较](gates/sleep-paired.csv)和三份 samples.json 可追踪每个 epoch 和 EOG 行。epoch 是 sleep.epochs 裁剪后的索引。无配对或差值方差为零时不报告 dz。
+[冻结的逐次输出和样本清单](https://github.com/HamsterLee0123/NeuroClean/tree/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates)可独立查阅。在当前分支请依次运行下方命令生成本地结果再校验。使用冻结权重时，校验脚本会从已核对散列的原始数据补建缺失的样本清单，无需重新训练。
+
+- [事件表](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/events.csv) 每行对应一个目标和导联。以 cohort、subject、block、lead、event 关联[逐窗代理输出](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/proxy-event-results.csv)。a、b 为块内零基样本、左闭右开。A_indices 对应[真实路径决策](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/decisions.csv)的 index。IoU 与起止差采用最大交集比的 A 记录。实录的差值只反映相对代理窗的位置。空白表示未执行、无效或不可达。
+- [实际试算](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/attempts.csv) 保留串行短路和邻窗复核。[独立试算](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/isolated.csv) 用原始上下文分别探查 A 的重叠已定界事件和 B 的全部目标。按同一组键加 arm、index 关联。事件表从 forcedReason、ref、nsr 到 rms、peak、projection 等独立量采用 B 固定范围。projection 为校正前后的局部眼电代理量，单位 μV，不是已知注入的 R。post、noGain、fidelity 表示相应检查四档均失败。缺失值不能当零。HEOG R 每窗绝对相关和幅值另见逐窗代理输出。
+- [每人每导联输出](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/outcomes.csv) 与[配对差、CI、dz](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/paired.csv)包括 0 原样、A–G。falseEdit 是窗外变化采样点比例，在实录中不可解释为误清洗率。[睡眠分组配置](gates/sleep.json)、[逐人结果](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/sleep-results.csv)、[配对比较](https://github.com/HamsterLee0123/NeuroClean/blob/bbacd4967894fda22a37c8cc6b56fff952cf0c12/research/gates/sleep-paired.csv)和三份 samples.json 可追踪每个 epoch 和 EOG 行。epoch 是 sleep.epochs 裁剪后的索引。无配对或差值方差为零时不报告 dz。
 - [基线散列](ablation/baseline.sha256)及[补充散列](gates/baseline.sha256)覆盖 Mix、TCN 和历史窗。原始数据、逐样本输出和包含波形的 HTML 都留在仓库外。使用公开数据须遵守各自许可。
 
 在独立检出的仓库根目录执行。Python 3.12、Node 24.22.3、[依赖](requirements.txt)、PyTorch 2.6.0 CPU、pandas 2.2.3、matplotlib 3.10.8。DATA 指向包含 EEGdenoiseNet 三个 NPY 文件的数据根目录，参见[基线数据说明](mix-ablation.md)。已有 PURSUE 时跳过第一条下载命令。默认用已冻结的五组研究权重。如需从头训练，请在新的检出副本里于睡眠评价前运行注释中的训练命令，以免替换已保存的本轮结果。

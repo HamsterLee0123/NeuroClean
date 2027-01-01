@@ -37,7 +37,7 @@ B 版召回的参与者 95% 区间为 3.1–10.3%，区外报警为 0.9–4.0%�
 
 人体图横轴为 |1 + t〈Y−X,Z〉/‖Z‖²|，Z 为平均参考后的新增眼电。纵轴为 t(Y−X) 去除 Z 方向投影后的范数相对原背景范数。残留可超过 100%，正交变化可能含自然伪迹。图先逐人计算再平均，匹配群体均值不保证每个人都匹配。A、B 两批完整新版输出分别残留 98.44%、97.48%。在未注入 B 组，F3/F4 与 VEOG 的平均绝对相关仅从 0.801 降至 0.794，ICA 为 0.086。相关性低也不能独立证明保真。
 
-[逐人 A](human.json) · [区间 A](intervals.json) · [逐人 B](aligned/human.json) · [区间 B](aligned/intervals.json)。区间为按参与者有放回抽样 10000 次，种子 4821，报告均值和 2.5%、97.5% 分位数。每组仅 5 人，只作描述。B 在看到 A 的结果后追加，两组参与者不同，不能将两组差解释为模型改进。
+[逐人 A](human.json) · [区间 A](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye2/intervals.json) · [逐人 B](aligned/human.json) · [区间 B](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye2/aligned/intervals.json)。区间为按参与者有放回抽样 10000 次，种子 4821，报告均值和 2.5%、97.5% 分位数。每组仅 5 人，只作描述。B 在看到 A 的结果后追加，两组参与者不同，不能将两组差解释为模型改进。
 
 ## 3　睡眠风险
 
@@ -52,7 +52,7 @@ B 的 5 人各自召回差均为零，重抽样无法揭示未观察到的风险
 
 ## 4　训练及复现
 
-[锁定记录](lock.md) · [训练](train_tcn.py) · [护栏](../../eye2.js) · [A 校准](calibration.json) · [B 校准](calibrationb.json)
+[锁定记录](lock.md) · [训练](train_tcn.py) · [护栏](../../eye2.js) · [A 校准](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye2/calibration.json) · [B 校准](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye2/calibrationb.json)
 
 - 训练 PURSUE 1001、1002、1004、1005 与 Sleep-EDF 0–6，验证 1006、1007 与 7–9。选 N2 中 11–16 Hz、N3 中 0.5–4 Hz 能量较高的实录背景，仅标记新增污染。背景可能有自然伪迹。供体来自 [EEGdenoiseNet](https://doi.org/10.1088/1741-2552/ac2bf8) 去重后 80/10/10 片段划分，不能保证供体按人独立。真实记录受控叠加，无生成式脑电。
 - 目标、额区、背景和 EOG 四输入，8 秒逐路标准化，TCN 16 个特征、核宽 5、首层步长 5、后续膨胀 1/2/4、平均池化 5、独立 sigmoid 双输出。可重叠注入 0.5–2 秒眼电和肌电，SNR 在 −5 至 5 dB，20% 隐去 EOG。A 用原参考 FP1/FP2，垂直或水平眼电。B 使用与评测相近的平均参考额区、VEOG 和反极性后部增益。模型只预测位置，重建复用 NC-Eye-1 的 CNN-F。

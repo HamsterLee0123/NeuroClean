@@ -5,3 +5,35 @@ __pycache__/
 *.npy
 
 /NeuroClean.html
+
+# Generated research outputs (frozen versions linked in the reports)
+/assets/mix-paired.svg
+/model/detector-weights.js
+/model/gate-study.js
+/model/study.js
+/research/auto-comparison.csv
+/research/benchmark.json
+/research/emg-rate.json
+/research/eye-erp.jsonl
+/research/eye-external.jsonl
+/research/eye-sleep.json
+/research/eye-summary.json
+/research/eye2/aligned/intervals.json
+/research/eye2/calibration.json
+/research/eye2/calibrationb.json
+/research/eye2/intervals.json
+/research/mix-external.jsonl
+/research/mix-paired-line.json
+/research/mix-paired.json
+/research/mix-pareto.json
+/research/mix-real-hp.json
+/research/mix-real-local.json
+/research/mix-real-whole.json
+/research/mix-sleep-local.json
+/research/mix-sleep.json
+/research/ablation/results/
+/research/ablation/blink.csv
+/research/ablation/duplicates.json
+/research/gates/*.csv
+/research/gates/*.png
+/research/gates/*-samples.json
