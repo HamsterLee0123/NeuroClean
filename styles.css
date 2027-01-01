@@ -3577,7 +3577,7 @@ body:has(#electrodes[open]) {overflow:hidden}
   .placement {font-size:12px;margin-top:6px}
 }
 
-#review-card, #basic-tools, #expert-tools, .cap-layout {
+#review-card, #expert-tools, .cap-layout {
   margin-top:12px;
   font:13px/1.65 var(--sans);
   color:var(--secondary);
@@ -3588,7 +3588,7 @@ body:has(#electrodes[open]) {overflow:hidden}
   background:var(--subtle);
 }
 #review-card strong {color:var(--primary-hover)}
-#review-card p, #basic-tools p {margin:6px 0}
+#review-card p {margin:6px 0}
 #expert-tools summary {cursor:pointer;font-weight:600}
 #expert-tools[open] summary {color:var(--primary)}
 .cap-layout label {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-weight:600}
@@ -3891,3 +3891,26 @@ html:lang(en) .nav-shell nav { justify-content: center; gap: min(1vw,14px) }
   html:lang(en) .channel-select { min-width:132px }
   html:lang(en) .channel-select select { padding-left:62px }
 }
+
+.qc-tip, #preprocess p, #preprocess small, #step-hint {
+  display:block; font: 12px/1.55 var(--sans); color:var(--secondary); margin:6px 0 0;
+}
+#preprocess { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
+#preprocess > summary { font-size:15px; font-weight:600; cursor:pointer }
+#filter-options { border:0; padding:0; min-width:0; margin:14px 0 0 }
+#filter-options legend { font-size:14px; font-weight:600; padding:0 }
+#filter-options input, #filter-options select {
+  width:110px; border:1px solid var(--line); padding:6px 8px; border-radius:6px;
+  font:14px var(--sans); color:var(--ink); background:white;
+}
+#filter-run { width:100%; margin-top:10px }
+#filter-run:disabled { opacity:.55 }
+#preprocess #filter-note { color:var(--primary) }
+#preprocess #filter-note.invalid { color:#974008 }
+#workflow {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:12px 18px;
+  background:var(--accent-bg); font:13px/1.55 var(--sans); overflow-wrap:anywhere;
+}
+#workflow > div { flex:1 1 260px }
+#workflow strong { color:var(--primary); margin-right:10px }
+#step-hint { margin-top:3px }

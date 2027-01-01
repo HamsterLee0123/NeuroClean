@@ -240,7 +240,7 @@
               <div class="panel-title">
                 <span class="title-pack"
                   ><i data-icon="database"></i>
-                  <h3><span class="step-no">01</span>识别伪迹</h3></span
+                  <h3><span class="step-no">01</span>数据质量检查</h3></span
                 ><button id="examples" class="text-btn" title="选择实录或合成示例">
                   示例库<i data-icon="arrow-up-right"></i>
                 </button>
@@ -281,12 +281,49 @@
                 <i data-icon="shield"></i>数据检查<span id="qc-summary"></span
                 ><i data-icon="arrow-right"></i>
               </button>
+              <small class="qc-tip">先核对单位、参考和坏道，再查看伪迹标记。</small>
+              <details id="preprocess">
+                <summary><span class="step-no">02</span>基础预处理（可选）</summary>
+                <details id="drift-panel">
+                  <summary>基线校正（可选） <span id="drift-mode"></span></summary>
+                  <p id="drift-stats"></p>
+                  <label for="drift-select">检测前预处理 · Drift Correction</label>
+                  <select id="drift-select"></select>
+                  <p>校正可能改变真实低频活动。</p>
+                  <p id="drift-note"></p>
+                  <div class="drift-actions">
+                    <button class="outline-btn" id="drift-apply">应用并复检</button>
+                    <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
+                  </div>
+                </details>
+                <p id="drift-locked" hidden>基线校正在第一步设置。请先撤销后续处理。</p>
+                <fieldset id="filter-options">
+                  <legend>频率滤波</legend>
+                  <label class="target-parameter">高通 (Hz)
+                    <input type="number" id="filter-high" min="0" step="any" placeholder="关闭" />
+                  </label>
+                  <label class="target-parameter">低通 (Hz)
+                    <input type="number" id="filter-low" min="0" step="any" placeholder="关闭" />
+                  </label>
+                  <label class="target-parameter">工频陷波
+                    <select id="mains-hz">
+                      <option value="">关闭</option>
+                      <option value="50">50 Hz</option>
+                      <option value="60">60 Hz</option>
+                    </select>
+                  </label>
+                  <p>留空即关闭。高通和低通同时设置即为带通。仅处理 EEG，整段双向滤波。</p>
+                  <small>二阶 Butterworth 每向一次，单独截止点约 −6 dB。陷波 Q=35。注意边缘效应与慢波失真。</small>
+                  <p id="filter-note" role="status"></p>
+                  <button class="outline-btn" id="filter-run">运行滤波</button>
+                </fieldset>
+              </details>
             </section>
             <section class="card config-card">
               <div class="panel-title">
                 <span class="title-pack"
                   ><i data-icon="sliders"></i>
-                  <h3><span class="step-no">02</span>智能清洗</h3></span
+                  <h3><span class="step-no">03</span>伪迹清除</h3></span
                 ><button
                   id="reset"
                   class="icon-btn reset"
@@ -305,35 +342,15 @@
               </div>
               <details id="expert-tools">
                 <summary>高级设置</summary>
-                <details id="drift-panel">
-                  <summary>基线校正（可选） <span id="drift-mode"></span></summary>
-                  <p id="drift-stats"></p>
-                  <label for="drift-select">检测前预处理 · Drift Correction</label>
-                  <select id="drift-select"></select>
-                  <p>校正可能改变真实低频活动。</p>
-                  <p id="drift-note"></p>
-                  <div class="drift-actions">
-                    <button class="outline-btn" id="drift-apply">应用并复检</button>
-                    <button class="text-btn" id="drift-restore" hidden>撤销校正</button>
-                  </div>
-                </details>
                 <div class="mode-families">
                   <button data-method="auto">智能清洗</button>
-                  <button data-method="bandpass" id="basic">基础预处理</button>
+                  <button data-method="targeted">专项去噪</button>
                 </div>
                 <div class="mode-families">
                   <button data-method="ica">ICA 复核</button>
                   <button data-method="eog">EOG 回归</button>
                   <button data-method="ecg">ECG 回归</button>
                 </div>
-              <div id="basic-tools" hidden>
-                <div class="mode-families">
-                  <button data-method="bandpass">带通滤波</button>
-                  <button data-method="targeted">工频与伪迹</button>
-                </div>
-                <p id="basic-note"></p>
-                <button id="check-leads" class="text-btn">检查坏导联 ↗</button>
-              </div>
               <label class="target-parameter" id="eog-mode" hidden>回归拟合
                 <select id="eog-fit">
                   <option value="all">全段多通道</option>
@@ -356,13 +373,6 @@
               <fieldset id="target-options" hidden>
                 <legend id="target-legend">选择伪迹，可多选</legend>
                 <div id="target-list" class="target-list"></div>
-                <label id="mains-option" class="target-parameter" hidden
-                  >电网基频
-                  <select id="mains-hz">
-                    <option value="50">50 Hz</option>
-                    <option value="60">60 Hz</option>
-                  </select>
-                </label>
                 <label id="ecg-option" class="target-parameter" hidden
                   >同步 ECG 参考
                   <select id="ecg-channel"></select>
@@ -423,13 +433,18 @@
               <div class="panel-title viewer-head">
                 <span class="title-pack"
                   ><i data-icon="wave"></i>
-                  <h3><span class="step-no">03</span>查看科学证据</h3>
+                  <h3><span class="step-no">04</span>查看科学证据</h3>
                   <span class="viewer-status">
                     <em></em
                     ><span id="result-status" aria-live="polite">准备中</span>
                   </span>
                 </span>
                 <button id="undo" class="text-btn" disabled>撤销处理</button>
+              </div>
+              <div id="workflow" hidden>
+                <div><strong>处理顺序</strong><span id="step-list"></span>
+                  <small id="step-hint"></small></div>
+                <button id="continue-step" class="outline-btn">用此结果继续</button>
               </div>
               <div id="clean-summary" hidden>
                 <div><strong id="clean-model"></strong><p id="clean-count"></p><p id="clean-outcomes"></p><p id="clean-stages"></p><p id="clean-reasons"></p><p id="clean-notes"></p><p id="clean-power"></p></div>
@@ -680,7 +695,7 @@
               </div>
             </section>
             <section class="card delivery">
-              <h3><span class="step-no">04</span>导出</h3>
+              <h3>导出</h3>
               <button id="report" class="text-btn" disabled>导出报告 · JSON</button>
                 <div class="export-tools">
                   <button id="export" class="outline-btn">
@@ -902,7 +917,7 @@
               <div class="lab-title mix-heading"><h3>眨眼留出验证 · 整段记录</h3>
                 <button class="text-btn" id="lab-blink-run">运行整段验证 ↗</button>
               </div>
-              <p>用同步 EOG 和额前 EEG 定位事件，后半用于评价。至少 3 个不重叠事件才用前半拟合回归。ICA 使用工作台人工确认的结果。智能 Mix 在本地重跑全部保护检查，不写回工作台。整段带通使用工作台参数，独立于上方 8 秒窗设置。</p>
+              <p>用同步 EOG 和额前 EEG 定位事件，后半用于评价。至少 3 个不重叠事件才用前半拟合回归。ICA 使用工作台人工确认的结果。智能 Mix 在本地重跑全部保护检查，不写回工作台。整段带通使用固定研究参数，独立于上方 8 秒窗设置。</p>
               <p role="status" id="lab-blink-status"></p>
               <div id="lab-blink-results"></div>
             </section>

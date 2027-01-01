@@ -76,15 +76,15 @@ function medianAbsolute(values) {
 
 // Reflected edges and forward/backward filtering avoid a group delay between
 // each estimated component and the original trace.
-export function zeroPhase(input, fs, hz, notch = false) {
+export function zeroPhase(input, fs, hz, notch = false, highpass = false) {
   const angle = (2 * Math.PI * hz) / fs;
   const cosine = Math.cos(angle);
   const q = notch ? 35 : Math.SQRT1_2;
   const alpha = Math.sin(angle) / (2 * q);
   const a1 = (-2 * cosine) / (1 + alpha);
   const a2 = (1 - alpha) / (1 + alpha);
-  const b0 = (notch ? 1 : (1 - cosine) / 2) / (1 + alpha);
-  const b1 = notch ? a1 : 2 * b0;
+  const b0 = (notch ? 1 : highpass ? (1 + cosine) / 2 : (1 - cosine) / 2) / (1 + alpha);
+  const b1 = notch ? a1 : (highpass ? -2 : 2) * b0;
   const last = input.length - 1;
   const pad = Math.min(last, Math.ceil(fs * (notch ? 1 : 1 / hz)));
   const data = new Float64Array(input.length + 2 * pad);
@@ -97,8 +97,8 @@ export function zeroPhase(input, fs, hz, notch = false) {
     const start = direction === 1 ? 0 : data.length - 1;
     let x1 = data[start],
       x2 = x1,
-      y1 = x1,
-      y2 = x1;
+      y1 = highpass ? 0 : x1,
+      y2 = y1;
     for (let i = start; i >= 0 && i < data.length; i += direction) {
       const x = data[i];
       data[i] = b0 * (x + x2) + b1 * x1 - a1 * y1 - a2 * y2;

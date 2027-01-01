@@ -1,3 +1,4 @@
+import { makeFilter } from "./preprocess.js";
 import { fitEOG } from "./eog-regression.js";
 import { autoClean } from "./auto-clean.js";
 import { laggedECG } from "./cardiac.js";
@@ -23,7 +24,7 @@ export async function processRecord(
   if (eog && !eog.indices.length) throw Error(eog.valid.length
     ? "可靠且不重叠的眨眼不足 3 次，未拟合。"
     : "没有可用的同步 EOG。" + eog.report.excluded.map(e=>e.name+" "+e.reason).join("、"));
-  const process = eog ? eog.correct :
+  const process = config.mode === "filter" ? makeFilter(record, config) : eog ? eog.correct :
     config.mode === "targeted"
       ? config.lagged && config.strength > 0
         ? laggedECG(record, config, lags)
