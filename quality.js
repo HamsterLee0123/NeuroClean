@@ -20,7 +20,7 @@ export function inferType(label) {
   )
     return "STIM";
   if (/EOG|^EYE/.test(n)) return "EOG";
-  if (/^(?:RESP(?:IRATION|IRATORY)?|BREATH(?:ING)?)(?![A-Z])|^呼吸/.test(n)) return "RESP";
+  if (/^(?:RES(?=$|[ _0-9:-])|RESP(?:IRATION|IRATORY)?|BREATH(?:ING)?)(?![A-Z])|^呼吸/.test(n)) return "RESP";
   if (/PPG|PULSE|BPM|HEART[ _-]*(?:RATE|BEAT)|^HEART$|(?:^|[ _-])HR(?:$|[ _0-9-])|心率|脉搏|心跳/.test(n)) return "AUX";
   if (/ECG|EKG|心电/.test(n)) return "ECG";
   if (/EMG/.test(n)) return "EMG";

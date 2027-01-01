@@ -1,3 +1,4 @@
+import {plan,profileAudit} from "./profile.js";
 import { makeFilter } from "./preprocess.js";
 import { fitEOG } from "./eog-regression.js";
 import { autoClean } from "./auto-clean.js";
@@ -9,14 +10,27 @@ import { denoise, calculateMetrics } from "./signal.js";
 export const windowModels = ["T", "F", "mlp", "cnn", "unet"];
 
 // The worker and the in-page path execute exactly the same DSP and metrics.
-export async function processRecord(
-  { record, config, model, scan },
+export async function processRecord(payload,onProgress,beforeChannel) {
+  const {record,config}=payload;
+  const p=config.profile;
+  if (!p) return runMethod(payload,onProgress,beforeChannel);
+  const {mode,events}=plan(record,p);
+  if (!p.confirmed || mode!==config.mode || (mode==="filter" && (config.notchHz!==p.notchHz || config.highpassHz || config.lowpassHz))) throw Error("Invalid research plan");
+  const profile={...p,fs:record.fs,times:events.map(e=>e.onset).sort((a,b)=>a-b)};
+  const result=await runMethod({...payload,profile},v=>onProgress(v*.9),beforeChannel);
+  result.metrics.profileAudit=profileAudit(record,result.clean,p,events);
+  onProgress(1);
+  return result;
+}
+
+async function runMethod(
+  { record, config, model, scan, profile },
   onProgress,
   beforeChannel,
 ) {
   if (config.mode === "auto")
     // Historic configurations can be viewed but cannot restore automatic EMG removal.
-    return autoClean(record, scan, onProgress, beforeChannel);
+    return autoClean(record, scan, onProgress, beforeChannel, undefined, profile);
   const started = performance.now();
   const clean = [];
   const lags = [];
@@ -35,8 +49,9 @@ export async function processRecord(
             denoise(channel, record.fs, config.strength, config.mode, model);
   for (const [i, channel] of record.channels.entries()) {
     if (beforeChannel) await beforeChannel();
+    const unflagged=profile && config.mode==="filter" && !record.qc[i].lines?.includes(config.notchHz);
     clean.push(
-      (record.types && record.types[i] !== "EEG") || config.strength === 0
+      (record.types && record.types[i] !== "EEG") || unflagged || config.mode === "observe" || config.strength === 0
         ? channel.slice()
         : process(channel, i),
     );

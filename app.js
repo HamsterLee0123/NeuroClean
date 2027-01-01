@@ -1,3 +1,4 @@
+import {openProfile,profileResult} from "./profile-ui.js";
 import { apiSettings } from "./api-settings.js";
 import { openCopilot } from "./copilot-ui.js";
 import { setupLanguage, localized } from "./i18n.js";
@@ -36,6 +37,7 @@ const nice = (n) => Number(n.toFixed(2)).toString();
 const clock = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function methodName(config) {
+  if (config.mode==="observe") return "仅标记与审核";
   if (config.mode === "filter") {
     const { highpassHz: high, lowpassHz: low, notchHz } = config;
     const band = high && low ? high+"–"+low+" Hz 带通滤波"
@@ -66,7 +68,7 @@ function methodName(config) {
     .join(" + ");
 }
 function stepName(config) {
-  return methodName(config) + (config.mode === "targeted" ? " · "+config.strength+"%" : "");
+  return (config.profile ? config.profile.study+" · " : "") + methodName(config) + (config.mode === "targeted" ? " · "+config.strength+"%" : "");
 }
 
 // A step keeps its input, never a second copy of its output. The next
@@ -684,7 +686,7 @@ function redrawConfig() {
       l.name + " " + (l.ms === null ? "证据不足，保留" : nice(l.ms) + " ms")
     ).join(" ｜ ");
   }
-  $("review-card").hidden = !automatic;
+  $("review-card").hidden = !automatic || !!usePlan();
   const warnings = syncReview?.warnings || [];
   $("review-warning").hidden = !warnings.length;
   $("review-warning").textContent = warnings.length + " 路持续高频提示，请复核电极与设备噪声。";
@@ -696,6 +698,7 @@ function redrawConfig() {
   $("review-note").textContent = problem || (record.fs < 125 || duration() < 8
     ? "仅标记 · 自动清洗需 ≥125 Hz、至少 8 秒"
     : "");
+  $("research-plan").disabled = busy || $("drift-select").value !== (record.drift?.mode ?? "off");
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !(clean || steps.length || record.drift || record.beforeECG);
   $("audit").disabled = $("assistant").disabled = busy;
@@ -735,9 +738,9 @@ function redrawConfig() {
   };
   $("run").querySelector("span").textContent = busy
     ? "正在处理…"
-    : label[config.mode];
+    : usePlan() ? "查看并运行研究计划" : label[config.mode];
   if (!busy) {
-    const matches = applied?.mode === "filter" ? methodName(applied) === methodName(filterSettings()) :
+    const matches = applied?.profile ? usePlan() : applied?.mode === "filter" ? methodName(applied) === methodName(filterSettings()) :
       applied?.mode === config.mode &&
       (automatic || (ica ? !!applied.fullRank === config.fullRank : applied?.strength === config.strength)) &&
       (ica || methodName(applied) === methodName(config));
@@ -748,7 +751,7 @@ function redrawConfig() {
     }
     $("viewer").dataset.status = (clean ? matches : outputSignals()) ? "ready" : "pending";
     const inputStatus = steps.length ? "已载入上一步输出" : record.drift ? "基线已校正" : record.beforeECG ? "心电已校正" : "等待处理";
-    const outputStatus = applied?.mode === "filter" ? "已滤波，待复核" : metrics?.eogRegression ? (metrics.removed ? "已回归，待复核" : "未修改输入") : !auditLog ? "处理完成" : auditLog.changed ? "已修改，待复核" :
+    const outputStatus = applied?.mode === "observe" ? "仅标记与审核" : applied?.mode === "filter" ? "已滤波，待复核" : metrics?.eogRegression ? (metrics.removed ? "已回归，待复核" : "未修改输入") : !auditLog ? "处理完成" : auditLog.changed ? "已修改，待复核" :
       record.drift ? "仅基线校正" : "保留输入";
     setStatus(!clean ? inputStatus : matches ? outputStatus : "配置已修改");
   }
@@ -915,7 +918,14 @@ $("report").onclick = () => {
 function metricText(x) {
   return x!==0 && Math.abs(x)<.1 ? x.toPrecision(2) : x.toFixed(1);
 }
+function showResearchAudit() {
+  const box=$("research-audit");
+  const step=applied ? {config:applied,metrics} : steps.at(-1);
+  box.hidden=!step?.metrics?.profileAudit;
+  box.textContent=box.hidden ? "" : profileResult(step.config,step.metrics.profileAudit);
+}
 function updateMetrics() {
+  showResearchAudit();
   showSummary();
   const m = metrics,
     isDemo = !!record.reference;
@@ -1073,7 +1083,7 @@ function setProcessing(value) {
   redrawConfig();
 }
 function createWorker() {
-  return new Worker(new URL("./worker.js?v=7", import.meta.url), {
+  return new Worker(new URL("./worker.js?v=8", import.meta.url), {
     type: "module",
     credentials: "same-origin",
   });
@@ -1119,7 +1129,7 @@ async function run(config = settings()) {
       }
     } else {
       const payload = {
-        record: { ...source, events: undefined, beforeECG: undefined, beforeDrift: undefined },
+        record: { ...source, events: config.profile ? source.events.map(({onset,label,source})=>({onset,label,source})) : undefined, beforeECG: undefined, beforeDrift: undefined },
         config,
       };
       if (config.mode === "auto") {
@@ -1356,7 +1366,7 @@ function navigate(route, focus = null) {
 function dialog(title, body) {
   $("modal").classList.toggle(
     "pixel-dialog",
-    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录", "科研助手", "API 设置","API settings"].includes(title),
+    !["导入 EEG 数据", "数据检查", "ICA 成分复核", "清洗决策记录", "科研助手", "研究配置", "API 设置","API settings"].includes(title),
   );
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = body;
@@ -1481,6 +1491,7 @@ function importFile(files = [], current = null, initial = {}) {
     read: readFiles,
     load(d, selected, unit) {
       loadRecord(d);
+      $("modal").addEventListener("close",editPlan,{once:true});
       if (d.segment) {
         // Keep the source files out of processing history and the denoising worker.
         const { number, count } = d.segment;
@@ -1703,7 +1714,29 @@ $("cancel-run").onclick = () => {
   setProcessing(false);
   notify(clean ? "已取消，保留上次处理结果。" : "已取消，原始信号未改变。");
 };
-$("run").onclick = () => run();
+function currentProfile() {
+  return applied?.profile ?? steps.at(-1)?.config.profile;
+}
+function usePlan() {
+  return !!currentProfile() && mode==="auto";
+}
+function editPlan() {
+  const source=record;
+  pause();
+  openProfile(record,currentProfile(),dialog,async config=>{
+    const scan=syncReview;
+    if (scan?.index<0) {
+      setStatus("正在扫描各路 EEG…");
+      await scan.ready;
+    }
+    if (source!==record || scan!==syncReview || busy) return;
+    mode="auto";
+    $("expert-tools").open=false;
+    run(config);
+  },!!clean);
+}
+$("research-plan").onclick=editPlan;
+$("run").onclick=()=>usePlan()?editPlan():run();
 $("export").onclick = exportSignals;
 $("lead-toggle").onclick = () => {
   stacked = !stacked;
@@ -1816,4 +1849,4 @@ new ResizeObserver(draw).observe($("clean-plot"));
 loadRecord(record);
 navigate(location.hash.slice(1));
 
-setupLanguage(draw);
+setupLanguage(()=>{draw();showResearchAudit();});

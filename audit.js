@@ -1,6 +1,8 @@
 import { labelOf, muscleText } from "./spatial.js";
 import { qualityAt, qcLabels } from "./quality.js";
 export const labels = {
+  profileWindow:"研究保护窗，保留输入",
+  profileEOG:"ERP 缺少可靠眼电与额区联合证据",
   localQC: "局部质检保护，保留输入",
   persistent: "持续高频，参考或配对证据不足",
   protectedPeak: "稳定频谱峰，优先保留",
@@ -22,6 +24,7 @@ export const outcomes = {
   riskRollback: "保真风险过高，已回退",
 };
 const reason = {
+  profileBand:"研究频带或 Alpha 峰变化超限",
   localAlpha: "局部 Alpha 变化", localSigma: "局部 Sigma 变化",
   localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 增强",
   highChange: "高频包络变化超限",

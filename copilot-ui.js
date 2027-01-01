@@ -43,6 +43,8 @@ export function openCopilot({record, pipeline, output, channel, time, dialog, lo
   let request,packet,lines,report,review="";
   const cancel=()=>{request?.abort();request=null;};
   modal.addEventListener("close",cancel,{once:true});
+  const study=pipeline.at(-1)?.config.profile?.study;
+  if (study) $("goal").value=({sleep:"sleep",erp:"ERP",eye:"ocular"})[study] ?? "general";
   $("task").value=events.length?"event":"advice";
   const distance=({row,group})=>Math.abs((row.start+row.end)/2-time)+(group.ch===channel?0:1e10);
   let nearest=Infinity;

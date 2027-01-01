@@ -3944,3 +3944,19 @@ dialog:has(#copilot) { width:min(690px,calc(100vw - 28px)) }
 #api-fields button {width:auto; margin:0; font-size:13px; min-height:36px; padding:6px 10px}
 #api-status {color:var(--primary); background:var(--accent-bg); border-radius:8px; padding:8px}
 #api-status:empty {display:none}
+
+#research-plan {width:100%;margin-top:12px;color:var(--primary)}
+dialog:has(#research-profile) {width:min(690px,calc(100vw - 28px))}
+#research-profile, #research-audit {font:14px/1.6 var(--sans);color:var(--secondary);overflow-wrap:anywhere}
+#research-profile label, #research-profile details {display:block;margin:7px 0}
+#research-profile summary {color:var(--primary);cursor:pointer;font-weight:600}
+#research-profile select,#research-profile input[type=number] {font:inherit;background:white;color:var(--ink);padding:6px;border:1px solid var(--line);border-radius:7px;width:100%;display:block}
+#research-profile input[type=number] {width:42%;display:inline-block}
+#research-profile label span {display:block}
+.rp-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:0 16px}
+.rp-grid label {min-width:0}
+#research-profile section,#research-audit {padding:12px 16px;background:var(--accent-bg);margin-top:10px;border-radius:8px}
+#rp-names,#rp-preview,#research-audit {white-space:pre-line;max-height:210px;overflow:auto}
+#research-audit {border-radius:0;margin:0;font-size:13px}
+#rp-run {margin:0 0 0 auto;width:auto;padding:8px 14px}
+#rp-run:disabled {opacity:.45}

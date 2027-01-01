@@ -1,3 +1,4 @@
+import {profileBlock,profileGuard} from "./profile.js";
 import { blinkEvents } from "./blink-event.js";
 import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
@@ -87,7 +88,7 @@ function background(x, base, axes) {
   return y;
 }
 
-export function riskCheck(before, after, backgroundDeltaDb) {
+export function riskCheck(before, after, backgroundDeltaDb, profile) {
   const p = spectrum(before), q = spectrum(after);
   const input = bandPowers(p), candidate = bandPowers(q);
   const db = {};
@@ -112,7 +113,12 @@ export function riskCheck(before, after, backgroundDeltaDb) {
       newPeaks.push(k / 4);
   }
   if (newPeaks.length) failed.push("newPeak");
-  return { input, candidate, db, backgroundDeltaDb, peakRatio, newPeaks, failed };
+  const guard={ input, candidate, db, backgroundDeltaDb, peakRatio, newPeaks, failed };
+  if (profile && (profile.study!=="erp" || profile.target!=="erp")) {
+    guard.profileBand=profileGuard(profile,p,q);
+    if (guard.profileBand.fail) failed.push("profileBand");
+  }
+  return guard;
 }
 
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
@@ -225,8 +231,8 @@ export function localChanges(before, after) {
   return changes;
 }
 
-function contextCheck(x, y, originalRhythms, frames, backgroundDeltaDb) {
-  const guard = riskCheck(x, y, backgroundDeltaDb);
+function contextCheck(x, y, originalRhythms, frames, backgroundDeltaDb, profile) {
+  const guard = riskCheck(x, y, backgroundDeltaDb, profile);
   guard.rhythms = { checked: originalRhythms.length, retained: 0 };
   const next = stft(y);
   guard.local = localChanges(frames, next);
@@ -248,7 +254,7 @@ function contextCheck(x, y, originalRhythms, frames, backgroundDeltaDb) {
   return guard;
 }
 
-function assess(record, ch, byLead, from, to, log, out, recent, weights) {
+function assess(record, ch, byLead, from, to, log, out, recent, weights, profile) {
   const eyeOnly = weights === mix;
   const { fs, channels } = record,
     raw = channels[ch];
@@ -270,6 +276,8 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
   const group = { ch, start: base / fs, rows, windows: [] };
   log.groups.push(group);
   for (const e of rows) {
+    const block=profileBlock(e,profile);
+    if (block) { e.reason=block; continue; }
     const { localRisk: level, strongEye } = e;
     if (level) e.quality = qcLabels[level];
     if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
@@ -428,10 +436,11 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights) {
           const guard = contextCheck(
             c.input,
             resample(centered(c.view), fs),
-            c.candidates, c.framesBefore, backgroundDeltaDb,
+            c.candidates, c.framesBefore, backgroundDeltaDb, profile,
           );
           if (guard.failed.length) attempt.fidelityRisk = true;
           if (c === context) {
+            if (guard.profileBand) attempt.profileBand=guard.profileBand;
             attempt.db = guard.db;
             attempt.backgroundDeltaDb = guard.backgroundDeltaDb;
             attempt.rhythms = guard.rhythms;
@@ -520,7 +529,7 @@ function referenceCheck(record, clean, ch, e, used) {
     improved: support >= policy.spatialR && Math.abs(after) < Math.abs(before) };
 }
 
-export async function autoClean(record, scan, progress, yieldPage, branch = policy.id) {
+export async function autoClean(record, scan, progress, yieldPage, branch = policy.id, profile) {
   if (branch !== policy.id && branch !== "NC-auto-2.4") throw Error("未知的智能清洗分支。");
   const weights = branch === "NC-auto-Mix" ? mix : real;
   const started = performance.now();
@@ -595,7 +604,7 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
         log,
         clean[ch],
         recent,
-        weights,
+        weights, profile,
       );
     }
     const accepted = log.groups

@@ -1,5 +1,12 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "研究配置": "Research profile",
+  "研究配置 · 预览计划": "Research profile · Preview plan",
+  "查看并运行研究计划": "Review and run plan",
+  "仅标记与审核": "Mark and audit only",
+  "研究保护窗，保留输入": "Protected event window, input retained",
+  "ERP 缺少可靠眼电与额区联合证据": "ERP requires reliable EOG and frontal synchrony",
+  "研究频带或 Alpha 峰变化超限": "Study band or alpha peak limit exceeded",
   "⚙ API 设置": "⚙ API settings",
   "科研助手": "Research assistant",
   "数据质量检查": "Data quality",

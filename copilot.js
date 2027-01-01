@@ -62,7 +62,7 @@ failed deltaDb adjustedDeltaDb projectionBeforeUv projectionAfterUv method branc
 trials skipped changedSamples affectedEEG rollbacks highpassHz lowpassHz notchHz rank components excludedCount
 targets strengthPct lagged byEvent references`).split(/\s+/));
 const codes = new Set((`event advice report sleep ERP ocular general large extreme clipped flat rail duplicate redundant other
-blink muscle slow spindle alpha localQC persistent protectedPeak unresolvedHigh unsupported mixed mixEyeOnly mixBoundary
+observe profileBand profileEOG profileWindow blink muscle slow spindle alpha localQC persistent protectedPeak unresolvedHigh unsupported mixed mixEyeOnly mixBoundary
 mixEvidence weak rhythm rollback apply unchanged modifiedUncertain referenceImproved riskRollback Delta Theta Alpha Sigma Beta
 Gamma localAlpha localSigma localBeta locallowGamma highChange reference projection residual newPeak morphology boundary neighbor
 spatial peak eog emg auto filter ica targeted drift spike ecg mains off dc linear hp01 hp05 EOG-adjusted-1 NC-auto-Mix NC-auto-2.4`).split(/\s+/));
@@ -132,6 +132,7 @@ function changes(input, output, types, fs) {
 
 function method({config:c, log, metrics}) {
   const p=log?.policy;
+  if (c.mode==="observe") return "Only annotations and QC were requested.";
   if (p) {
     const trials=log.funnel?.trials ?? log.groups.reduce((n,g)=>n+g.rows.filter(e=>e.attempts).length,0);
     const rollbacks=log.groups.reduce((n,g)=>n+g.rows.filter(e=>e.reason==="rollback").length,0);
@@ -155,6 +156,10 @@ export function reportText(record, pipeline, output, q) {
   if (beforeDrift) methods.push("Baseline correction used "+drift.method+(drift.hz ? " at "+drift.hz+" Hz":"")+". "+changes(beforeDrift.channels,initial,types,fs));
   pipeline.forEach((step,i)=>{
     const y=pipeline[i+1]?.record.channels ?? output;
+    if (step.config.profile) {
+      const profile=step.config.profile;
+      methods.push(`Research profile ${profile.version} (${profile.study}) targeted ${profile.band.join("–")} Hz. Event windows were set to ${profile.window.join(" to ")} s. Profile rules are exploratory.`);
+    }
     methods.push(method(step)+" "+changes(step.record.channels,y,types,fs)+
       (Number.isFinite(step.metrics?.removed) ? " RMS change was "+number(step.metrics.removed)+" µV." : ""));
   });
