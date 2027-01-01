@@ -300,6 +300,8 @@ node --test tests/*.mjs
 
 ## 实验结果
 
+逐次实验生成的表格和旧版图表保存在[归档版本](https://github.com/HamsterLee0123/NeuroClean/tree/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research)。报告中的链接指向对应快照。运行工作台、离线构建和单元测试无需下载归档。如需离线查阅旧结果或单独运行依赖中间文件的汇总脚本，请使用该版本的完整源码，或按报告顺序先生成输入文件。
+
 | 文件 | 当前结果 | 解读 |
 | --- | --- | --- |
 | [real-detector.js](model/real-detector.js) | 窗口 F1 为眨眼 0.678、下颌动作 0.889 | 动作标签不能指示逐次肌电起止。不同任务的分数不能直接比较。 |

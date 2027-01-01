@@ -17,7 +17,7 @@
 
 ## 定位与四组消融
 
-[逐格计数及各条件原始指标](eye-controls.json) · [汇总](eye-summary.json) · [复现脚本](local_study.py)
+[逐格计数及各条件原始指标](eye-controls.json) · [汇总](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye-summary.json) · [复现脚本](local_study.py)
 
 每种局部条件 128 个 2 秒窗口，501 个注入格、523 个未注入格。标注代表人为添加的位置，不等价于肉眼可辨的伪迹。下表只计算对应目标头。
 
@@ -44,7 +44,7 @@
 
 ## 外部同步实录和 ERP
 
-[PURSUE ds007096](https://doi.org/10.18112/openneuro.ds007096.v1.0.0) · [锁定规则](eye-lock.md) · [数据摘要校验](eye.sha256) · [逐人实录](eye-external.jsonl) · [逐人 ERP](eye-erp.jsonl)
+[PURSUE ds007096](https://doi.org/10.18112/openneuro.ds007096.v1.0.0) · [锁定规则](eye-lock.md) · [数据摘要校验](eye.sha256) · [逐人实录](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye-external.jsonl) · [逐人 ERP](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye-erp.jsonl)
 
 五位新参与者未用于训练或调参，协议在本次外部推理前写入工作区，未作第三方预注册。每人 64 秒、500 Hz，29 EEG + 3 EOG。按名字查找参考与 ROI。表中为 FP1/FP2 与 VEOG L 在 1–10 Hz 的平均绝对相关，越低仅代表同步程度低。
 
@@ -63,7 +63,7 @@
 
 ## 睡眠与肌电边界
 
-[Sleep-EDF](https://physionet.org/content/sleep-edfx/) 复用原 10 人，每人每阶段等距取 10 个 30 秒片段，合计 500 段。五折按人划分，120 棵树的固定随机森林仅拟合其余参与者原始记录，各处理条件预测相同测试子集。均为逐人均值。[逐人结果、区间与混淆矩阵](eye-sleep.json)
+[Sleep-EDF](https://physionet.org/content/sleep-edfx/) 复用原 10 人，每人每阶段等距取 10 个 30 秒片段，合计 500 段。五折按人划分，120 棵树的固定随机森林仅拟合其余参与者原始记录，各处理条件预测相同测试子集。均为逐人均值。[逐人结果、区间与混淆矩阵](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/eye-sleep.json)
 
 | 分支 | Macro-F1 | N3 召回 | N3 Delta 变化 dB |
 |---|---:|---:|---:|
@@ -76,7 +76,7 @@
 
 单路是移除参考要求的压力测试。看到退化后追加同批同步水平 EOG 复测，未修改模型或阈值。后者加护栏的 N3 召回区间为 40%–64%，原始 64%–83%。不能把分期标签当作伪迹标注，不能把这 500 段与原全量研究直接比较。该版本不适合睡眠分期。
 
-[肌电带宽对照](emg_rate.py)使用同批原网格 256 Hz 实录片段，各自训练 8 轮 CNN-T，膨胀率分别为 1/2/4/8/1 与 1/5/10/21/4，时间感受野约 1.28 秒。100 Hz 分支使用多相抗混叠重采样，仅把残差映回 256 Hz。测试统一在原网格。0 dB 肌电 RRMSE 从 0.881 降至 0.519，但无添加 RRMSE 从 0.150 升至 0.220，45–76 Hz 功率绝对误差从 0.63 升至 7.30 dB。[结果](emg-rate.json)提示带宽有影响，但无法排除膨胀率差异。未接入自动清洗，也未验证更高原始采样率的数据。
+[肌电带宽对照](emg_rate.py)使用同批原网格 256 Hz 实录片段，各自训练 8 轮 CNN-T，膨胀率分别为 1/2/4/8/1 与 1/5/10/21/4，时间感受野约 1.28 秒。100 Hz 分支使用多相抗混叠重采样，仅把残差映回 256 Hz。测试统一在原网格。0 dB 肌电 RRMSE 从 0.881 降至 0.519，但无添加 RRMSE 从 0.150 升至 0.220，45–76 Hz 功率绝对误差从 0.63 升至 7.30 dB。[结果](https://github.com/HamsterLee0123/NeuroClean/blob/fba27a604aa7eed5ce5d64fed198d3c3bb9d41bd/research/emg-rate.json)提示带宽有影响，但无法排除膨胀率差异。未接入自动清洗，也未验证更高原始采样率的数据。
 
 ## 复现
 
