@@ -3962,3 +3962,9 @@ dialog:has(#research-profile) {width:min(690px,calc(100vw - 28px))}
 #research-audit {border-radius:0;margin:0;font-size:13px}
 #rp-run {margin:0 0 0 auto;width:auto;padding:8px 14px}
 #rp-run:disabled {opacity:.45}
+
+#rp-eye input[type=file] {display:block;max-width:100%;margin-top:6px}
+#rp-sync {white-space:pre-line;font-weight:600;margin-top:8px}
+#eye-jump {padding:8px 16px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
+#eye-marker {max-width:min(360px,70vw);padding:6px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+#rp-anchors { max-height: 10rem; overflow: auto; font-size: 12px; }

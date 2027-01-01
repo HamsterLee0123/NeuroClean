@@ -1,5 +1,8 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "同时有 EEG 眼电标记": "Coincident EEG blink mark",
+  "眼动事件": "Eye events",
+  "定位波形 ↗": "Locate waveform ↗",
   "研究配置": "Research profile",
   "研究配置 · 预览计划": "Research profile · Preview plan",
   "查看并运行研究计划": "Review and run plan",
