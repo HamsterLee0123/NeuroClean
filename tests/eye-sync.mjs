@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {alignEye,parseEye,eyeEvents,eyeEvidence} from "../eye-sync.js";
+import {chatSummary} from "../chat.js";
 import {plan,profileAudit} from "../profile.js";
 import {processRecord} from "../engine.js";
 
@@ -64,4 +65,12 @@ test("FRP uses fixations only, checks overlap across conditions and compares ear
   assert.equal(eye.blinkMatches[0].coincident,true);
   assert.equal(eyeEvidence(sync,[[]])[0].coincident,false);
   assert.equal(record.events.length,3);
+});
+
+test("API summary excludes eye clock, events and user labels",()=>{
+  const config={mode:"observe",profile:{...p,conditions:["private"]}};
+  const metrics={removed:0,profileAudit:{eye:{all:[{condition:"private"}]}}};
+  const summary=chatSummary({},record,[{config,metrics}],record.channels,0,0,1);
+  assert.deepEqual(summary.steps,[{method:"observe",changeRmsUv:0}]);
+  assert.doesNotMatch(JSON.stringify(summary),/private|eyeSync|events|anchors|offsetMs/);
 });

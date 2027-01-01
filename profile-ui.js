@@ -223,9 +223,10 @@ export function profileResult(config,audit) {
     if(p.study==="sleep" || p.target==="sleep") lines.push("Delta "+pair("deltaUv2")+" · Sigma "+pair("sigmaUv2")+" µV²\n"+t("每导联平均候选 · 慢波 ","Mean candidates per lead · slow ")+pair("slow")+t(" · 纺锤 "," · spindle ")+pair("spindle")+t("。K 复合波与分期未评估。"," · K-complexes and staging not assessed."));
     if(p.study==="rest" || p.target==="rest") lines.push("Alpha Hz · "+audit.spatial.slice(0,5).map(r=>"#"+r.ch+" "+fmt(r.before.alphaHz)+"→"+fmt(r.after.alphaHz)).join(" · "));
   }
-  for (const c of audit.conditions.slice(0,6)) lines.push(c.condition+" · "+t("完整窗 / 标记 ","Complete / marked ")+c.complete+"/"+c.total+
+  const conditions=audit.eye?.all ?? audit.conditions;
+  for (const c of conditions.slice(0,6)) lines.push(c.condition+" · "+t("完整窗 / 标记 ","Complete / marked ")+c.complete+"/"+c.total+
     (c.before?" · "+["meanUv","latencyMs","smeUv"].map((k,i)=>["µV","ms","SME µV"][i]+" "+fmt(c.before[k])+"→"+fmt(c.after[k])).join(" · "):t(" · 未评估"," · not assessed")));
-  if (audit.conditions.length) lines.push(t("不丢弃完整试次。SME 至少需要两次。","Complete trials are retained. SME needs at least two trials."));
+  if (conditions.length) lines.push(t("不丢弃完整试次。SME 至少需要两次。","Complete trials are retained. SME needs at least two trials."));
   if(audit.eye) {
     const f=audit.eye;
     lines.push(t("眼动眨眼与 EEG 标记同时出现 ","Eye blinks with EEG marks ")+f.blinkMatches.filter(b=>b.coincident).length+"/"+f.blinkMatches.length+

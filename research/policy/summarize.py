@@ -41,3 +41,16 @@ with (out/'paired.csv').open('w', newline='') as f:
                 boot = rng.choice(d,(10000,len(d))).mean(axis=1)
                 sd = d.std(ddof=1) if len(d)>1 else 0
                 w.writerow([mode,other,k,len(d),d.mean(),*np.quantile(boot,[.025,.975]),d.mean()/sd if sd else ''])
+
+# The baseline can report a blink anywhere in the block. Only the
+# evidence-qualified masks below have sample bounds in the trial audit.
+audit = json.loads((out/'audit.json').read_text())
+assert all(not row['mask'] for row in audit if row['real'])
+with (out/'coverage.csv').open('w', newline='') as f:
+    w = csv.writer(f)
+    w.writerow(['sid','lead','block','any_blink','any_trial','trial_intersects_injection'])
+    for row in audit:
+        if row['mask']:
+            a,b = row['mask']
+            hit = any(e['a']<b and e['b']>a for e in row['events'])
+            w.writerow([row['sid'],row['lead'],row['block'],int(row['detected']>0),int(bool(row['events'])),int(hit)])

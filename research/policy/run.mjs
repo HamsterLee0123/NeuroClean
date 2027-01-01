@@ -73,7 +73,7 @@ for (const real of [false,true]) {
   for(const c of cases) {
     const {sid,i,j,lead,errors,ic}=c;
     const id={sid,real,block:j,lead:i};
-    audit.push({...id,mask:c.real?null:c.mask??null,errors,ic,detected:lead.detected,blocked:lead.blocked,events:lead.options.map(event=>({
+    audit.push({...id,mask:real?null:c.mask??null,errors,ic,detected:lead.detected,blocked:lead.blocked,events:lead.options.map(event=>({
       ...event,trials:event.trials.map(({z,...trial})=>({...trial,validation:evaluate(c,z),
         failures:Object.fromEntries(rules.map(r=>[r.mode,failures(event,trial,r)]))}))
     }))});

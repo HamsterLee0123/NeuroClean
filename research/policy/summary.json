@@ -1,0 +1,90 @@
+[
+  {
+    "mode": "original",
+    "projection": 1,
+    "orthogonal": 0,
+    "outside": 0,
+    "rmsError": 7.511242,
+    "identity": 0,
+    "heldR": 0.6290184,
+    "pairedChanged": 0,
+    "realChanged": 0
+  },
+  {
+    "mode": "production",
+    "projection": 0.9721069,
+    "orthogonal": 1.490034,
+    "outside": 1.473051,
+    "rmsError": 7.668322,
+    "identity": 1.227816,
+    "heldR": 0.6075961,
+    "pairedChanged": 25,
+    "realChanged": 22
+  },
+  {
+    "mode": "rest-early",
+    "projection": 0.9946656,
+    "orthogonal": 0.5233142,
+    "outside": 0.512117,
+    "rmsError": 7.697958,
+    "identity": 0.7561787,
+    "heldR": 0.6157089,
+    "pairedChanged": 11,
+    "realChanged": 15
+  },
+  {
+    "mode": "rest",
+    "projection": 0.9946656,
+    "orthogonal": 0.5233142,
+    "outside": 0.512117,
+    "rmsError": 7.697958,
+    "identity": 0.7929972,
+    "heldR": 0.6157089,
+    "pairedChanged": 11,
+    "realChanged": 15
+  },
+  {
+    "mode": "erp-early",
+    "projection": 1,
+    "orthogonal": 0.2380713,
+    "outside": 0.244256,
+    "rmsError": 7.701669,
+    "identity": 0.7561787,
+    "heldR": 0.6237244,
+    "pairedChanged": 5,
+    "realChanged": 7
+  },
+  {
+    "mode": "erp",
+    "projection": 1,
+    "orthogonal": 0.2380713,
+    "outside": 0.244256,
+    "rmsError": 7.701669,
+    "identity": 0.7561787,
+    "heldR": 0.6237244,
+    "pairedChanged": 5,
+    "realChanged": 7
+  },
+  {
+    "mode": "tf-early",
+    "projection": 1,
+    "orthogonal": 0.2380713,
+    "outside": 0.244256,
+    "rmsError": 7.701669,
+    "identity": 0.7561787,
+    "heldR": 0.6229189,
+    "pairedChanged": 5,
+    "realChanged": 8
+  },
+  {
+    "mode": "tf",
+    "projection": 1,
+    "orthogonal": 0.2380713,
+    "outside": 0.244256,
+    "rmsError": 7.701669,
+    "identity": 0.7929972,
+    "heldR": 0.6229189,
+    "pairedChanged": 5,
+    "realChanged": 8
+  }
+]
