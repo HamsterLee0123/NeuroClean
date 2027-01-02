@@ -176,7 +176,7 @@ export function openProfile(record,previous,dialog,execute,replacing,draft=previ
     const p={version:"NC-RP-1",study,target:$("target").value,band:[+$("low").value,+$("high").value],
       window:[+$("start").value/1000,+$("end").value/1000],conditions:selected("conditions"),
       leads:selected("leads").length?selected("leads").map(Number):leads,
-      method:Number(how)?"notch":how,notchHz:Number(how)||null,mains,validEOG};
+      recommended:true,method:Number(how)?"notch":how,notchHz:Number(how)||null,mains,validEOG};
     if (proposed) p.draft=draft;
     if (eyeMode() && sync?.ok) {
       p.eyeSync=sync;
@@ -230,9 +230,9 @@ export function openProfile(record,previous,dialog,execute,replacing,draft=previ
 }
 
 export function profileResult(config,audit) {
-  const p=config.profile;
+  const p=config.profile ?? config.studyConfig.profile;
   const lines=[name(p.study)+" · "+p.band.join("-")+" Hz · "+
-    (config.mode==="observe"?t("仅审核，未改动波形","Audit only, unchanged"):config.mode==="auto"?t("局部眼电清洗","Local ocular cleaning"):p.notchHz+" Hz")];
+    (config.studyConfig?t("自定义方案","Custom plan"):config.mode==="observe"?t("仅审核，未改动波形","Audit only, unchanged"):config.mode==="auto"?t("局部眼电清洗","Local ocular cleaning"):p.notchHz+" Hz")];
   if (!audit.spatial.length) lines.push(t("频谱审核需 ≥100 Hz 且 ≥8 秒。","Spectral audit requires ≥100 Hz and ≥8 s."));
   else {
     const mean=(side,key)=>audit.spatial.reduce((s,r)=>s+r[side][key],0)/audit.spatial.length;

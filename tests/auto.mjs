@@ -399,3 +399,13 @@ test("Delta guard distinguishes common ocular loss, residual damage and amplific
   for (const db of [-3.01,3.01,NaN]) assert.ok(riskCheck(x,y,db).failed.includes("Delta"));
   assert.ok(riskCheck(y,x,0).failed.includes("Delta"));
 });
+
+test("an EMG-only custom step cannot silently run the Mix-F blink correction", async () => {
+  const d = demo("blink");
+  const record = inspect({...d, units:d.names.map(()=>"μV")});
+  const config = {mode:"auto",branch:"NC-auto-Mix",emgRegression:true,emgOnly:true};
+  const {clean,log} = await processRecord({record,scan:screen(record),config},()=>{});
+  assert.deepEqual(clean,record.channels);
+  assert.equal(log.policy.id,"EMG-HP25-1");
+  assert.ok(log.groups.every(g=>g.rows.every(r=>r.type==="muscle")));
+});

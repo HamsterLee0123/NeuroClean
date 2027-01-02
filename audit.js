@@ -9,6 +9,7 @@ export const labels = {
   unresolvedHigh: "高频来源待查，仅标注",
   unsupported: "缺少同区或独立参考支持",
   mixed: "眼电与肌电或高频线索重叠",
+  emgReference: "肌电参考不足或疑似重复，保留输入",
   mixEyeOnly: "肌电线索有支持，仅标注",
   mixBoundary: "无法可靠估计完整眼电事件，保留输入",
   mixEvidence: "Mix-F 缺少强 EOG 相关或充分的额前空间证据",
@@ -26,7 +27,7 @@ export const outcomes = {
 const reason = {
   profileBand:"研究频带或 Alpha 峰变化超限",
   localAlpha: "局部 Alpha 变化", localSigma: "局部 Sigma 变化",
-  localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 增强",
+  localBeta: "局部 Beta 变化", locallowGamma: "局部 30–45 Hz 变化超限",
   highChange: "高频包络变化超限",
   reference: "强参考相关未下降",
   projection: "眼电投影未下降或支持不足",
@@ -65,7 +66,8 @@ export function explain(group, e, record) {
   }
   if (e.modification) {
     const { weights, epoch, samples, rmsUv, peakUv } = e.modification;
-    lines.push(`实际采用 ${weights} 第 ${epoch} 轮，修改 ${samples} 点，子段差值 RMS ${rmsUv.toPrecision(3)} μV，最大绝对差 ${peakUv.toPrecision(3)} μV`);
+    const method = e.modification.method ?? `${weights} 第 ${epoch} 轮`;
+    lines.push(`实际采用 ${method}，修改 ${samples} 点，子段差值 RMS ${rmsUv.toPrecision(3)} μV，最大绝对差 ${peakUv.toPrecision(3)} μV`);
   }
   if (e.referenceCheck) {
     const { name, metric, before, after, improved } = e.referenceCheck;
@@ -290,7 +292,7 @@ export function inspectAudit(log, record, channel, time, dialog, locate) {
         (e.outcome && e.outcome !== "unchanged" ? outcomes[e.outcome] :
           (e.outcome ? "未修改  " : "") + (e.reason === "localQC" ? e.quality : labels[e.reason])) +
         (e.strength ? "  " + e.strength + "%" : "") +
-        (e.modification ? "  " + e.modification.weights + "  改动 " + e.modification.samples + " 点" : "");
+        (e.modification ? "  " + (e.modification.method ?? e.modification.weights) + "  改动 " + e.modification.samples + " 点" : "");
       b.onclick = () => {
         $("modal").close();
         locate(g.ch, e);

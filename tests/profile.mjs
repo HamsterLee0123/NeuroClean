@@ -94,3 +94,26 @@ test("a requested sleep notch is limited to EEG with matching QC evidence",async
   assert.deepEqual(clean.slice(1),r.channels.slice(1));
   await assert.rejects(processRecord({record:r,config:{...config,profile:{...config.profile,confirmed:false}}},()=>{}));
 });
+
+test("recommended profiles require evaluated scope, matching evidence and event windows", () => {
+  const p={...profile,recommended:true};
+  assert.equal(plan(record,p).mode,"auto");
+  for (const study of ["sleep","rest","tf","eye","custom"]) {
+    const result=plan(record,{...p,study,target:study});
+    assert.equal(result.mode,"observe");
+    assert.ok(result.reasons.includes("unvalidated"));
+  }
+  assert.equal(plan(record,{...p,validEOG:[]}).mode,"observe");
+});
+
+test("a composed draft protects individual trial windows and audited band power", () => {
+  const x=Float32Array.from(record.channels[0],(_,i)=>Math.sin(2*Math.PI*i/100));
+  const r={...record,channels:[x]};
+  const changed=x.slice();
+  changed[260]+=1;
+  changed[460]-=1;
+  const audit=(out,events)=>profileAudit(r,[out],profile,events,null,true);
+  assert.throws(()=>audit(changed,r.events),/保护/);
+  assert.throws(()=>audit(x.map(v=>v*.4),[]),/保护/);
+  assert.equal(audit(x.slice(),r.events).nonEEGIntact,true);
+});

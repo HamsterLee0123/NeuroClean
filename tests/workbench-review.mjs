@@ -83,7 +83,7 @@ test("groupDecisionEvents merges simultaneous multi-channel blinks while keeping
   assert.deepEqual(events[0].channels.sort(), [0, 1]);
   assert.equal(events[0].entries.length, 2);
   assert.equal(events[0].modified, true);
-  assert.deepEqual(events[0].eogLeads, [3]);
+  assert.deepEqual(events[0].referenceLeads, [3]);
   assert.equal(events[1].modified, false);
   assert.equal(events[1].hasConflict, true);
   assert.equal(events[1].needsReview, true);

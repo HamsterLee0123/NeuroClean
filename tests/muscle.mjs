@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { processRecord } from "../engine.js";
+import { groupDecisionEvents, summarizeCleaning } from "../workbench-review.js";
 import { scanChannel, sharedEvents } from "../detector.js";
 import { reviewSpatial, laneOf, muscleEstimate } from "../spatial.js";
 import { autoClean } from "../auto-clean.js";
@@ -50,6 +52,7 @@ test("broad short bursts need edge location or independent EMG, plus a pair for 
   assert.equal(label(["T7", "TP7"]), "high");
   assert.equal(label(["C3", "C4"]), "high");
   assert.equal(label(["C3", "C4", "EMG"]), "muscle");
+  assert.equal(label(["C3", "C4", "肌电"]), "muscle");
   assert.match(muscleEstimate(x, fs, 4.5), /dB/);
   assert.match(muscleEstimate(x, 100, 4.5), /至少/);
 });
@@ -142,4 +145,38 @@ test("sustained broadband candidates can surface without a local RMS burst", () 
   assert.ok(
     events.some((e) => e.emg?.sustained && !e.emg.burst && !e.emg.peak),
   );
+});
+
+test("opt-in EMG regression requires a distinct synchronous reference and confines edits to approved bursts", async () => {
+  let seed = 3;
+  const noise = () => (seed = Math.imul(seed,1664525)+1013904223|0) / 2147483648;
+  const ref = Float32Array.from({length:fs*10}, (_,i) =>
+    noise()*(i>=fs*4.5 && i<fs*5.25 ? 100 : 1));
+  const eeg = ref.map((v,i) => v*70/100+noise()*6+Math.sin(.08*i)*6);
+  const config = {mode:"auto",branch:"NC-auto-Mix",emgRegression:true,emgOnly:true};
+  const scan = {byLead:[scanChannel(eeg,fs).events,[]],warnings:[],events:[]};
+  const run = async (reference, enabled=true) => {
+    const record = inspect({fs,channels:[eeg,reference],names:["C3","EMG"],units:["μV","μV"]});
+    return {record,...await processRecord({record,scan,config:{...config,emgRegression:enabled}},()=>{})};
+  };
+  for (const args of [[ref,false],[eeg],[ref.map(()=>0)],[ref.map((v,i)=>i%2 ? -v : v)]]) {
+    const {record,clean,log} = await run(...args);
+    assert.equal(log.changed,0);
+    assert.deepEqual(clean,record.channels);
+  }
+  const {record,clean,log,metrics} = await run(ref);
+  const row = log.groups.flatMap(g=>g.rows).find(e=>e.changed);
+  assert.equal(row.modification.method,"EMG-HP25-1");
+  assert.equal(row.attempts.length,4);
+  assert.equal(row.outcome,"modifiedUncertain");
+  assert.equal(row.referenceCheck,null);
+  assert.deepEqual(clean[1],ref);
+  assert.ok(log.changed>0);
+  const a = Math.round(row.start*fs), b = Math.round(row.end*fs);
+  assert.deepEqual(clean[0].slice(0,a+1),eeg.slice(0,a+1));
+  assert.deepEqual(clean[0].slice(b-1),eeg.slice(b-1));
+  const grouped = groupDecisionEvents(log,record);
+  assert.deepEqual(grouped[0].referenceLeads,[1]);
+  const summary = summarizeCleaning({record,clean,metrics,auditLog:log,applied:config,grouped});
+  assert.match(summary.headline,/肌电/);
 });

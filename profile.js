@@ -21,7 +21,7 @@ export function plan(record,p) {
   const method=p.method;
   if (method==="mix") {
     if (fs<125 || channels[0].length<8*fs) reasons.push("rate");
-    if (targets.some(k=>["sleep","eye"].includes(k))) reasons.push("unvalidated");
+    if (targets.some(k=>["sleep","eye"].includes(k) || (p.recommended && k!=="erp"))) reasons.push("unvalidated");
     if (targets.includes("erp") && !p.validEOG.length) reasons.push("eog");
     if (timed && !events.some(e=>e.onset+Math.min(-.2,p.window[0])>=0 &&
       e.onset+p.window[1]<=channels[0].length/fs)) reasons.push("events");
@@ -109,11 +109,24 @@ function epochs(record,clean,p,events) {
 }
 
 // Bounded, evenly spaced 8 s audit windows. Never use them as whole-night counts.
-export function profileAudit(record,clean,p,events,eyeInput) {
+export function profileAudit(record,clean,p,events,eyeInput,checkDraft=false) {
   const {fs,channels,types}=record;
   const n=Math.round(fs*8),count=fs>=100?Math.min(8,Math.floor(clean[0].length/n)):0;
   const starts=Array.from({length:count},(_,i)=>Math.round(i*(clean[0].length-n)/Math.max(1,count-1)));
   const sleep=p.study==="sleep" || p.target==="sleep";
+  // A composed plan is checked against its original input, not just the last stage.
+  const reject = () => { throw Error("自定义方案未通过研究保护检查，已保留原样。"); };
+  if (checkDraft) {
+    if (!count) reject();
+    let checked=0;
+    for (const event of events) {
+      const a=Math.max(checked,Math.floor((event.onset+Math.min(-.2,p.window[0]))*fs));
+      const b=Math.ceil((event.onset+p.window[1])*fs);
+      if (b<=a) continue;
+      checked=b;
+      if (types.some((type,ch)=>type==="EEG" && channels[ch].subarray(a,b).some((v,i)=>v!==clean[ch][a+i]))) reject();
+    }
+  }
   function measure(x) {
     const psd=new Float64Array(128);
     const counts={slow:0,spindle:0};
@@ -128,7 +141,15 @@ export function profileAudit(record,clean,p,events,eyeInput) {
   const spatial=count?p.leads.map(ch=>{
     const before=measure(channels[ch]);
     const same=starts.every(i=>channels[ch].subarray(i,i+n).every((v,j)=>v===clean[ch][i+j]));
-    return {ch,before,after:same?before:measure(clean[ch])};
+    const after=same?before:measure(clean[ch]);
+    if (checkDraft && !same) {
+      if (sleep && (after.slow<before.slow || after.spindle<before.spindle)) reject();
+      for (const i of starts) {
+        const power=x=>spectrum(resample(x.subarray(i,i+n),fs));
+        if (profileGuard(p,power(channels[ch]),power(clean[ch])).fail) reject();
+      }
+    }
+    return {ch,before,after};
   }):[];
   const conditions=epochs(record,clean,p,events);
   const nonEEGIntact=types.every((t,i)=>t==="EEG" || channels[i].every((v,j)=>v===clean[i][j]));

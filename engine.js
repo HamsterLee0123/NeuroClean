@@ -31,8 +31,8 @@ async function runMethod(
   beforeChannel,
 ) {
   if (config.mode === "auto")
-    // Historic configurations can be viewed but cannot restore automatic EMG removal.
-    return autoClean(record, scan, onProgress, beforeChannel, undefined, profile);
+    return autoClean(record, scan, onProgress, beforeChannel, undefined, profile,
+      !profile && config.branch === "NC-auto-Mix" && config.emgRegression === true, config.emgOnly === true);
   const started = performance.now();
   const clean = [];
   const lags = [];

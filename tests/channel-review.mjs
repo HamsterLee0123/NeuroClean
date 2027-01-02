@@ -110,6 +110,21 @@ Ch1=Fp1,,1,µV`,
   await assert.rejects(read("other.eeg"), /不同的 EEG/);
 });
 
+test("A Chinese muscle label is an EMG reference, excluded from EEG correction", async () => {
+  for (const name of ["EMG", "肌电1", "下颌肌電"])
+    assert.equal(inferType(name), "EMG");
+  const csv = "Fp1,肌电\n" + Array.from({length:800}, (_, i) =>
+    [Math.sin(i / 4), 35 * Math.cos(i)]).join("\n");
+  const d = await readRecording([new File([csv], "emg.csv")], {fs:200,unit:"μV"});
+  const rows = suggestions(d);
+  assert.deepEqual(rows.map(r => r.type), ["EEG", "EMG"]);
+  confirmProfile(d, rows);
+  const before = d.channels[1].slice();
+  const config = {mode:"targeted", targets:["drift"], strength:100};
+  const {clean} = await processRecord({record:d, config}, () => {});
+  assert.deepEqual(clean[1], before);
+});
+
 test("RESP is a selectable, preserved sensor with per-channel units", async () => {
   for (const label of ["RESP", "resp1", "Respiration", "EEG Resp Belt", "Breathing", "呼吸带"])
     assert.equal(inferType(label), "RESP");

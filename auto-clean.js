@@ -1,4 +1,5 @@
 import {profileBlock,profileGuard} from "./profile.js";
+import { zeroPhase } from "./artifacts.js";
 import { blinkEvents } from "./blink-event.js";
 import { qualityAt, qcLabels, localPolicy } from "./quality.js";
 import {reviewSpatial} from "./spatial.js";
@@ -159,10 +160,10 @@ function effect(raw, trial, fs, a, b, e, channels, base, axis) {
       correlation(y, ref, left, right),
     ];
     const [r, s] = reference;
-    if (
+    if ((e.emgFit && !(r >= policy.spatialR)) || (
       Math.abs(r) >= policy.spatialR &&
       (!Number.isFinite(s) || Math.abs(s) >= Math.abs(r))
-    )
+    ))
       failed.push("reference");
   }
   let projection;
@@ -254,8 +255,24 @@ function contextCheck(x, y, originalRhythms, frames, backgroundDeltaDb, profile)
   return guard;
 }
 
+// Fit the synchronous high-frequency waveform, never the rectified envelope.
+// The envelope supports detection but does not determine polarity or gain.
+function fitMuscle(raw, ref, fs, a, b) {
+  const x = zeroPhase(raw, fs, 25, false, true);
+  const y = zeroPhase(ref, fs, 25, false, true);
+  const r = correlation(x, y, a, b);
+  if (!(Math.abs(r) >= policy.spatialR && Math.abs(r) < policy.referenceDuplicateR)) return;
+  let xy = 0, yy = 0;
+  for (let i = a; i < b; i++) {
+    xy += x[i] * y[i];
+    yy += y[i] ** 2;
+  }
+  const gain = xy / yy;
+  return { r, gain, residual: y.map(v => -gain * v) };
+}
+
 function assess(record, ch, byLead, from, to, log, out, recent, weights, profile) {
-  const eyeOnly = weights === mix;
+  const mixMode = weights === mix;
   const { fs, channels } = record,
     raw = channels[ch];
   const start = Math.max(
@@ -266,6 +283,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
     n = Math.round(8 * fs);
   const slice = raw.subarray(base, base + n);
   const rows = jointEvidence(record, byLead, ch, base / fs, (base + n) / fs)
+    .filter(e => !log.policy.emgOnly || e.type === "muscle")
     .filter((e) => e.eyeEvent ? e.start >= from && e.start < to : overlap(e, { start: from, end: to }))
     .map((e) => e.eyeEvent ? e : ({
       ...e,
@@ -283,22 +301,27 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
     if (level > 1 || (level === 1 && !strongEye && !e.pairedMuscle)) e.reason = "localQC";
     else if (e.emg?.lane === "protect") e.reason = "protectedPeak";
     else if (e.emg?.lane === "high") e.reason = "unresolvedHigh";
-    else if (eyeOnly && e.type !== "blink") e.reason = "mixEyeOnly";
+    else if (mixMode && e.type === "muscle" && !log.policy.emgRegression) e.reason = "mixEyeOnly";
+    else if (mixMode && e.type === "muscle" && (
+      !e.emg?.burst || !e.emg.broad || e.emg.lane !== "muscle" || e.persistent ||
+      !(e.reference?.r >= policy.spatialR && e.reference.r < policy.referenceDuplicateR) ||
+      e.reference.index !== e.emg.refIndex || qualityAt(record.qc[e.reference.index], e.start, e.end)
+    )) e.reason = "emgReference";
     else if (e.needsReference) e.reason = "persistent";
     else if (!e.supported) e.reason = "unsupported";
-    else if (eyeOnly && !(e.ocular?.supported && (
+    else if (mixMode && e.type === "blink" && !(e.ocular?.supported && (
       Math.abs(e.reference?.r) >= policy.spatialR ||
       (e.ocular.paired && e.ocular.regional && e.ocular.fdi > 0)
     ))) e.reason = "mixEvidence";
-    else if (eyeOnly && (!e.eyeEvent || e.eyeEvent.ambiguous)) e.reason = "mixBoundary";
+    else if (mixMode && e.type === "blink" && (!e.eyeEvent || e.eyeEvent.ambiguous)) e.reason = "mixBoundary";
     else {
       // Recovered blinks may extend past the current four-second core.
-      const cross = (eyeOnly ? byLead[ch] : rows).filter(b => b.type !== e.type && overlap(b, e));
+      const cross = (mixMode ? byLead[ch] : rows).filter(b => b.type !== e.type && overlap(b, e));
       if (cross.length) {
         // Only a time-aligned EOG can resolve an uncertain high-frequency alert.
         // The high-band envelope and rhythm checks remain mandatory.
-        const supportedEye = eyeOnly
-          ? e.eyeEvent.source === e.reference?.index && Math.abs(e.reference.r) >= policy.spatialR
+        const supportedEye = mixMode
+          ? e.type === "blink" && e.eyeEvent.source === e.reference?.index && Math.abs(e.reference.r) >= policy.spatialR
           : strongEye;
         if (supportedEye && cross.every(b => b.emg?.lane === "high")) e.highOverlap = true;
         else e.reason = "mixed";
@@ -319,7 +342,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
     }
     // Keep a recovered blink intact even across a second boundary.
     for (let start = e.start; start < e.end;) {
-      const end = eyeOnly ? e.end : Math.min(Math.floor(start)+1, e.end);
+      const end = mixMode ? e.end : Math.min(Math.floor(start)+1, e.end);
       const part = { ...e, start, end };
       start = end;
       split.push(part);
@@ -377,7 +400,8 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
   group.rows = split;
   const active = split.filter((e) => !e.reason);
   if (!active.length) return;
-  const candidate = deepDenoise(analysis, fs, { mode: "F", strength: 100 }, weights.models);
+  const candidate = active.some(e => !mixMode || e.type === "blink")
+    ? deepDenoise(analysis, fs, { mode: "F", strength: 100 }, weights.models) : null;
   const fade = Math.max(1, Math.round((fs * policy.taperMs) / 1000));
   const view = out.subarray(base, base + n);
   const context = { base, input, candidates, framesBefore, view, group, accepted: [], axes: [] };
@@ -390,10 +414,21 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
       b = Math.round(e.end * fs) - base;
     const head = e.type === "blink" ? "eog" : "emg";
     const w = group.windows.find((w) => w.start === e.window);
+    let fit;
+    if (mixMode && e.type === "muscle") {
+      const ref = channels[e.reference.index].subarray(base, base + slice.length);
+      fit = fitMuscle(slice, ref, fs, a, b);
+      if (!fit) {
+        e.reason = "emgReference";
+        e.evidence = "conflict";
+        continue;
+      }
+      e.emgFit = { r: fit.r, gain: fit.gain };
+    }
     const initial = nsr(view, fs, w.pos)?.[head];
     e.attempts = [];
     e.reason = "rollback";
-    const axis = eyeOnly && ocularAxis(e,channels,fs);
+    const axis = mixMode && ocularAxis(e,channels,fs);
     let best;
     for (const strength of policy.strengths) {
       // Only the new interval is speculative. Previous edits remain in view.
@@ -404,7 +439,7 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
               Math.PI * Math.min(1, (t - a) / fade, (b - 1 - t) / fade),
             )) /
           2;
-        view[t] = slice[t] + (strength / 100) * m * (candidate[t] - analysis[t]);
+        view[t] = slice[t] + (strength / 100) * m * (fit ? fit.residual[t] : candidate[t] - analysis[t]);
       }
       const check = effect(slice, view, fs, a, b, e, channels, base, axis);
       const attempt = { strength, ...check };
@@ -438,6 +473,8 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
             resample(centered(c.view), fs),
             c.candidates, c.framesBefore, backgroundDeltaDb, profile,
           );
+          if ((fit || c.accepted.some(row => row.emgFit)) && guard.local.lowGamma.min < -policy.maxChangeDb)
+            guard.failed.push("locallowGamma");
           if (guard.failed.length) attempt.fidelityRisk = true;
           if (c === context) {
             if (guard.profileBand) attempt.profileBand=guard.profileBand;
@@ -479,9 +516,10 @@ function assess(record, ch, byLead, from, to, log, out, recent, weights, profile
           }
         }
       }
-      if (!attempt.failed.length && (!best || attempt.projection[1] < best.score)) {
-        best = { strength, score: attempt.projection?.[1], samples: view.slice(a,b), updates };
-        if (!eyeOnly) break;
+      const score = fit ? attempt.after * Math.abs(attempt.reference[1]) : attempt.projection?.[1];
+      if (!attempt.failed.length && (!best || score < best.score)) {
+        best = { strength, score, samples: view.slice(a,b), updates };
+        if (!mixMode) break;
       }
     }
     view.set(best ? best.samples : slice.subarray(a,b), a);
@@ -529,7 +567,7 @@ function referenceCheck(record, clean, ch, e, used) {
     improved: support >= policy.spatialR && Math.abs(after) < Math.abs(before) };
 }
 
-export async function autoClean(record, scan, progress, yieldPage, branch = policy.id, profile) {
+export async function autoClean(record, scan, progress, yieldPage, branch = policy.id, profile, emgRegression = false, emgOnly = false) {
   if (branch !== policy.id && branch !== "NC-auto-2.4") throw Error("未知的智能清洗分支。");
   const weights = branch === "NC-auto-Mix" ? mix : real;
   const started = performance.now();
@@ -566,8 +604,18 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
   });
   reviewSpatial(record,byLead,[]);
   if (weights === mix) {
-    log.policy.fidelity = "EOG-adjusted-1";
-    log.policy.selection = "minimum-ocular-projection";
+    if (emgRegression && !profile)
+      log.policy.emgRegression = { method:"EMG-HP25-1", highpassHz:25, selection:"minimum-envelope-projection" };
+    if (emgOnly) {
+      log.policy.emgOnly=true;
+      log.policy.id=log.policy.denoiser="EMG-HP25-1";
+      log.policy.epoch=null;
+      log.policy.selection="minimum-envelope-projection";
+      log.policy.fidelity="EMG-HP25-1";
+    } else {
+      log.policy.fidelity = "EOG-adjusted-1";
+      log.policy.selection = "minimum-ocular-projection";
+    }
     for (const [ch,list] of byLead.entries()) byLead[ch] = blinkEvents(record,list,ch);
   }
   const eligible = types.flatMap((t, ch) =>
@@ -666,8 +714,9 @@ export async function autoClean(record, scan, progress, yieldPage, branch = poli
           sum += delta * delta;
           peakUv = Math.max(peakUv, Math.abs(delta));
         }
-        e.modification = { weights: log.policy.denoiser, epoch: log.policy.epoch,
-          samples, rmsUv: Math.sqrt(sum / (b - a)), peakUv };
+        const method = e.emgFit ? { method:log.policy.emgRegression.method }
+          : { weights:log.policy.denoiser, epoch:log.policy.epoch };
+        e.modification = { ...method, samples, rmsUv: Math.sqrt(sum / (b - a)), peakUv };
         e.referenceCheck = referenceCheck(record, clean, ch, e, used);
         e.outcome = e.referenceCheck?.improved ? "referenceImproved" : "modifiedUncertain";
       } else if (e.reason === "rollback" && e.attempts.some(a => a.fidelityRisk)) {

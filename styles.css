@@ -3903,8 +3903,6 @@ html:lang(en) .nav-shell nav { justify-content: center; gap: min(1vw,14px) }
   width:110px; border:1px solid var(--line); padding:6px 8px; border-radius:6px;
   font:14px var(--sans); color:var(--ink); background:white;
 }
-#filter-run { width:100%; margin-top:10px }
-#filter-run:disabled { opacity:.55 }
 #preprocess #filter-note { color:var(--primary) }
 #preprocess #filter-note.invalid { color:#974008 }
 #workflow {
@@ -6877,6 +6875,9 @@ body:not([data-route="workspace"]) #assistant {display:none}
 #scan-results .scan-link span {margin-left:auto;font-size:13px;color:var(--muted)}
 
 #process-panel #target-list {display:grid;grid-template-columns:1fr;gap:0}
+#auto-emg-option {margin-bottom:8px;overflow-wrap:anywhere}
+#auto-emg-option .target-choice {font-size:13px}
+#process-panel .target-choice:has(:disabled) {color:var(--muted);cursor:not-allowed}
 #process-panel .target-choice {display:flex;align-items:center;gap:8px;min-height:30px;border:none;background:none;padding:3px 0;font-size:14px}
 #process-panel .target-choice input {margin:0}
 #process-panel .range-ends {display:none}
@@ -7011,6 +7012,25 @@ body:not([data-route="workspace"]) #assistant {display:none}
 .evidence-section .text-btn {font-size:12px}
 #tcn-result {white-space:pre-line;line-height:1.8;background:var(--accent-bg);padding:10px;border-radius:8px}
 /* Processing stages, artifact steps and individual tools */
+#process-panel .plan-box {margin:0 0 12px;font-size:13px;color:var(--secondary);line-height:1.6}
+#recommended-plan summary {padding:0 5px;cursor:pointer;color:var(--primary);font-weight:550}
+#recommended-plan p {margin:6px 4px 0}
+#plan-model {display:inline-block;margin-left:3px;border-radius:4px;padding:1px 5px;background:var(--accent-bg);font:600 11px/1.4 var(--sans)}
+#custom-plan {padding:10px 12px;border-radius:9px;background:var(--accent-bg);overflow-wrap:anywhere}
+#custom-plan strong {color:var(--primary-hover)}
+#custom-plan ol {padding-left:1.5em;margin:4px 0}
+#custom-plan li::marker {color:var(--primary);font-weight:600}
+#custom-plan button {font-size:12px;padding:0}
+#process-panel #run {width:100%}
+#process-panel #review-note:not(:empty) {font-size:12px;line-height:1.55;margin-top:8px}
+#process-panel #advanced-tools {border-top:1px solid var(--line);margin-top:6px}
+#process-panel #advanced-tools>summary {min-height:44px;font-weight:650}
+#process-panel details[name="artifact-domain"]>summary {padding:0 10px;min-height:44px;font-weight:600}
+#process-panel details[name="artifact-domain"]+details {border-top:1px solid var(--line)}
+#process-panel details[name="artifact-domain"][open]>summary {color:var(--primary)}
+#process-panel #tool-ica {padding-inline:10px}
+#process-panel #signal-domain>details>summary {padding-left:8px;font-size:13px}
+
 #process-panel details[name="process-stage"] {
   margin:6px 0 0;
   border:1px solid var(--line);

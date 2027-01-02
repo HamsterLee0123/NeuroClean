@@ -16,7 +16,7 @@ function isConflictRow(row) {
 function rowNeedsReview(row) {
   if (isConflictRow(row)) return true;
   if (row.outcome === "modifiedUncertain") return true;
-  if (["mixed", "unresolvedHigh", "localQC", "persistent", "profileEOG"].includes(row.reason)) return true;
+  if (["mixed", "emgReference", "unresolvedHigh", "localQC", "persistent", "profileEOG"].includes(row.reason)) return true;
   return false;
 }
 
@@ -31,7 +31,7 @@ export function humanRowSummary(row, leadName, en = false) {
         `${leadName}: ${pct}correction, error ${c.before.toFixed(1)} to ${c.after.toFixed(1)} μV.`
       );
     }
-    if (row.referenceCheck?.metric === "correlation") {
+    if (row.referenceCheck?.metric === "correlation" && row.referenceCheck.improved) {
       const c = row.referenceCheck;
       return t(
         `${leadName} 按 ${pct}强度处理，与 ${c.name} 的相关性从 ${Math.abs(c.before).toFixed(2)} 降到 ${Math.abs(c.after).toFixed(2)}。`,
@@ -56,10 +56,12 @@ export function humanRowSummary(row, leadName, en = false) {
   if (row.reason === "profileWindow") return t(`${leadName} 落在研究保护时间窗内，未修改。`, `${leadName} falls inside a protected study window.`);
   if (row.reason === "localQC") return t(`${leadName} 本段信号异常，已跳过。`, `${leadName} skipped due to local signal issue.`);
   if (row.reason === "mixed") return t(`${leadName} 同时出现眼电和高频波动，留待人工核对。`, `${leadName} has both ocular and high-frequency cues.`);
+  if (row.reason === "emgReference") return t(`${leadName} 缺少可信的同步肌电参考，保持原样。`, `${leadName} lacks a reliable synchronous EMG reference.`);
   if (row.reason === "mixEyeOnly") return t(`${leadName} 为疑似肌电，仅标记不处理。`, `${leadName} marked as suspected EMG only.`);
   if (row.reason === "unresolvedHigh" || row.reason === "persistent") return t(`${leadName} 高频波动来源不明，留待核对。`, `${leadName} unresolved high-frequency activity.`);
   if (row.reason === "mixBoundary") return t(`${leadName} 眨眼起止边界不够清晰，保持原样。`, `${leadName} unclear blink boundaries, kept unchanged.`);
   if (row.reason === "mixEvidence" || row.reason === "unsupported") return t(`${leadName} 缺少额前同步或 EOG 参考支持，保持原样。`, `${leadName} lacks frontal or EOG support, kept unchanged.`);
+  if (row.reason === "weak" && row.type === "muscle") return t(`${leadName} 肌电强度未达门槛，保持原样。`, `${leadName} below the EMG threshold, kept unchanged.`);
   if (row.reason === "weak") return t(`${leadName} 眼电强度未达处理门槛，保持原样。`, `${leadName} below cleaning threshold, kept unchanged.`);
   return t(`${leadName} 保持原样。`, `${leadName} kept unchanged.`);
 }
@@ -68,7 +70,8 @@ export function evidenceChips(row, en = false) {
   const t = (zh, eng) => (en ? eng : zh);
   const chips = [];
   if (Number.isFinite(row.reference?.r)) {
-    chips.push([t("EOG 相关性", "EOG r"), Math.abs(row.reference.r).toFixed(2)]);
+    if (row.type === "muscle") chips.push([t("EMG 包络相关", "EMG envelope r"), row.reference.r.toFixed(2)]);
+    else chips.push([t("EOG 相关性", "EOG r"), Math.abs(row.reference.r).toFixed(2)]);
   } else if (Number.isFinite(row.spatial)) {
     chips.push([t("邻近通道相关", "Regional r"), row.spatial.toFixed(2)]);
   }
@@ -85,7 +88,7 @@ function shortReason(row, en = false) {
   const t = (zh, eng) => (en ? eng : zh);
   if (row.changed) {
     return row.outcome === "referenceImproved"
-      ? t("参考相关下降", "EOG ref lower")
+      ? t("参考相关下降", "Ref lower")
       : t("已处理", "Cleaned");
   }
   if (row.outcome === "riskRollback") return t("触发保护回退", "Rolled back");
@@ -95,6 +98,7 @@ function shortReason(row, en = false) {
   if (row.reason === "profileEOG") return t("缺 EOG 参考", "No EOG match");
   if (row.reason === "localQC") return t("局部异常跳过", "Local QC skip");
   if (row.reason === "mixed") return t("眼电/高频重叠", "Mixed cues");
+  if (row.reason === "emgReference") return t("肌电参考待核对", "Check EMG reference");
   if (row.reason === "mixEyeOnly") return t("肌电仅标记", "EMG only");
   if (row.reason === "unresolvedHigh" || row.reason === "persistent") return t("高频待核对", "HF review");
   if (row.reason === "mixBoundary") return t("边界不清晰", "Unclear edges");
@@ -155,8 +159,6 @@ export function groupDecisionEvents(auditLog, record, en = false) {
     target.entries.push(entry);
   }
 
-  const allEogLeads = record.types.flatMap((tp, i) => (tp === "EOG" ? [i] : []));
-
   return merged.map((ev, index) => {
     ev.entries.sort((a, b) => {
       const score = e => (e.row.changed ? 0 : isConflictRow(e.row) ? 1 : 2);
@@ -169,17 +171,15 @@ export function groupDecisionEvents(auditLog, record, en = false) {
     const reviewEntries = ev.entries.filter(e => rowNeedsReview(e.row));
     const refImproved = modifiedEntries.filter(e => e.row.outcome === "referenceImproved").length;
 
-    const eogSet = new Set();
-    for (const e of ev.entries) {
-      const rIdx = e.row.reference?.index;
-      if (Number.isInteger(rIdx) && record.types[rIdx] === "EOG") eogSet.add(rIdx);
-      const oIdx = e.row.ocular?.refIndex;
-      if (Number.isInteger(oIdx) && oIdx >= 0 && record.types[oIdx] === "EOG") eogSet.add(oIdx);
-      const rcIdx = e.row.referenceCheck?.index;
-      if (Number.isInteger(rcIdx) && record.types[rcIdx] === "EOG") eogSet.add(rcIdx);
+    const refType = ev.type === "muscle" ? "EMG" : "EOG";
+    const refs = new Set();
+    for (const {row} of ev.entries) {
+      for (const i of [row.reference?.index, row.ocular?.refIndex, row.emg?.refIndex, row.referenceCheck?.index])
+        if (record.types[i] === refType) refs.add(i);
     }
-    if (!eogSet.size) {
-      for (const i of allEogLeads.slice(0, 2)) eogSet.add(i);
+    if (!refs.size) {
+      for (let i = 0; i < record.types.length && refs.size < 2; i++)
+        if (record.types[i] === refType) refs.add(i);
     }
 
     const primary = ev.entries[0];
@@ -213,7 +213,7 @@ export function groupDecisionEvents(auditLog, record, en = false) {
       entries: ev.entries,
       channels,
       channelNames: channels.map(i => record.names[i]),
-      eogLeads: [...eogSet],
+      referenceLeads: [...refs],
       modified,
       modifiedCount: modifiedEntries.length,
       refImproved,
@@ -312,8 +312,12 @@ export function summarizeCleaning({ record, clean, metrics, applied, auditLog, g
       .map(r => r.referenceCheck);
     const refImproved = refChecks.filter(c => c.improved).length;
 
+    const muscleModified = grouped.filter(e => e.type === "muscle" && e.modified).length;
     let headline;
-    if (!ocularEvents.length) {
+    if (muscleModified) {
+      headline = t(`局部修改了 ${muscleModified} 处疑似肌电、${ocularModified} 处疑似眼电，需复核`,
+        `Edited ${muscleModified} possible EMG and ${ocularModified} ocular events. Review required.`);
+    } else if (!ocularEvents.length) {
       const why = explainUnchanged(auditLog, eegCount);
       headline = t(`波形未改动（${why.title}）`, "Unchanged (no eligible blinks)");
     } else if (ocularModified > 0) {
@@ -328,6 +332,7 @@ export function summarizeCleaning({ record, clean, metrics, applied, auditLog, g
       );
     }
 
+    const refLabel = muscleModified ? t("独立参考", "Held-out reference") : t("独立 EOG 参考", "Held-out EOG");
     let refMetric;
     if (isSynthetic) {
       const imp = metrics?.improvement;
@@ -341,14 +346,14 @@ export function summarizeCleaning({ record, clean, metrics, applied, auditLog, g
       const avgBefore = refChecks.reduce((s, c) => s + Math.abs(c.before), 0) / refChecks.length;
       const avgAfter = refChecks.reduce((s, c) => s + Math.abs(c.after), 0) / refChecks.length;
       refMetric = {
-        label: t("独立 EOG 参考", "Held-out EOG"),
+        label: refLabel,
         value: t(`${refImproved}/${refChecks.length} 下降`, `${refImproved}/${refChecks.length} lower`),
         sub: `|r| ${fmtNum(avgBefore, 2)} → ${fmtNum(avgAfter, 2)}`,
         tone: refImproved > 0 ? "good" : "warn",
       };
     } else {
       refMetric = {
-        label: t("独立 EOG 参考", "Held-out EOG"),
+        label: refLabel,
         value: t("无可用通道", "Unavailable"),
         sub: "",
         tone: "neutral",
@@ -367,7 +372,7 @@ export function summarizeCleaning({ record, clean, metrics, applied, auditLog, g
         {
           label: t("眼电处理", "Blinks cleaned"),
           value: `${ocularModified} / ${ocularEvents.length}`,
-          sub: "",
+          sub: muscleModified ? t(`肌电修改 ${muscleModified} 处`, `${muscleModified} EMG edits`) : "",
           tone: ocularModified > 0 ? "accent" : "neutral",
         },
         refMetric,

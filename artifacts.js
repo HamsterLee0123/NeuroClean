@@ -56,6 +56,8 @@ export function targetProblem(config, record) {
     if (record.fs / 2 <= mainsHz)
       return `处理 ${mainsHz} Hz 工频需要高于 ${2 * mainsHz} Hz 的采样率。`;
   }
+  if (targets.includes("muscle") && scope?.type !== "muscle")
+    return "请先选择手动标注的肌电片段。";
   if (targets.includes("muscle") && record.fs < 80)
     return "肌电处理需要至少 80 Hz 的采样率。";
   if (targets.includes("drift") && record.channels[0].length < 3 * record.fs)

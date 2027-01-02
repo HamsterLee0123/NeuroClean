@@ -1,5 +1,5 @@
 import { eventTime, groupDecisionEvents, summarizeCleaning, buildExportManifest, eventOutcomeText, humanRowSummary, evidenceChips } from "./workbench-review.js";
-import {presets} from "./profile.js";
+import {presets, plan, profileAudit} from "./profile.js";
 import {openProfile,profileResult} from "./profile-ui.js";
 import { apiSettings } from "./api-settings.js";
 import { openCopilot } from "./copilot-ui.js";
@@ -47,6 +47,8 @@ function methodName(config) {
       : high ? high+" Hz 高通" : low ? low+" Hz 低通" : "";
     return [band, notchHz && notchHz+" Hz 工频陷波"].filter(Boolean).join(" → ");
   }
+  if (config.emgOnly) return "EMG 参考回归（实验性）";
+  if (config.mode === "auto" && config.emgRegression) return "眼电清洗 + EMG 参考回归";
   if (config.mode === "auto" && !config.branch) return "眼电清洗";
   if (config.mode === "auto") return config.branch === "NC-auto-Mix"
     ? "眼电清洗" : "历史局部去噪";
@@ -383,6 +385,8 @@ function showMarks(selected) {
       const active = manual[scope.value];
       manual.splice(index,1);
       showMarks(active);
+      if (!manual.length) picked.delete("manual");
+      if (active === m) { setTargets([]); picked.delete("targeted"); }
       redrawConfig();
       draw();
     };
@@ -408,28 +412,34 @@ $("manual-form").onsubmit = e => {
   const mark = {channel:i, start, end, type:$("mark-type").value};
   manual.push(mark);
   showMarks(mark);
+  pick("manual");
+  setTargets([]);
+  picked.delete("targeted");
   redrawConfig();
   locateMark(mark);
 };
-$("detect-nc").onclick = () => {
+function showDetection() {
   showMarkedWave();
   $("channel-review").open = true;
   if (innerWidth < 1024) { setTools(false); setDrawer(true); }
   $("channel-review").scrollIntoView({block:"nearest"});
 };
-$("detect-tcn").onclick = () => {
+function tcnResult(source) {
   pause();
-  const fs = record.fs, raw = record.channels[channel];
+  const fs = source.fs, raw = source.channels[channel];
   const size = Math.round(2 * fs);
   if (fs < 125 || raw.length < size || record.types[channel] !== "EEG")
     return notify("请选择不少于 2 秒、采样率至少 125 Hz 的 EEG 导联。");
   const first = Math.max(0, Math.min(raw.length - size, Math.round((offset + windowSeconds / 2 - 1) * fs)));
-  const risk = qualityAt(record.qc[channel], first/fs, (first+size)/fs);
+  const risk = qualityAt(source.qc[channel], first/fs, (first+size)/fs);
   const estimate = risk > 1 ? null : nsr(raw, fs, first);
-  const panel = $("tcn-result");
-  panel.textContent = "TCN · " + record.names[channel] + " · " + nice(first/fs) + "–" + nice((first+size)/fs) + " s\n" +
+  return "TCN · " + record.names[channel] + " · " + nice(first/fs) + "–" + nice((first+size)/fs) + " s\n" +
     (estimate ? "EOG NSR " + estimate.eog.toFixed(1) + " dB · EMG NSR " + estimate.emg.toFixed(1) + " dB" : "信号质量不足，无法估计") +
     "\n实验性估计，不改变波形。";
+}
+function showTCN(text) {
+  const panel = $("tcn-result");
+  panel.textContent=text;
   panel.hidden = false;
   if (innerWidth < 1024) { setTools(false); setDrawer(true); }
   panel.scrollIntoView({block:"nearest"});
@@ -752,26 +762,20 @@ function filterSettings() {
 function updateFilter() {
   const config = filterSettings();
   const problem = filterProblem(config,record);
-  const pending = $("drift-select").value !== (record.drift?.mode ?? "off");
   $("filter-options").disabled = busy;
-  $("filter-run").disabled = !!problem || pending || busy;
   const note = $("filter-note");
   note.classList.toggle("invalid", !!problem && !!(config.highpassHz != null || config.lowpassHz != null || config.notchHz));
-  note.textContent = pending ? "请先应用基线设置。" : note.classList.contains("invalid") ? problem
+  note.textContent = note.classList.contains("invalid") ? problem
     : config.highpassHz && record.drift?.hz ? "此记录已做过高通，请核对是否需要再次滤波。"
     : config.highpassHz >= 0.5 ? "可能削弱慢波和 ERP。"
     : config.highpassHz === 0.1 ? "首尾约 10 秒可能受滤波影响。" : "";
 }
-$("filter-options").oninput = redrawConfig;
-$("filter-run").onclick = () => run(filterSettings());
 function updateDriftControls() {
   $("drift-panel").hidden = !!steps.length;
   $("drift-locked").hidden = !steps.length;
   const selection = $("drift-select").value;
   const pending = selection !== (record.drift?.mode ?? "off");
-  $("drift-apply").disabled = busy || !pending;
-  $("drift-select").disabled = $("drift-restore").disabled = busy;
-  $("drift-restore").hidden = !record.drift;
+  $("drift-select").disabled = busy;
   $("drift-note").textContent = clean && pending ? "应用后会清除当前去噪结果。" : "";
 }
 
@@ -797,7 +801,6 @@ function showDriftStats() {
 
 async function changeDrift(selection) {
   if (busy || steps.length || selection === (record.drift?.mode ?? "off")) return;
-  if (clean && !confirm(localized("更改基线将清除当前去噪结果并重新检测。继续吗？"))) return;
   const job = new AbortController();
   activeJob = job;
   pause();
@@ -821,15 +824,100 @@ async function changeDrift(selection) {
     }
   }
 }
-$("drift-select").onchange = redrawConfig;
-$("drift-apply").onclick = () => changeDrift($("drift-select").value);
-$("drift-restore").onclick = () => changeDrift("off");
+// A draft never becomes a recommendation just because the last option was cleared.
+let custom = false, completedOrder = null;
+const picked = new Set();
+function pick(key, enabled = true) {
+  custom = true;
+  completedOrder = null;
+  if (enabled) picked.add(key);
+  else picked.delete(key);
+}
+function selectedPlan() {
+  if (!custom) return [studyConfig ?? (record.fs < 125 || duration() < 8
+    ? {mode:"observe"} : settings())];
+  const list = [];
+  const drift = $("drift-select").value;
+  if (drift !== (record.drift?.mode ?? "off")) list.push({mode:"baseline",drift});
+  const filter = filterSettings();
+  if ([filter.highpassHz,filter.lowpassHz,filter.notchHz].some(v=>v!=null)) list.push(filter);
+  for (const id of ["nc","tcn","manual"]) if (picked.has(id)) list.push({mode:id});
+  for (const id of picked) {
+    if (["eog","ecg","targeted"].includes(id)) list.push(settings(id));
+    if (id === "mix") list.push(studyConfig ?? settings());
+    if (id === "emg") list.push({mode:"auto",branch:"NC-auto-Mix",emgRegression:true,emgOnly:true,strength:"adaptive"});
+  }
+  if (picked.has("ica")) list.push(settings("ica"));
+  return list;
+}
+const readOnly = c => ["nc","tcn","manual"].includes(c.mode);
+function planLabel(c) {
+  if (c.mode==="baseline") return $("drift-select").selectedOptions[0].textContent;
+  if (c.emgOnly) return "EMG 参考回归（实验性）";
+  if (c.mode==="auto") return "Mix-F 局部眼电校正";
+  if (c.mode==="ica") return "ICA 分离与人工复核" + (c.fullRank ? " · 完整" : " · 快速");
+  if (c.mode==="nc") return "NeuroClean 检测";
+  if (c.mode==="tcn") return "TCN 辅助检测（实验性）";
+  if (c.mode==="manual") return "复核手动标注";
+  if (c.mode==="targeted" && !c.targets.length) return "指定伪迹片段处理";
+  return stepName(c);
+}
+function planProblem(c) {
+  if (c.mode==="filter") return filterProblem(c,record);
+  if (c.mode==="targeted") return targetProblem(c,record);
+  if (c.mode==="ica") return icaProblem(record);
+  if (c.mode==="eog" && !record.types.includes("EOG")) return "需要同步 EOG 参考通道，请先在「通道质检」核对类型。";
+  if (c.mode==="tcn" && (record.fs<125 || duration()<2 || record.types[channel]!=="EEG"))
+    return "请选择不少于 2 秒、采样率至少 125 Hz 的 EEG 导联。";
+  if (c.mode==="manual" && !manual.length) return "请先添加标注。";
+  if (c.emgOnly && $("auto-emg-option").hidden) return "当前配置不支持 EMG 参考回归。";
+  return "";
+}
+function renderPlan() {
+  const list=selectedPlan(), onlyScan=custom && list.length>0 && list.every(readOnly);
+  $("recommended-plan").hidden=custom;
+  $("custom-plan").hidden=!custom;
+  $("advanced-tools").inert=$("custom-plan").inert=busy;
+  $("regression-pick").checked=picked.has(regressionMode);
+  $("use-regression").hidden=regressionMode==="targeted";
+  const mode=list[0]?.mode;
+  $("plan-model").hidden=mode!=="auto";
+  if (custom) {
+    $("plan-order").replaceChildren(...(completedOrder ?? list.map(planLabel)).map(label=>{
+      const li=document.createElement("li");
+      li.textContent=label;
+      return li;
+    }));
+  } else {
+    $("plan-order").replaceChildren();
+    const focus=studyConfig?.profile;
+    const context=focus ? focus.band.join("–")+" Hz · " : "";
+    $("recommendation").textContent=context+(mode==="observe" ? "仅识别和审核，保留原始波形。"
+      : mode==="filter" ? studyConfig.notchHz+" Hz · 仅处理质检提示工频的 EEG"
+      : "多通道定位 → 参考与空间证据 → TCN 强度复核 → Mix-F 局部试算 → 保真审核。证据不足时保留原样。");
+  }
+  const problem=completedOrder ? "已完成方案，可逐步撤销。" : !list.length ? "请选择处理步骤或恢复推荐方案。" : list.map(planProblem).find(Boolean);
+  const scanning=list.some(c=>["auto","nc"].includes(c.mode) || c.profile?.eyeSync?.ok) && (!syncReview || syncReview.index<0);
+  $("run").disabled=busy || !!problem || scanning;
+  $("run").querySelector("span").textContent=busy ? "处理中…" : onlyScan ? "运行识别"
+    : custom ? "执行所选处理" : mode==="observe" ? "仅识别与审核" : "智能清洗";
+  $("review-note").textContent=problem || (scanning ? "正在扫描各路 EEG…" :
+    clean && !onlyScan ? "运行将替换当前预览。" : "");
+}
 
 function redrawConfig() {
-  const driftPending = $("drift-select").value !== (record.drift?.mode ?? "off");
-
+  const muscle = document.querySelector('#target-list input[value="muscle"]');
+  const marked = manual[$("mark-scope").value]?.type === "muscle";
+  muscle.disabled = !marked || record.fs < 80;
+  if (muscle.disabled) muscle.checked = false;
+  $("emg-policy").textContent = record.fs < 80 ? "肌电需 ≥ 80 Hz" : !marked
+    ? "肌电仅限手动标注的肌电片段。"
+    : "局部衰减约 25 Hz 以上的突发活动，可能影响真实脑电。";
+  const eligible = record.fs>=125 && duration()>=8;
+  $("mix-option").hidden = !eligible || (!!studyConfig && studyConfig.mode!=="auto");
+  $("auto-emg-option").hidden = !!studyConfig || !record.types.includes("EMG") || !eligible;
+  $("auto-emg").disabled = busy;
   const regConfig = settings(regressionMode);
-  const icaConfig = settings("ica");
   updateDriftControls();
   updateFilter();
   showWorkflow();
@@ -842,7 +930,7 @@ function redrawConfig() {
   $("target-range").hidden = regressionMode !== "targeted";
   $("target-options").hidden = !targeted;
   $("target-options").disabled = busy;
-  $("target-list").hidden = $("target-legend").hidden = regressionMode === "ecg";
+  $("target-list").hidden = $("target-legend").hidden = $("emg-policy").hidden = regressionMode === "ecg";
   $("ecg-option").hidden = $("ecg-model").hidden = regressionMode !== "ecg";
   $("eog-fit").disabled = $("ica-size").disabled = busy;
   $("lag-hint").hidden = !regConfig.lagged;
@@ -857,27 +945,19 @@ function redrawConfig() {
     ).join(" ｜ ");
   }
 
-  const autoProblem = driftPending ? "请先应用基线校正，或将基线选回当前方式。"
-    : (!syncReview || syncReview.index < 0) ? "正在扫描各路 EEG…" : "";
-  $("review-note").textContent = autoProblem || (record.fs < 125 || duration() < 8
-    ? "当前记录不足 125 Hz 或 8 秒，仅做伪迹标记不改波形。"
-    : "");
   $("research-plan").querySelector("span").textContent = studyConfig
     ? presets[studyConfig.profile.study][document.documentElement.lang === "en" ? 1 : 0] : "通用";
-  $("research-plan").disabled = busy || driftPending;
+  $("research-plan").disabled = busy;
   $("report").disabled = busy || !outputSignals();
   $("undo").disabled = busy || !(clean || steps.length || record.drift || record.beforeECG);
   $("audit").disabled = $("assistant").disabled = busy;
 
-  const regProblem = driftPending ? "请先应用基线校正，或将基线选回当前方式。"
-    : regressionMode === "eog" && !record.types.includes("EOG") ? "需要同步 EOG 参考通道，请先在「通道质检」核对类型。"
-    : targeted ? targetProblem(regConfig, record) : "";
+  const regProblem = regressionMode==="targeted" && !regConfig.targets.length ? "" : planProblem(regConfig);
   $("eog-mode").hidden = $("eog-guide").hidden = regressionMode !== "eog";
   if (regressionMode === "eog") {
     $("eog-guide").textContent = regProblem || "";
   }
-  const icaErr = driftPending ? "请先应用基线校正，或将基线选回当前方式。" : icaProblem(record);
-  $("ica-limit").textContent = icaErr;
+  $("ica-limit").textContent = icaProblem(record);
   for (const el of all(".strength-label,#strength,.range-ends"))
     el.hidden = regressionMode === "eog";
   $("target-error").textContent = targeted ? regProblem : "";
@@ -885,26 +965,10 @@ function redrawConfig() {
   $("strength-value").textContent = regConfig.strength + "%";
   $("strength").style.setProperty("--pct", regConfig.strength + "%");
 
-  $("run").disabled = busy || Boolean(autoProblem);
-  const action = studyConfig?.mode === "observe" ? "复核标记"
-    : studyConfig?.mode === "filter" ? "应用陷波" : "AI 智能清洗（Mix-F）";
-  $("run").querySelector("span").textContent = busy ? "处理中…" : clean ? action + "（替换）" : action;
-
-  $("regression-run").disabled = busy || Boolean(regProblem);
-  $("regression-run").textContent = regressionMode === "eog" ? "运行 EOG 回归"
-    : regressionMode === "ecg" ? "运行 ECG 回归" : regConfig.scope ? "仅校正选中片段" : "校正整段 EEG";
-  $("ica-run").disabled = busy || Boolean(icaErr);
-  $("filter-run").textContent = clean ? "用滤波替换当前步骤" : "应用滤波";
-  if (clean) $("regression-run").textContent += "（替换）";
-  $("ica-run").textContent = clean ? "复核 ICA 并替换当前步骤" : "分离独立成分";
-
+  renderPlan();
   if (!busy) {
-    const matches = !clean ? false
-      : applied?.profile ? applied.profile === studyConfig?.profile
-      : applied?.mode === "filter" ? methodName(applied) === methodName(filterSettings())
-      : applied?.mode === "auto" ? true
-      : applied?.mode === "ica" ? !!applied.fullRank === icaConfig.fullRank
-      : applied?.mode === regConfig.mode && applied?.strength === regConfig.strength && methodName(applied) === methodName(regConfig);
+    const matches = !!clean && (!!completedOrder || !custom ||
+      JSON.stringify(applied?.sequence)===JSON.stringify(selectedPlan().map(planLabel)));
     const changed = !!clean && !matches;
     $("last-run").hidden = !changed;
     if (changed) {
@@ -968,7 +1032,7 @@ function focusOnEvent(ev, preferredCh = null, zoomEog = true) {
   $("compare-ecg").checked = $("compare-drift").checked = false;
   setComparison();
   if (view !== "wave") document.querySelector('[data-view="wave"]').click();
-  const leads = [...ev.channels.slice(0, 6), ...ev.eogLeads.slice(0, 2)].filter((v, i, a) => a.indexOf(v) === i);
+  const leads = [...ev.channels.slice(0, 6), ...ev.referenceLeads.slice(0, 2)].filter((v, i, a) => a.indexOf(v) === i);
   if (zoomEog && leads.length > 1) {
     focusLeads = leads;
     stacked = true;
@@ -1194,7 +1258,8 @@ function showSummary() {
     syncReview,
     en,
   });
-  $("summary-headline").textContent = summaryData.headline;
+  const lastStep = clean && (steps.length || record.drift || record.beforeECG);
+  $("summary-headline").textContent = (lastStep ? (en ? "Last step · " : "最后一步 · ") : "") + summaryData.headline;
   if (!clean && syncReview?.index >= 0 && !en) {
     const blinks = syncReview.events.filter(e => laneOf(e) === "blink").length;
     $("summary-headline").textContent = blinks ? "多通道同步检测到 " + blinks + " 处疑似眨眼" : "未检出多通道同步眨眼";
@@ -1347,8 +1412,8 @@ function metricText(x) {
 }
 function showResearchAudit() {
   const box=$("research-audit");
-  const step=applied ? {config:applied,metrics} : steps.at(-1);
-  const sync=step?.config.profile?.eyeSync;
+  const step=applied ? {config:applied,metrics} : steps.at(-1) ?? record.drift?.review;
+  const sync=step?.config.profile?.eyeSync ?? step?.config.studyConfig?.profile?.eyeSync;
   $("eye-jump").hidden=!sync?.ok;
   const markers=$("eye-marker");
   markers.replaceChildren();
@@ -1400,6 +1465,9 @@ function loadRecord(next, result = null, sameSegment = false) {
   $("sync-map").replaceChildren();
   if (!sameSegment) steps = result?.steps ?? [];
   record = prepareRecord(next);
+  clearDraft();
+  $("emg-leads").textContent = record.names.filter((_, i) => record.types[i] === "EMG").join(" · ");
+
   $("tcn-result").hidden = true;
   if (!sameSegment) {
     $("channel-review").open = false;
@@ -1418,15 +1486,12 @@ function loadRecord(next, result = null, sameSegment = false) {
   driftOptions($("drift-select"), duration(), record.drift?.mode);
   $("drift-select").value = record.drift?.mode ?? "off";
   if (!sameSegment) {
-    studyConfig = result?.config?.profile ? result.config : null;
+    studyConfig = result?.config?.profile ? result.config : result?.config?.studyConfig ?? null;
+    if (studyConfig) {
+      const profile={...studyConfig.profile,recommended:true};
+      studyConfig={...studyConfig,profile,mode:plan(record,profile).mode};
+    }
     $("show-artifacts").checked = true;
-  }
-  const filter = result?.config?.mode === "filter" ? result.config : null;
-  if (!sameSegment || filter) {
-    $("filter-high").value = filter?.highpassHz ?? "";
-    $("filter-low").value = filter?.lowpassHz ?? "";
-    $("mains-hz").value = filter?.notchHz ?? "";
-
   }
   setComparison();
 
@@ -1470,23 +1535,10 @@ function loadRecord(next, result = null, sameSegment = false) {
   $("ecg-method").value = applied?.lagged ? "lag" : "sync";
   $("eog-fit").value = applied?.byEvent ? "events" : "all";
   $("ica-size").value = applied?.fullRank ? "full" : "quick";
-  if (applied?.mode === "targeted") {
-    setTargets(applied.targets);
-    if (applied.targets.includes("ecg"))
-      $("ecg-channel").value = applied.ecgChannel;
-  }
   regressionMode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
     : ["targeted", "eog"].includes(applied?.mode) ? applied.mode
     : record.types.includes("EOG") ? "eog" : record.types.includes("ECG") ? "ecg" : "eog";
   resetTools();
-  if (applied?.mode === "ica") {
-    $("ica-tools").open = true;
-  } else if (["eog", "targeted"].includes(applied?.mode)) {
-    $(regressionMode === "targeted" ? "target-tools" : "regression-tools").open = true;
-  } else if (filter) {
-    $("preprocess-group").open = true;
-    $("frequency-tools").open = true;
-  }
   $("strength").value = applied && applied.mode !== "auto" ? applied.strength : 85;
   $("channel").innerHTML = record.names
     .map((n, i) => `<option value="${i}">${html(n)}</option>`)
@@ -1536,102 +1588,156 @@ function createWorker() {
   });
 }
 
-async function run(config = settings()) {
-  if (busy || (config.mode === "auto" && (!syncReview || syncReview.index < 0))) return;
-  if (config.mode === "filter" && filterProblem(config,record)) return;
-  if (config.mode === "ica") {
-    if (icaProblem(record)) return;
-    config.strength = 100;
+async function computeStep(source,config,scan,signal,progress) {
+  if (config.mode==="ica") {
+    setStatus("正在分离 ICA 成分…");
+    return reviewICA(source,config,channel,offset,signal,dialog,ica=>
+      tryWorker(createWorker,{ica},signal,progress));
   }
-  if (config.mode === "targeted" && targetProblem(config, record)) {
-    redrawConfig();
-    return;
+  let result;
+  const payload = {
+    record: { ...source, events: config.profile ? source.events.map(({onset,label,source})=>({onset,label,source})) : undefined, beforeECG: undefined, beforeDrift: undefined },
+    config,
+  };
+  if (config.profile?.eyeSync?.ok) {
+    const initial=steps[0]?.record ?? source;
+    const raw=initial.beforeECG ?? initial.beforeDrift?.channels ?? initial.channels;
+    payload.eyeInput={byLead:syncReview.byLead,original:raw===source.channels?null:raw};
   }
-  activeJob?.abort();
-  const job = new AbortController();
-  const signal = job.signal;
-  activeJob = job;
+  if (config.mode==="auto") payload.scan=scan;
+  if (workerAvailable) {
+    result = await tryWorker(createWorker, payload, signal, progress);
+    if (signal.aborted) return;
+    if (!result) workerAvailable = false;
+  }
+  if (!result) {
+    setStatus("正在页面内处理…");
+    result = await processRecord(payload, progress, async () => {
+      // Yield between channels so the timeline can repaint and a new file
+      // or example can cancel the previous run.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (signal.aborted)
+        throw new DOMException("已取消处理", "AbortError");
+    });
+  }
+  return result;
+}
+
+// Stage the entire draft locally. Cancellation, a failed check or an abandoned
+// ICA review must not publish earlier steps or create a partial history entry.
+async function run(list) {
+  if (busy || completedOrder || !list.length || list.some(planProblem)) return;
+  const job = activeJob = new AbortController();
+  const {signal} = job;
   pause();
   setProcessing(true);
-  setStatus("正在处理…");
-  const source = record;
-  const progress = (value) => {
-    if (signal.aborted) return;
-    const percent = Math.round(value * 100) + "%";
-    $("progress-line").firstElementChild.style.width = percent;
-    setStatus("处理中 " + percent);
+  const history = [...steps];
+  const labels = list.map(planLabel);
+  const checks = [];
+  let source = record, result, config, scan, scanInput, tcn;
+  const advance = () => {
+    if (!result) return;
+    history.push({record:source,config,metrics:result.metrics,log:result.log});
+    source = nextInput(source,result.clean);
+    result = null;
   };
-  let result;
-  try {
-    if (config.mode === "ica") {
-      setStatus("正在分离 ICA 成分…");
-      result = await reviewICA(source, config, channel, offset, signal, dialog, (ica) =>
-        tryWorker(createWorker, { ica }, signal, progress),
-      );
-      if (signal.aborted) return;
-      if (!result) {
-        activeJob = null;
-        setProcessing(false);
-        return;
-      }
+  const rescan = async () => {
+    if (scanInput === source) return;
+    scanInput = source;
+    if (source === record) {
+      await syncReview.ready;
+      signal.throwIfAborted();
+      const {byLead,events,warnings} = syncReview;
+      scan = {byLead,events,warnings};
     } else {
-      const payload = {
-        record: { ...source, events: config.profile ? source.events.map(({onset,label,source})=>({onset,label,source})) : undefined, beforeECG: undefined, beforeDrift: undefined },
-        config,
-      };
-      if (config.profile?.eyeSync?.ok) {
-        const initial=steps[0]?.record ?? source;
-        const raw=initial.beforeECG ?? initial.beforeDrift?.channels ?? initial.channels;
-        payload.eyeInput={byLead:syncReview.byLead,original:raw===source.channels?null:raw};
+      const byLead = source.channels.map(()=>[]), warnings=[];
+      for (const [i,raw] of source.channels.entries()) {
+        if (source.types[i]!=="EEG") continue;
+        await new Promise(resolve=>setTimeout(resolve,0));
+        signal.throwIfAborted();
+        const hit = scanChannel(raw,source.fs);
+        byLead[i] = hit.events;
+        if (hit.muscleWarning!=null) warnings.push({channel:i,muscleCoverage:hit.muscleWarning});
       }
-      if (config.mode === "auto") {
-        const {byLead, events, warnings} = syncReview;
-        payload.scan = {byLead, events, warnings};
-      }
-      if (workerAvailable) {
-        result = await tryWorker(createWorker, payload, signal, progress);
+      scan = {byLead,warnings,events:reviewSpatial(source,byLead,sharedEvents(byLead,source))};
+    }
+  };
+  try {
+    for (const [i,item] of list.entries()) {
+      signal.throwIfAborted();
+      const progress = fraction => {
         if (signal.aborted) return;
-        if (!result) workerAvailable = false;
-      }
-      if (!result) {
-        setStatus("正在页面内处理…");
-        result = await processRecord(payload, progress, async () => {
-          // Yield between channels so the timeline can repaint and a new file
-          // or example can cancel the previous run.
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          if (signal.aborted)
-            throw new DOMException("已取消处理", "AbortError");
+        $("progress-line").firstElementChild.style.width = Math.round(100*(i+fraction)/list.length)+"%";
+        setStatus((i+1)+"/"+list.length+" "+labels[i]);
+      };
+      progress(0);
+      advance();
+      if (item.mode==="baseline") {
+        source = await correctDrift(source,item.drift,async (j,n)=>{
+          progress(j/n);
+          await new Promise(resolve=>setTimeout(resolve,0));
+          signal.throwIfAborted();
         });
+        continue;
       }
-      if (signal.aborted) return;
+      if (item.mode==="nc" || item.mode==="auto") await rescan();
+      if (readOnly(item)) {
+        if (item.mode==="tcn") tcn=tcnResult(source);
+        checks.push({mode:item.mode, count:item.mode==="manual"?manual.length:scan?.events.length, tcn:item.mode==="tcn"?tcn:undefined});
+        continue;
+      }
+      config={...item};
+      if (custom) config.sequence=labels;
+      if (config.mode==="ica") config.strength=100;
+      result=await computeStep(source,config,scan,signal,progress);
+      signal.throwIfAborted();
+      if (!result) return;
     }
-    changeIndex = 0;
-    setDisplayMode("both", false);
-    $("wave-difference").setAttribute("aria-pressed","false");
-    clean = result.clean;
-    auditLog = result.log ?? null;
-    if ($("compare-ecg").checked || $("compare-drift").checked) {
-      $("compare-ecg").checked = $("compare-drift").checked = false;
+    signal.throwIfAborted();
+    if (custom && studyConfig?.profile && (source!==record || result)) {
+      const p=studyConfig.profile;
+      const review=profileAudit(record,result?.clean ?? source.channels,p,plan(record,p).events,
+        {byLead:syncReview.byLead},true);
+      const final=result ? {config,metrics:result.metrics} : history.at(-1);
+      if (final) {
+        final.config.studyConfig=studyConfig;
+        final.metrics.profileAudit=review;
+      } else if (source.drift) source.drift.review={config:{studyConfig},metrics:{profileAudit:review}};
+    }
+    if (custom && config) config.recognition=checks;
+    if (source!==record) {
+      steps=history;
+      loadRecord(source,result ? {...result,config} : null,true);
+      custom=true;
+      completedOrder=labels;
+      redrawConfig();
+    } else if (result) {
+      changeIndex=0;
+      clean=result.clean;
+      auditLog=result.log ?? null;
+      metrics=result.metrics;
+      applied=config;
+      $("compare-ecg").checked=$("compare-drift").checked=false;
       setComparison();
+      updateMetrics();
+      draw();
     }
-    metrics = result.metrics;
-    applied = config;
+    if (checks.some(c=>c.mode==="nc")) showDetection();
+    if (checks.some(c=>c.mode==="manual") && manual.length) locateMark(manual[$("mark-scope").value] ?? manual.at(-1));
+    if (tcn) showTCN(tcn);
+    if (result) {
+      $("review-rail").scrollTop=0;
+      if (innerWidth < 1024) setTools(false);
+      await storeResult(source,result,config);
+    } else notify(checks.length ? "已完成识别。" : "已更新基线。");
   } catch (error) {
-    if (signal.aborted) return;
-    activeJob = null;
-    setProcessing(false);
-    $("viewer").dataset.status = "pending";
-    setStatus("处理失败");
-    notify(error.message || "处理失败，请重试。");
-    return;
+    if (!signal.aborted) notify(error.message || "处理失败，请重试。");
+  } finally {
+    if (activeJob===job) {
+      activeJob=null;
+      setProcessing(false);
+    }
   }
-  activeJob = null;
-  setProcessing(false);
-  updateMetrics();
-  if (innerWidth < 1024) setTools(false);
-  $("review-rail").scrollTop = 0;
-  draw();
-  await storeResult(source, result, config);
 }
 
 async function storeResult(source, result, config) {
@@ -1866,7 +1972,7 @@ async function exportSignals() {
   const output = outputSignals();
   if (!output || busy) return;
   const data = record;
-  const suffix = steps.length ? "_pipeline" : applied?.mode === "filter" ? "_filtered" : applied?.branch === "NC-auto-Mix" ? "_NC-auto-Mix" : clean ? "_clean" : record.drift ? "_baseline" : "_ecg";
+  const suffix = steps.length ? "_pipeline" : applied?.mode === "filter" ? "_filtered" : applied?.emgOnly ? "_EMG-HP25-1" : applied?.branch === "NC-auto-Mix" ? "_NC-auto-Mix" : clean ? "_clean" : record.drift ? "_baseline" : "_ecg";
   const tsv = $("export-type").value === "TSV";
   const sep = tsv ? "\t" : ",";
   const parts = [
@@ -1995,13 +2101,9 @@ for (const btn of all("[data-event-tab]")) {
     renderGroupedEvents();
   };
 }
-function showCorrectionTools() {
-  $("artifact-group").open = true;
-  $("correction-group").open = true;
-}
 function resetTools() {
-  showCorrectionTools();
-  for (const panel of all('details[name="processing"]')) panel.open = false;
+  $("advanced-tools").open=false;
+  for (const panel of all('#advanced-tools details[name]')) panel.open=false;
 }
 for (const panel of all('details[name="processing"]')) {
   panel.addEventListener("toggle", () => {
@@ -2034,7 +2136,7 @@ function expand(on) {
 }
 $("guides").innerHTML = [
   ["打开并核对通道", "把脑电文件拖到入口页（BrainVision 需一起选中 .vhdr、.vmrk 和 .eeg）。在顶栏点「通道质检」确认采样率、EOG 通道和坏道。"],
-  ["开始清洗", "点击「AI 智能清洗（Mix-F）」，或在左栏选择连续信号预处理和伪迹处理工具。"],
+  ["开始清洗", "预览推荐清洗方案，点击「智能清洗」。修改进阶处理选项后，请核对顺序再执行。只选识别时不会清洗。"],
   ["对照波形与复核", "点右侧「检出片段」里的任意一条，波形会自动跳到对应时间并放大。切到「差值」可以直接检查删掉的是不是眼电。"],
   ["导出信号与报告", "核对完成后点右上角「导出」，确认已执行的步骤和待复核数量，一键保存清洗后的信号和 JSON 报告。"],
 ]
@@ -2169,46 +2271,59 @@ for (const zone of [$("import"), $("welcome-import")]) {
   };
 }
 $("examples").onclick = showSamples;
-$("target-list").innerHTML = artifactTypes.filter(type => !["ecg","muscle","mains"].includes(type.id))
+$("target-list").innerHTML = artifactTypes.filter(type => !["ecg","mains"].includes(type.id))
   .map(
     (type) =>
       `<label class="target-choice" title="${html(type.hint)}"><input type="checkbox" value="${type.id}" aria-label="${type.label}"><span>${type.label}</span></label>`,
   )
   .join("");
-setTargets(["blink"]);
+setTargets([]);
 all("[data-method]").forEach(button => {
   button.onclick = () => {
     regressionMode = button.dataset.method;
-
     redrawConfig();
   };
 });
-$("preprocess-group").ontoggle = () => {
-  if (!$("preprocess-group").open) $("expert-tools").open = false;
-};
-$("expert-tools").ontoggle = () => {
-  if (!$("expert-tools").open) {
-    $("drift-select").value = record.drift?.mode ?? "off";
+$("advanced-tools").addEventListener("input", ({target:el}) => {
+  custom=true;
+  completedOrder=null;
+  if (el.closest("#manual-form")) {
+    pick("manual");
     redrawConfig();
+    return;
   }
-};
-$("eog-fit").onchange = $("ica-size").onchange = $("target-options").onchange = redrawConfig;
-$("strength").oninput = redrawConfig;
-$("reset").onclick = () => {
-  resetTools();
+  if (el.dataset.pick) pick(el.dataset.pick,el.checked);
+  if (el.id==="ica-size") {
+    $("ica-pick").checked=true;
+    pick("ica");
+  }
+  if (el.closest("#tool-regression")) {
+    if (el.id==="mark-scope") setTargets([]);
+    const include = regressionMode==="targeted" ? !!document.querySelector("#target-list :checked")
+      : el.id!=="regression-pick" || el.checked;
+    pick(regressionMode,include);
+  }
+  redrawConfig();
+});
+function clearDraft() {
+  custom=false;
+  completedOrder=null;
+  picked.clear();
+  for (const el of all("#advanced-tools input[type=checkbox]")) el.checked=false;
+  $("mains-hz").value = $("filter-high").value = $("filter-low").value = "";
   $("mark-scope").value = "";
+  $("drift-select").value = record.drift?.mode ?? "off";
   $("strength").value = 85;
   $("eog-fit").value = "all";
   $("ica-size").value = "quick";
   $("ecg-method").value = "sync";
-  studyConfig = null;
-  regressionMode = record.types.includes("EOG") ? "eog" : record.types.includes("ECG") ? "ecg" : "eog";
-  $("drift-select").value = record.drift?.mode ?? "off";
-  $("expert-tools").open = false;
-  setTargets(["blink"]);
-  $("mains-hz").value = $("filter-high").value = $("filter-low").value = "";
+  $("ecg-channel").value = record.names[record.types.indexOf("ECG")] ?? "";
+}
+$("restore-plan").onclick = $("reset").onclick = () => {
+  clearDraft();
+  resetTools();
   redrawConfig();
-  notify("已恢复默认配置。");
+  notify("已恢复推荐方案。");
 };
 $("cancel-run").onclick = () => {
   if (!activeJob) return;
@@ -2223,14 +2338,13 @@ function editPlan(draft) {
   openProfile(record, draft ? null : studyConfig?.profile, dialog, config => {
     if (source !== record || busy) return;
     studyConfig = config;
-    showCorrectionTools();
+    clearDraft();
+    resetTools();
     redrawConfig();
   }, !!clean, draft);
 }
 $("research-plan").onclick = () => editPlan();
-$("run").onclick = () => run(studyConfig ?? settings("auto"));
-$("regression-run").onclick=()=>run(settings(regressionMode));
-$("ica-run").onclick=()=>run(settings("ica"));
+$("run").onclick = () => run(selectedPlan());
 $("export").onclick = exportSignals;
 $("lead-toggle").onclick = () => {
   if (focusLeads) clearFocus(false);

@@ -61,10 +61,10 @@ failed deltaDb adjustedDeltaDb projectionBeforeUv projectionAfterUv method branc
 trials skipped changedSamples affectedEEG rollbacks highpassHz lowpassHz notchHz rank components excludedCount
 targets strengthPct lagged byEvent references visibleEEG seconds inputRmsUv outputRmsUv differenceRmsUv`).split(/\s+/));
 const codes = new Set((`event advice report sleep ERP ocular general large extreme clipped flat rail duplicate redundant other
-observe profileBand profileEOG profileWindow blink muscle slow spindle alpha localQC persistent protectedPeak unresolvedHigh unsupported mixed mixEyeOnly mixBoundary
+observe profileBand profileEOG profileWindow blink muscle slow spindle alpha localQC persistent protectedPeak unresolvedHigh unsupported mixed emgReference mixEyeOnly mixBoundary
 mixEvidence weak rhythm rollback apply unchanged modifiedUncertain referenceImproved riskRollback Delta Theta Alpha Sigma Beta
 Gamma localAlpha localSigma localBeta locallowGamma highChange reference projection residual newPeak morphology boundary neighbor
-spatial peak eog emg auto filter ica targeted drift spike ecg mains off dc linear hp01 hp05 EOG-adjusted-1 NC-auto-Mix NC-auto-2.4`).split(/\s+/));
+spatial peak eog emg auto filter ica targeted drift spike ecg mains off dc linear hp01 hp05 EMG-HP25-1 EOG-adjusted-1 NC-auto-Mix NC-auto-2.4`).split(/\s+/));
 export function safePacket(packet) {
   function valid(v) {
     if (v===null || typeof v==="boolean" || Number.isFinite(v)) return true;
@@ -88,7 +88,7 @@ export function explanations({goal, qc:q, event:e, steps=[]}) {
     if (e.decision==="rhythm") add("候选与受保护节律重叠，在试算前即保留。节律候选仍需人工确认。","A candidate rhythm overlapped the event. The input was retained before reconstruction. Confirm the rhythm manually.");
     if (e.decision==="localQC") add("局部质检触发保护。先排查接触不良、平直和量程问题，不宜强行重建。","Local QC blocked correction. Check contact, flat traces and acquisition range before considering reconstruction.");
     if (e.decision==="mixed") add("不同来源的线索重叠，无法可靠分开，保留原波形供复核。","Overlapping artifact cues could not be separated reliably. Review the retained input.");
-    if (["persistent","protectedPeak","unresolvedHigh","mixEyeOnly"].includes(e.decision)) add("该标记不满足自动校正条件。请检查稳定谱峰、肌电与设备噪声，避免误删高频脑活动。","This mark was ineligible for automatic correction. Review stable spectral peaks, muscle activity and equipment noise.");
+    if (["persistent","protectedPeak","unresolvedHigh","emgReference","mixEyeOnly"].includes(e.decision)) add("该标记不满足自动校正条件。请检查稳定谱峰、肌电与设备噪声，避免误删高频脑活动。","This mark was ineligible for automatic correction. Review stable spectral peaks, muscle activity and equipment noise.");
     if (e.attempts?.some(a=>a.failed.includes("morphology"))) add("部分校正强度会改变节律形态或时长。请对照原始波形和差值。","At least one strength failed the rhythm shape or duration check. Review candidate timing and the removed signal. Neural loss is not established.");
     if (e.decision==="weak") add("TCN 估计未达到门槛或不可用。噪信比不是眼电发生概率。","The TCN estimate was unavailable or below threshold. NSR is not an artifact probability.");
     if (["mixEvidence","unsupported","mixBoundary"].includes(e.decision)) add("事件证据或边界不足。请对照额前同步和独立眼电，不能据此排除眨眼。","Evidence or boundaries were insufficient. Review frontal synchrony and independent EOG. A blink remains possible.");
@@ -135,7 +135,8 @@ function method({config:c, log, metrics}) {
   if (p) {
     const trials=log.funnel?.trials ?? log.groups.reduce((n,g)=>n+g.rows.filter(e=>e.attempts).length,0);
     const rollbacks=log.groups.reduce((n,g)=>n+g.rows.filter(e=>e.reason==="rollback").length,0);
-    return `${p.id} was configured with ${p.detector} for screening and ${p.denoiser} (epoch ${p.epoch}) for reconstruction. Settings included strengths of ${p.strengths.join("/")}%, an NSR threshold of ${p.nsrDb} dB and a band-change limit of ${p.maxChangeDb} dB (${p.fidelity ?? "original guard"}). Lead segments tested, ${trials}. Skipped leads, ${log.skipped.length}. Rolled-back segments, ${rollbacks}.`;
+    if (p.emgOnly) return `Experimental EMG-HP25-1 used local regression against a synchronous EMG reference high-pass filtered at 25 Hz. Tested ${trials} segments, rolled back ${rollbacks} and changed ${log.changed} samples. No CNN reconstruction was used.`;
+    return `${p.id} was configured with ${p.detector} for screening and ${p.denoiser} (epoch ${p.epoch}) for reconstruction.${p.emgRegression ? " EMG bursts were assessed separately by experimental local regression against a synchronous EMG reference high-pass filtered at 25 Hz." : ""} Settings included strengths of ${p.strengths.join("/")}%, an NSR threshold of ${p.nsrDb} dB and a band-change limit of ${p.maxChangeDb} dB (${p.fidelity ?? "original guard"}). Lead segments tested, ${trials}. Skipped leads, ${log.skipped.length}. Rolled-back segments, ${rollbacks}.`;
   }
   if (c.mode==="filter") return "Forward-backward filtering (second order per direction) used "+
     [c.highpassHz && c.highpassHz+" Hz high-pass",c.lowpassHz && c.lowpassHz+" Hz low-pass",c.notchHz && c.notchHz+" Hz notch (Q=35)"].filter(Boolean).join(", then ")+".";

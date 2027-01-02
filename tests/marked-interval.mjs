@@ -31,3 +31,20 @@ test("invalid manual ranges and non-EEG channels cannot fall back to whole-recor
     assert.throws(()=>makeArtifactProcessor(record,bad));
   }
 });
+
+test("muscle attenuation requires a manual muscle interval on EEG", () => {
+  const eeg = raw.map((v,i) => v + (i > 250 && i < 350 ? 30*Math.sin(i*1.4) : 0));
+  const rec = {...record, channels:[eeg,eeg,eeg], types:["EEG","EEG","EMG"]};
+  const cfg = {...config, targets:["muscle"], scope:{...scope,type:"muscle"}};
+  for (const selection of [undefined, scope, {...scope,type:"blink"}, {...cfg.scope,channel:2}])
+    assert.throws(() => makeArtifactProcessor(rec, {...cfg,scope:selection}));
+  assert.throws(() => makeArtifactProcessor({...rec,fs:64},cfg), /80 Hz/);
+  const run = makeArtifactProcessor(rec,cfg);
+  const out = run(eeg,1);
+  assert.deepEqual(out.slice(0,201),eeg.slice(0,201));
+  assert.deepEqual(out.slice(399),eeg.slice(399));
+  assert.notDeepEqual(out.slice(250,350),eeg.slice(250,350));
+  assert.deepEqual(run(eeg,0),eeg);
+  assert.deepEqual(run(eeg,2),eeg);
+  assert.deepEqual(makeArtifactProcessor(rec,{...cfg,strength:0})(eeg,1),eeg);
+});

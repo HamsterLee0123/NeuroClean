@@ -698,5 +698,6 @@ export function showInspector({
 }
 
 function kindLabel(kind) {
+  if (kind === "EMG") return "EMG（肌电）";
   return kind === "RESP" ? "RESP（呼吸）" : kind;
 }
