@@ -1,5 +1,7 @@
 // English UI messages keyed by their Chinese originals.
 export default {
+  "当前通道标记": "Channel markers",
+  "此记录已做过高通，请核对是否需要再次滤波。": "This recording has already been high-pass filtered. Check before filtering again.",
   "仅校正选中片段": "Correct selected interval only",
   "校正整段 EEG": "Correct entire EEG",
   "色带表示输入初筛标记": "Shading shows input flags",
@@ -1484,7 +1486,8 @@ export default {
   "国际 10–10": "International 10–10",
   "国际 10–5 · 仅匹配 10–10 子集": "10–5 (10–10 subset)",
   "其他布局 · 仅按通道查看": "Other layout",
-  "检测前基线校正": "Baseline correction before detection",
+  "可能削弱慢波和 ERP。": "May attenuate slow waves and ERPs.",
+  "首尾约 10 秒可能受滤波影响。": "Filtering may affect the first and last 10 seconds.",
   "逐路处理本段有效 EEG。高通和去趋势可能改变慢波与 ERP。保留输入后也可在工作台设置。": "Apply to eligible EEG only. High-pass filtering and detrending can weaken slow waves and ERPs.",
   "下载示例 CSV": "Sample CSV",
   "试用检查": "Try example",
@@ -1554,7 +1557,6 @@ export default {
   "· 重新选择": "· Reselect",
   "正在读取文件并检查通道…": "Reading file and checking channels…",
   "无法读取文件。": "Cannot read file.",
-  "正在校正基线并复检": "Correcting baseline and rescanning",
   "RESP（呼吸）": "RESP (breathing)",
   "本机服务不可用，请检查服务配置。": "Local service unavailable. Check configuration.",
   "功率误差 (dB)": "Power error (dB)",

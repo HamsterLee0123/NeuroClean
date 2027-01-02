@@ -13,15 +13,16 @@ const cutoff = { hp01: 0.1, hp05: 0.5 };
 const minimumSeconds = (mode) =>
   cutoff[mode] ? 3 / cutoff[mode] : mode === "linear" ? 3 : 0;
 
-export function driftOptions(select, seconds) {
+// Old reports can display their original high-pass, but new filters live in Frequency filtering.
+export function driftOptions(select, seconds, current = "off") {
   select.replaceChildren(
-    ...Object.entries(driftModes).map(([key, label]) => {
+    ...Object.entries(driftModes).filter(([key]) => !cutoff[key] || key === current).map(([key, label]) => {
       const min = minimumSeconds(key);
       const option = new Option(
         label + (seconds < min ? " · 需 ≥" + min + " s" : ""),
         key,
       );
-      option.disabled = seconds < min;
+      option.disabled = !!cutoff[key] || seconds < min;
       return option;
     }),
   );

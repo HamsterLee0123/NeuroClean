@@ -369,7 +369,7 @@ export function drawLeads({
   }
   const from = Math.floor(offset * record.fs),
     to = from + Math.round(span * record.fs);
-  const showShading = detection || focused || markArtifacts;
+  const showShading = focused || markArtifacts;
   if (showShading && review)
     shade(ctx, review.events, offset, span, left, w, 4, rows * pitch, false);
   let edited = 0, changed = 0;

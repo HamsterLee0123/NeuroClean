@@ -301,7 +301,7 @@ function draw() {
       $("artifact-control").hidden = view !== "wave";
       const marks = view === "wave" && $("show-artifacts").checked;
       $("mark-caption").hidden = !marks;
-      if (marks || view === "detection") signals.manual = manual;
+      if (marks) signals.manual = manual;
       compareWindow(signals);
       if (multi) {
         $("axis-hint").hidden = true;
@@ -311,7 +311,7 @@ function draw() {
           offset,
           span: windowSeconds,
           review: syncReview,
-          detection: view === "detection",
+          detection: reviewingChannel(),
           markArtifacts: marks,
           focusLeads,
           displayMode: signals.clean ? displayMode : "raw",
@@ -328,9 +328,9 @@ function draw() {
         offset,
         span: windowSeconds,
         hover,
-        shared: view === "detection" || marks ? syncReview?.events : [],
-        events: view === "detection" ? channelEvents : marks ? syncReview?.byLead[channel] ?? [] : [],
-        eventIndex: view === "detection" ? eventIndex : -1,
+        shared: marks ? syncReview?.events : [],
+        events: marks ? syncReview?.byLead[channel] ?? [] : [],
+        eventIndex: reviewingChannel() ? eventIndex : -1,
         displayMode: signals.clean ? displayMode : "raw",
       });
     });
@@ -351,10 +351,15 @@ $("mark-window").onclick = fillRange;
 $("manual-tools").ontoggle = () => {
   if ($("manual-tools").open) fillRange();
 };
-function locateMark(m) {
+function showMarkedWave() {
   pause();
   clearFocus(false);
-  document.querySelector('[data-view="detection"]').click();
+  stacked = true;
+  $("show-artifacts").checked = true;
+  document.querySelector('[data-view="wave"]').click();
+}
+function locateMark(m) {
+  showMarkedWave();
   chooseLead(m.channel);
   offset = eventTime(m) - windowSeconds / 2;
   timeline();
@@ -407,9 +412,10 @@ $("manual-form").onsubmit = e => {
   locateMark(mark);
 };
 $("detect-nc").onclick = () => {
-  clearFocus(false);
-  document.querySelector('[data-view="detection"]').click();
-  if (innerWidth < 1024) setTools(false);
+  showMarkedWave();
+  $("channel-review").open = true;
+  if (innerWidth < 1024) { setTools(false); setDrawer(true); }
+  $("channel-review").scrollIntoView({block:"nearest"});
 };
 $("detect-tcn").onclick = () => {
   pause();
@@ -460,7 +466,7 @@ async function scanLeads(source) {
     if (muscleWarning != null) state.warnings.push({channel:i, muscleCoverage:muscleWarning});
     byLead[i] = events;
     eventCache.set(source.channels[i], events);
-    if (channel === i && view === "detection") {
+    if (channel === i && reviewingChannel()) {
       updateDetection();
       draw();
     }
@@ -488,7 +494,7 @@ async function scanLeads(source) {
   state.waveMarks = byLead.map(list => list.filter(e => ["blink","muscle"].includes(laneOf(e))));
   $("hf-warning").hidden = !state.warnings.length;
   $("hf-warning").textContent = state.warnings.length + " 路存在持续高频噪声，可在「通道质检」检查电极。";
-  if (view === "detection") updateDetection();
+  if (reviewingChannel()) updateDetection();
   $("sync-prev").disabled = $("sync-next").disabled = !state.events.length;
   drawOverview($("event-strip"), state.events, duration(), e => {
     if (state !== syncReview) return;
@@ -545,7 +551,7 @@ function centerOnEvent(e) {
   pause();
   const time = eventTime(e);
   offset = time - windowSeconds / 2;
-  if (view === "detection" && record.types[channel] === "EEG") {
+  if (reviewingChannel() && record.types[channel] === "EEG") {
     const local = channelEvents.findIndex(
       v => v.type === e.type && v.start <= time && time < v.end,
     );
@@ -576,7 +582,7 @@ function syncMap() {
   const panel = $("sync-physio");
   panel.parentElement.ontoggle = () => {
     if (!panel.parentElement.open) return;
-    if (!event && view === "detection" && channelEvents[eventIndex]) {
+    if (!event && reviewingChannel() && channelEvents[eventIndex]) {
       showEvidence(panel,record,channel,channelEvents[eventIndex]);
       return;
     }
@@ -640,21 +646,28 @@ $("sync-lab").onclick = () => {
 $("sync-prev").onclick = () => syncEvent(-1);
 $("sync-next").onclick = () => syncEvent(1);
 
+function reviewingChannel() {
+  return view === "wave" && $("channel-review").open;
+}
+$("channel-review").ontoggle = () => {
+  updateDetection();
+  draw();
+};
 function updateDetection() {
-  const active = view === "detection";
   const unit = record.units[channel];
   all(".unit").forEach(
     (el) =>
       (el.textContent = view === "spectrum" ? "dB (" + unit + "²/Hz)" : unit),
   );
-  $("detections").hidden = !active;
+  $("channel-review").hidden = view !== "wave";
+  $("review-lead").textContent = record.names[channel];
   if (!syncReview) {
     const pending = scanLeads(record);
     syncReview.ready = pending;
   }
   $("overlay-note").hidden = true;
   eventIndex = -1;
-  if (!active) return;
+  if (!reviewingChannel()) return;
   const raw = record.channels[channel];
   const isReference = record.types[channel] !== "EEG";
   if (!eventCache.has(raw) && syncReview && !isReference) {
@@ -708,6 +721,7 @@ function stepEvent(step) {
   pause();
   const count = channelEvents.length;
   if (!count) return;
+  $("show-artifacts").checked = true;
   const next =
     eventIndex < 0
       ? step > 0
@@ -743,7 +757,10 @@ function updateFilter() {
   $("filter-run").disabled = !!problem || pending || busy;
   const note = $("filter-note");
   note.classList.toggle("invalid", !!problem && !!(config.highpassHz != null || config.lowpassHz != null || config.notchHz));
-  note.textContent = pending ? "请先应用基线设置。" : note.classList.contains("invalid") ? problem : "";
+  note.textContent = pending ? "请先应用基线设置。" : note.classList.contains("invalid") ? problem
+    : config.highpassHz && record.drift?.hz ? "此记录已做过高通，请核对是否需要再次滤波。"
+    : config.highpassHz >= 0.5 ? "可能削弱慢波和 ERP。"
+    : config.highpassHz === 0.1 ? "首尾约 10 秒可能受滤波影响。" : "";
 }
 $("filter-options").oninput = redrawConfig;
 $("filter-run").onclick = () => run(filterSettings());
@@ -755,13 +772,7 @@ function updateDriftControls() {
   $("drift-apply").disabled = busy || !pending;
   $("drift-select").disabled = $("drift-restore").disabled = busy;
   $("drift-restore").hidden = !record.drift;
-  $("drift-note").textContent = ({
-    off: "",
-    dc: "",
-    linear: "",
-    hp01: "首尾约 10 秒可能受滤波影响。",
-    hp05: "可能削弱慢波和 ERP。",
-  })[selection] + (clean && pending ? " 应用后会清除当前去噪结果。" : "");
+  $("drift-note").textContent = clean && pending ? "应用后会清除当前去噪结果。" : "";
 }
 
 function showDriftStats() {
@@ -930,7 +941,7 @@ function timeline() {
   strip.left = 100 * offset / duration() + "%";
   const selected = channelEvents[eventIndex];
   if (
-    view === "detection" &&
+    reviewingChannel() &&
     selected &&
     (selected.end <= offset || selected.start >= offset + windowSeconds)
   ) {
@@ -1391,6 +1402,7 @@ function loadRecord(next, result = null, sameSegment = false) {
   record = prepareRecord(next);
   $("tcn-result").hidden = true;
   if (!sameSegment) {
+    $("channel-review").open = false;
     manual = result?.manual ?? [];
     $("mark-lead").replaceChildren(...record.names.flatMap((name,i) =>
       record.types[i] === "EEG" ? [new Option(name, String(i))] : []));
@@ -1403,7 +1415,7 @@ function loadRecord(next, result = null, sameSegment = false) {
   if (!sameSegment) { stacked = true; $("display-mean").checked = false; clearFocus(false); }
   $("compare-ecg").checked = false;
   $("compare-drift").checked = !steps.length && !!record.drift && !result;
-  driftOptions($("drift-select"), duration());
+  driftOptions($("drift-select"), duration(), record.drift?.mode);
   $("drift-select").value = record.drift?.mode ?? "off";
   if (!sameSegment) {
     studyConfig = result?.config?.profile ? result.config : null;
@@ -1466,12 +1478,13 @@ function loadRecord(next, result = null, sameSegment = false) {
   regressionMode = applied?.mode === "targeted" && applied.targets.includes("ecg") ? "ecg"
     : ["targeted", "eog"].includes(applied?.mode) ? applied.mode
     : record.types.includes("EOG") ? "eog" : record.types.includes("ECG") ? "ecg" : "eog";
-  closeTools();
+  resetTools();
   if (applied?.mode === "ica") {
     $("ica-tools").open = true;
   } else if (["eog", "targeted"].includes(applied?.mode)) {
     $(regressionMode === "targeted" ? "target-tools" : "regression-tools").open = true;
   } else if (filter) {
+    $("preprocess-group").open = true;
     $("frequency-tools").open = true;
   }
   $("strength").value = applied && applied.mode !== "auto" ? applied.strength : 85;
@@ -1982,7 +1995,12 @@ for (const btn of all("[data-event-tab]")) {
     renderGroupedEvents();
   };
 }
-function closeTools() {
+function showCorrectionTools() {
+  $("artifact-group").open = true;
+  $("correction-group").open = true;
+}
+function resetTools() {
+  showCorrectionTools();
   for (const panel of all('details[name="processing"]')) panel.open = false;
 }
 for (const panel of all('details[name="processing"]')) {
@@ -2165,17 +2183,19 @@ all("[data-method]").forEach(button => {
     redrawConfig();
   };
 });
+$("preprocess-group").ontoggle = () => {
+  if (!$("preprocess-group").open) $("expert-tools").open = false;
+};
 $("expert-tools").ontoggle = () => {
   if (!$("expert-tools").open) {
     $("drift-select").value = record.drift?.mode ?? "off";
     redrawConfig();
-
   }
 };
 $("eog-fit").onchange = $("ica-size").onchange = $("target-options").onchange = redrawConfig;
 $("strength").oninput = redrawConfig;
 $("reset").onclick = () => {
-  closeTools();
+  resetTools();
   $("mark-scope").value = "";
   $("strength").value = 85;
   $("eog-fit").value = "all";
@@ -2203,6 +2223,7 @@ function editPlan(draft) {
   openProfile(record, draft ? null : studyConfig?.profile, dialog, config => {
     if (source !== record || busy) return;
     studyConfig = config;
+    showCorrectionTools();
     redrawConfig();
   }, !!clean, draft);
 }
@@ -2249,7 +2270,6 @@ all("[data-view]").forEach(
   (b) =>
     (b.onclick = () => {
       view = b.dataset.view;
-      if (view === "detection") stacked = true;
       updateDetection();
       all("[data-view]").forEach((x) => {
         x.classList.toggle("selected", x === b);

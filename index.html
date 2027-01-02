@@ -356,165 +356,175 @@
                 </div>
 
                 <button class="qc-link plan-link" id="research-plan"><i data-icon="book"></i>研究场景<span>通用</span></button>
-                <h4 class="custom-title"><b>01</b>连续信号预处理</h4>
-                <details name="processing" id="expert-tools">
-                  <summary><i data-icon="trend"></i>基线漂移校正</summary>
-                  <div id="tool-preprocess" class="tool-pane">
-                    <div id="drift-panel" class="tool-block">
-                      <div class="tool-block-head">
-
-                        <span id="drift-mode"></span>
-                      </div>
-                      <details class="trend-detail"><summary>通道统计</summary><p id="drift-stats" class="tool-meta"></p></details>
-                      <label class="target-parameter stack-field" for="drift-select"><span>校正方式</span>
-                        <select id="drift-select"></select>
-                      </label>
-                      <p id="drift-note" class="tool-hint"></p>
-                      <div class="drift-actions">
-                        <button type="button" class="outline-btn" id="drift-apply">应用基线校正</button>
-                        <button type="button" class="text-btn" id="drift-restore" hidden>撤销校正</button>
-                      </div>
-                    </div>
-                    <p id="drift-locked" class="tool-hint" hidden>已有后续处理，撤销后才能调整基线。</p>
-
-                  </div>
-                </details>
-                <details name="processing" id="frequency-tools">
-                  <summary><i data-icon="sliders"></i>频率滤波</summary>
-                  <div class="tool-pane">
-                    <fieldset aria-label="频率滤波" id="filter-options" class="tool-block">
-
-                      <label class="target-parameter">工频陷波
-                        <select id="mains-hz">
-                          <option value="">不启用</option>
-                          <option value="50">50 Hz</option>
-                          <option value="60">60 Hz</option>
-                        </select>
-                      </label>
-                      <label class="target-parameter">高通 (Hz)
-                        <input type="number" id="filter-high" min="0" step="any" placeholder="不启用" />
-                      </label>
-                      <label class="target-parameter">低通 (Hz)
-                        <input type="number" id="filter-low" min="0" step="any" placeholder="不启用" />
-                      </label>
-                      <p id="filter-note" class="tool-hint" role="status"></p>
-                      <button type="button" class="outline-btn tool-run-btn" id="filter-run">应用滤波</button>
-                    </fieldset>
-                  </div>
-
-                </details>
-                <h4 class="custom-title"><b>02</b>伪迹处理</h4>
-                <h5>伪迹识别</h5>
-                <details name="processing" id="detect-tools">
-                  <summary><i data-icon="scan"></i>自动识别</summary>
-                  <div class="tool-pane">
-                    <button class="outline-btn tool-run-btn" id="detect-nc">NeuroClean 检测</button>
-                    <p class="tool-hint">载入时已自动扫描，点击查看各导联标记。</p>
-                    <button class="outline-btn tool-run-btn" id="detect-tcn">TCN 辅助检测（实验性）</button>
-                    <p class="tool-hint">当前 EEG 导联，视窗中心附近 2 秒。NSR 为估计值，非概率。</p>
-                  </div>
-                </details>
-                <details name="processing" id="manual-tools">
-                  <summary><i data-icon="book"></i>手动标注</summary>
-                  <form id="manual-form" class="tool-pane">
-                    <button type="button" class="text-btn" id="mark-window">填入当前视窗</button>
-                    <label class="target-parameter">导联<select id="mark-lead" translate="no" required></select></label>
-                    <div class="mark-times">
-                      <label class="target-parameter">开始 (s)<input id="mark-start" type="number" min="0" step="any" required></label>
-                      <label class="target-parameter">结束 (s)<input id="mark-end" type="number" min="0" step="any" required></label>
-                    </div>
-                    <label class="target-parameter">伪迹类型<select id="mark-type">
-                      <option value="blink">眼电</option><option value="muscle">肌电</option>
-                      <option value="ecg">心电</option><option value="other">其他</option>
-                    </select></label>
-                    <button class="outline-btn tool-run-btn">添加标注</button>
-                    <p class="tool-hint">按当前记录片段计秒。粉色为手动标注，不修改波形。切换记录前请导出。</p>
-                    <div id="manual-list"></div>
-                  </form>
-                </details>
-                <h5>伪迹清除</h5>
-                <div class="run-area"><p id="review-note" class="process-lead" role="status"></p>
-                <p id="review-warning" hidden></p>
-
-                <button class="primary-btn" id="run">
-                  <i data-icon="sparkles"></i><span>AI 智能清洗（Mix-F）</span>
-                </button>
                 <button class="outline-btn cancel-btn" id="cancel-run" hidden>取消处理</button>
 
-                </div>
-                <details name="processing" id="regression-tools"><summary><i data-icon="attenuation"></i>参考信号回归</summary>
-                  <div id="tool-regression" class="tool-pane">
-                    <div class="mode-families">
-                      <button type="button" data-method="eog">EOG 回归</button>
-                      <button type="button" data-method="ecg">ECG 回归</button>
+                <details name="process-stage" id="preprocess-group">
+                  <summary><b>01</b>连续信号预处理</summary>
+                  <details name="processing" id="expert-tools">
+                    <summary><i data-icon="trend"></i>基线漂移校正</summary>
+                    <div id="tool-preprocess" class="tool-pane">
+                      <div id="drift-panel" class="tool-block">
+                        <div class="tool-block-head">
+
+                          <span id="drift-mode"></span>
+                        </div>
+                        <details class="trend-detail"><summary>通道统计</summary><p id="drift-stats" class="tool-meta"></p></details>
+                        <label class="target-parameter stack-field" for="drift-select"><span>校正方式</span>
+                          <select id="drift-select"></select>
+                        </label>
+                        <p id="drift-note" class="tool-hint"></p>
+                        <div class="drift-actions">
+                          <button type="button" class="outline-btn" id="drift-apply">应用基线校正</button>
+                          <button type="button" class="text-btn" id="drift-restore" hidden>撤销校正</button>
+                        </div>
+                      </div>
+                      <p id="drift-locked" class="tool-hint" hidden>已有后续处理，撤销后才能调整基线。</p>
 
                     </div>
-                    <label class="target-parameter" id="eog-mode" hidden>拟合范围
-                      <select id="eog-fit">
-                        <option value="all">整段同步回归</option>
-                        <option value="events">仅眨眼片段</option>
-                      </select>
-                    </label>
-                    <p id="eog-guide" class="tool-hint" role="status" hidden></p>
-                    <fieldset id="target-options" hidden>
-                      <legend id="target-legend">选择伪迹类型</legend>
-                      <label id="target-range" class="target-parameter">处理范围
-                        <select id="mark-scope"><option value="">全部 EEG · 整段</option></select>
-                        <small>选中标注时仅修改该导联和时段，边缘渐变最长 20 ms。</small>
-                      </label>
-                      <div id="target-list" class="target-list"></div>
-                      <label id="ecg-option" class="target-parameter" hidden>ECG 参考通道
-                        <select id="ecg-channel"></select>
-                      </label>
-                      <div id="ecg-model" hidden>
-                        <label class="target-parameter">校正方式
-                          <select id="ecg-method">
-                            <option value="sync">同步回归</option>
-                            <option value="lag">时延回归（0-300 ms）</option>
+                  </details>
+                  <details name="processing" id="frequency-tools">
+                    <summary><i data-icon="sliders"></i>频率滤波</summary>
+                    <div class="tool-pane">
+                      <fieldset aria-label="频率滤波" id="filter-options" class="tool-block">
+
+                        <label class="target-parameter">工频陷波
+                          <select id="mains-hz">
+                            <option value="">不启用</option>
+                            <option value="50">50 Hz</option>
+                            <option value="60">60 Hz</option>
                           </select>
                         </label>
-                        <p id="lag-hint" class="tool-hint"></p>
-                        <details id="lag-results" hidden>
-                          <summary></summary>
-                          <div></div>
-                        </details>
-                      </div>
-                      <p id="target-error" role="status" hidden></p>
-                    </fieldset>
-                    <div class="strength-label">
-                      <label class="field-label" for="strength">处理强度</label>
-                      <output id="strength-value" for="strength">85%</output>
+                        <label class="target-parameter">高通 (Hz)
+                          <input type="number" id="filter-high" min="0" step="any" list="highpass-presets" placeholder="不启用" />
+                          <datalist id="highpass-presets"><option value="0.1"></option><option value="0.5"></option></datalist>
+                        </label>
+                        <label class="target-parameter">低通 (Hz)
+                          <input type="number" id="filter-low" min="0" step="any" placeholder="不启用" />
+                        </label>
+                        <p id="filter-note" class="tool-hint" role="status"></p>
+                        <button type="button" class="outline-btn tool-run-btn" id="filter-run">应用滤波</button>
+                      </fieldset>
                     </div>
-                    <input
-                      type="range"
-                      id="strength"
-                      min="0"
-                      max="100"
-                      value="85"
-                      style="--pct: 85%"
-                    />
-                    <div class="range-ends"><span>轻度</span><span>强力</span></div>
-                    <button type="button" class="outline-btn tool-run-btn" id="regression-run">运行回归校正</button>
-                  </div>
 
                   </details>
-                <details name="processing" id="ica-tools"><summary><i data-icon="layout"></i>独立成分分析 ICA</summary>
-                  <div id="tool-ica" class="tool-pane">
-                    <div id="ica-guide" class="tool-block">
-
-                      <p class="tool-hint">成分分离 → 成分复核 → 移除选定成分</p>
-                      <label class="target-parameter">成分数量
-                        <select id="ica-size">
-                          <option value="quick">快速（最多 12 个）</option>
-                          <option value="full">完整（全部可用维度）</option>
-                        </select>
-                      </label>
-                      <p id="ica-limit" class="tool-hint" role="status"></p>
-                      <button type="button" class="outline-btn tool-run-btn" id="ica-run">分离独立成分</button>
-                    </div>
-                  </div>
                 </details>
-                <details name="processing" id="target-tools"><summary><i data-icon="scan"></i>指定伪迹片段处理</summary></details>
+
+                <details name="process-stage" id="artifact-group" open>
+                  <summary><b>02</b>伪迹处理</summary>
+                  <details name="artifact-step" id="detection-group">
+                    <summary><i data-icon="scan"></i>伪迹识别</summary>
+                    <details name="processing" id="detect-tools">
+                      <summary><i data-icon="scan"></i>自动识别</summary>
+                      <div class="tool-pane">
+                        <button class="outline-btn tool-run-btn" id="detect-nc">NeuroClean 检测</button>
+                        <p class="tool-hint">载入时已自动扫描，点击查看各导联标记。</p>
+                        <button class="outline-btn tool-run-btn" id="detect-tcn">TCN 辅助检测（实验性）</button>
+                        <p class="tool-hint">当前 EEG 导联，视窗中心附近 2 秒。NSR 为估计值，非概率。</p>
+                      </div>
+                    </details>
+                    <details name="processing" id="manual-tools">
+                      <summary><i data-icon="book"></i>手动标注</summary>
+                      <form id="manual-form" class="tool-pane">
+                        <button type="button" class="text-btn" id="mark-window">填入当前视窗</button>
+                        <label class="target-parameter">导联<select id="mark-lead" translate="no" required></select></label>
+                        <div class="mark-times">
+                          <label class="target-parameter">开始 (s)<input id="mark-start" type="number" min="0" step="any" required></label>
+                          <label class="target-parameter">结束 (s)<input id="mark-end" type="number" min="0" step="any" required></label>
+                        </div>
+                        <label class="target-parameter">伪迹类型<select id="mark-type">
+                          <option value="blink">眼电</option><option value="muscle">肌电</option>
+                          <option value="ecg">心电</option><option value="other">其他</option>
+                        </select></label>
+                        <button class="outline-btn tool-run-btn">添加标注</button>
+                        <p class="tool-hint">按当前记录片段计秒。粉色为手动标注，不修改波形。切换记录前请导出。</p>
+                        <div id="manual-list"></div>
+                      </form>
+                    </details>
+                  </details>
+                  <details name="artifact-step" id="correction-group" open>
+                    <summary><i data-icon="sparkles"></i>伪迹清除</summary>
+                    <div class="run-area">
+                      <p id="review-note" class="process-lead" role="status"></p>
+                      <p id="review-warning" hidden></p>
+                      <button class="primary-btn" id="run">
+                        <i data-icon="sparkles"></i><span>AI 智能清洗（Mix-F）</span>
+                      </button>
+                    </div>
+                    <details name="processing" id="regression-tools"><summary><i data-icon="attenuation"></i>参考信号回归</summary>
+                      <div id="tool-regression" class="tool-pane">
+                        <div class="mode-families">
+                          <button type="button" data-method="eog">EOG 回归</button>
+                          <button type="button" data-method="ecg">ECG 回归</button>
+
+                        </div>
+                        <label class="target-parameter" id="eog-mode" hidden>拟合范围
+                          <select id="eog-fit">
+                            <option value="all">整段同步回归</option>
+                            <option value="events">仅眨眼片段</option>
+                          </select>
+                        </label>
+                        <p id="eog-guide" class="tool-hint" role="status" hidden></p>
+                        <fieldset id="target-options" hidden>
+                          <legend id="target-legend">选择伪迹类型</legend>
+                          <label id="target-range" class="target-parameter">处理范围
+                            <select id="mark-scope"><option value="">全部 EEG · 整段</option></select>
+                            <small>选中标注时仅修改该导联和时段，边缘渐变最长 20 ms。</small>
+                          </label>
+                          <div id="target-list" class="target-list"></div>
+                          <label id="ecg-option" class="target-parameter" hidden>ECG 参考通道
+                            <select id="ecg-channel"></select>
+                          </label>
+                          <div id="ecg-model" hidden>
+                            <label class="target-parameter">校正方式
+                              <select id="ecg-method">
+                                <option value="sync">同步回归</option>
+                                <option value="lag">时延回归（0-300 ms）</option>
+                              </select>
+                            </label>
+                            <p id="lag-hint" class="tool-hint"></p>
+                            <details id="lag-results" hidden>
+                              <summary></summary>
+                              <div></div>
+                            </details>
+                          </div>
+                          <p id="target-error" role="status" hidden></p>
+                        </fieldset>
+                        <div class="strength-label">
+                          <label class="field-label" for="strength">处理强度</label>
+                          <output id="strength-value" for="strength">85%</output>
+                        </div>
+                        <input
+                          type="range"
+                          id="strength"
+                          min="0"
+                          max="100"
+                          value="85"
+                          style="--pct: 85%"
+                        />
+                        <div class="range-ends"><span>轻度</span><span>强力</span></div>
+                        <button type="button" class="outline-btn tool-run-btn" id="regression-run">运行回归校正</button>
+                      </div>
+
+                      </details>
+                    <details name="processing" id="ica-tools"><summary><i data-icon="layout"></i>独立成分分析 ICA</summary>
+                      <div id="tool-ica" class="tool-pane">
+                        <div id="ica-guide" class="tool-block">
+
+                          <p class="tool-hint">成分分离 → 成分复核 → 移除选定成分</p>
+                          <label class="target-parameter">成分数量
+                            <select id="ica-size">
+                              <option value="quick">快速（最多 12 个）</option>
+                              <option value="full">完整（全部可用维度）</option>
+                            </select>
+                          </label>
+                          <p id="ica-limit" class="tool-hint" role="status"></p>
+                          <button type="button" class="outline-btn tool-run-btn" id="ica-run">分离独立成分</button>
+                        </div>
+                      </div>
+                    </details>
+                    <details name="processing" id="target-tools"><summary><i data-icon="scan"></i>指定伪迹片段处理</summary></details>
+                  </details>
+                </details>
               </section>
             </aside>
 
@@ -525,10 +535,7 @@
                     <button class="selected" data-view="wave" aria-pressed="true">
                       <i data-icon="pulse"></i>波形</button
                     ><button data-view="spectrum" aria-pressed="false">
-                      <i data-icon="spectrum"></i>频谱</button
-                    ><button data-view="detection" aria-pressed="false">
-                      <i data-icon="scan"></i>伪迹标记
-                    </button>
+                      <i data-icon="spectrum"></i>频谱</button>
                   </div>
 
                   <button
@@ -646,25 +653,6 @@
                     </div>
                   </div>
                 </div>
-                <div class="detections" id="detections" hidden>
-                  <span>当前通道</span>
-                  <span class="event-label blink"><em></em><span id="blink-count"></span></span>
-                  <span class="event-label uncertain"><em></em><span id="pending-count"></span></span>
-                  <span class="event-label muscle"><em></em><span id="muscle-count"></span></span>
-                  <span class="event-label high"><em></em><span id="high-count"></span></span>
-                  <span class="event-label protect"><em></em><span id="protect-count"></span></span>
-                  <small id="overlay-note" hidden></small>
-                  <span id="event-status" aria-live="polite"></span>
-                  <div class="event-nav">
-                    <button id="prev-event" class="frame-btn" aria-label="上一处标记" title="上一处标记">
-                      <i data-icon="arrow-right"></i>
-                    </button>
-                    <button id="next-event" class="frame-btn" aria-label="下一处标记" title="下一处标记">
-                      <i data-icon="arrow-right"></i>
-                    </button>
-                  </div>
-                </div>
-
                 <div id="lead-panel" hidden>
                   <div class="lab-title lead-legend-row">
                     <span class="trace-label"><em></em><span class="input-title">原始信号</span></span>
@@ -767,6 +755,26 @@
                   <p id="tcn-result" role="status" hidden></p>
                   <div id="hf-warning" hidden></div>
                   <div id="ocular-note" hidden></div>
+                  <details class="spatial-panel" id="channel-review">
+                    <summary>当前通道标记 <span id="review-lead" translate="no"></span></summary>
+                    <div class="detections" id="detections">
+                      <span class="event-label blink"><em></em><span id="blink-count"></span></span>
+                      <span class="event-label uncertain"><em></em><span id="pending-count"></span></span>
+                      <span class="event-label muscle"><em></em><span id="muscle-count"></span></span>
+                      <span class="event-label high"><em></em><span id="high-count"></span></span>
+                      <span class="event-label protect"><em></em><span id="protect-count"></span></span>
+                      <small id="overlay-note" hidden></small>
+                      <span id="event-status" aria-live="polite"></span>
+                      <div class="event-nav">
+                        <button id="prev-event" class="frame-btn" aria-label="上一处标记" title="上一处标记">
+                          <i data-icon="arrow-right"></i>
+                        </button>
+                        <button id="next-event" class="frame-btn" aria-label="下一处标记" title="下一处标记">
+                          <i data-icon="arrow-right"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </details>
                   <details class="spatial-panel"><summary>空间与生理参考</summary><div id="sync-physio"></div></details>
                   <div class="sync-footer">
                     <small id="sync-names" hidden></small>

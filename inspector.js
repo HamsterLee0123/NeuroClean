@@ -1,5 +1,4 @@
 import { localized } from "./i18n.js";
-import { correctDrift, driftOptions } from "./drift.js";
 import { suggestions, signalHint, setType, profileReady, restoreProfile, confirmProfile } from "./channel-review.js";
 import { electrodeLayout } from "./detector.js";
 import { kinds, limits, segmentBoundary } from "./quality.js";
@@ -82,7 +81,6 @@ export function showInspector({
       '<p id="import-error" class="dialog-error" role="alert"></p><div id="read-status" role="status"></div><div id="inspection"></div>' +
       '<details class="inspect-advanced"' + (editing && !python ? "" : " hidden") + ' id="inspect-advanced"><summary>高级设置</summary>' +
       '<div class="cap-layout"><label>电极布局<select id="cap-standard"><option value="auto">按通道名识别</option><option value="10-20">10-20</option><option value="10-10">10-10</option><option value="10-5">10-5</option><option value="other">其他</option></select></label><small id="cap-info"></small></div>' +
-      (editing && !python ? '<div id="drift-import" class="cap-layout" hidden><label>基线校正<select id="import-drift"></select></label></div>' : "") +
       '<section id="cardiac-check" hidden><strong>心电校正</strong>' +
       '<select id="ecg-before" aria-label="心电校正"><option value="">保持原始 EEG</option></select>' +
       '<span id="cardiac-evidence"></span><span id="cardiac-note"></span>' +
@@ -585,12 +583,6 @@ export function showInspector({
         $("import-review").inert = false;
       }
       result = d;
-      if (!python) {
-        const select = $("import-drift"), selected = select.value;
-        driftOptions(select,d.channels[0].length/d.fs);
-        if ([...select.options].some(o => o.value===selected && !o.disabled)) select.value=selected;
-        $("drift-import").hidden=false;
-      }
       showSegments(d);
       render();
     } catch (e) {
@@ -617,10 +609,6 @@ export function showInspector({
   if (editing) {
     function choose(items, settings = {}) {
       files = Array.from(items);
-      if (!python) {
-        $("drift-import").hidden = true;
-        $("import-drift").replaceChildren();
-      }
       if (importing) {
         hadPending = false;
         $("import-meta").hidden = $("import-review").hidden = $("import-settings").hidden = true;
@@ -655,7 +643,7 @@ export function showInspector({
     $("try-inspect").onclick = () => choose([example()]);
     $("input-unit").onchange = $("time-unit").onchange = scan;
     $("fs").oninput = scan;
-    form.onsubmit = async (e) => {
+    form.onsubmit = (e) => {
       e.preventDefault();
       if (form.inert || !result || result.blockers.length || !profileReady(profile)) return;
       const signal = controller.signal;
@@ -664,16 +652,9 @@ export function showInspector({
         const input = confirmProfile({...result},profile);
         if (result.pairingWarning) input.pairingConfirmed = true;
         form.inert = true;
-        const mode = python ? "off" : $("import-drift").value;
-        const prepared = await correctDrift(input, mode, async (i,total) => {
-          $("read-status").textContent = "正在校正基线并复检 " + (i+1) + "/" + total;
-          await new Promise(resolve => setTimeout(resolve,0));
-          signal.throwIfAborted();
-        });
-        if (signal.aborted) return;
         const unit = $("input-unit").value;
         modal.close();
-        load(prepared, files, unit);
+        load(input, files, unit);
       } catch (error) {
         if (!signal.aborted) $("import-error").textContent = error.message;
       } finally {
